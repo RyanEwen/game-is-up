@@ -24,9 +24,10 @@ export default {
 
   /**
    * Third-party notices (HYG-3, D-085) for the browser bundle, the only part of Game's Up that ships
-   * code to users. It bundles the shared package, so both are listed. `devkit-notices` writes the
-   * file during the root build, before the web build; it is git-ignored and Vite serves it at
-   * /THIRD-PARTY-NOTICES.txt, which the About dialog links to.
+   * code to users. It bundles the shared package, so both are listed. The web workspace's `prebuild`
+   * and `predev` run `npm run notices` (`devkit-notices`), so the production build and the dev server
+   * both write the file; it is git-ignored and Vite serves it at /THIRD-PARTY-NOTICES.txt, which the
+   * About dialog links to.
    */
   notices: [
     {
