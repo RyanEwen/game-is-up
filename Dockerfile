@@ -24,7 +24,7 @@ COPY tsconfig.base.json ./
 COPY packages/shared packages/shared
 COPY apps/api apps/api
 COPY apps/web apps/web
-# The root build writes the third-party notices with devkit-notices, configured here.
+# The web build writes the third-party notices with devkit-notices, configured here.
 COPY devkit.config.mjs ./
 RUN npm run db:generate && npm run build
 # Migrations run at start, so the Prisma CLI is a production dependency and survives the prune.
