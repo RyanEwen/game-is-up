@@ -5,6 +5,7 @@
 .tools
 .vscode
 .worktrees
+.claude/worktrees
 **/node_modules
 **/dist
 coverage
