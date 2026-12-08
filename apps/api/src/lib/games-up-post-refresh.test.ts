@@ -41,6 +41,7 @@ function fakeClient() {
       fetch: async () => ({
         isTextBased: () => true,
         isDMBased: () => false,
+        isThread: () => false,
         guild: { members: { me: {} } },
         permissionsFor: () => ({ has: () => true }),
         messages: {
@@ -111,6 +112,56 @@ test('a failed render leaves every post untouched', async () => {
   const { client, edits } = fakeClient()
 
   await refreshGamesUpPosts(client, async () => null)
+
+  assert.deepEqual(edits, [])
+})
+
+test('a post in an archived thread is edited by reopening the thread, then archiving it again', async () => {
+  const { client, edits } = fakeClient()
+  const archiveCalls: boolean[] = []
+  const inThread = {
+    ...client,
+    channels: {
+      fetch: async (channelId: string) => {
+        const channel = await client.channels.fetch(channelId)
+        if (channelId !== 'c2') {
+          return channel
+        }
+
+        return {
+          ...channel,
+          isThread: () => true,
+          archived: true,
+          locked: false,
+          setArchived: async (archived: boolean) => {
+            archiveCalls.push(archived)
+          },
+        }
+      },
+    },
+  } as unknown as Client
+
+  await refreshGamesUpPosts(inThread)
+
+  assert.deepEqual(edits, ['m2'])
+  assert.deepEqual(archiveCalls, [false, true])
+})
+
+test('a post in a locked archived thread is left alone', async () => {
+  const { client, edits } = fakeClient()
+  const locked = {
+    ...client,
+    channels: {
+      fetch: async (channelId: string) => {
+        const channel = await client.channels.fetch(channelId)
+        return channelId === 'c2'
+          ? { ...channel, isThread: () => true, archived: true, locked: true }
+          : channel
+      },
+    },
+  } as unknown as Client
+
+  await refreshGamesUpPosts(locked)
 
   assert.deepEqual(edits, [])
 })

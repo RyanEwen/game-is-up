@@ -7,7 +7,8 @@
  *   the bot runs in gateway mode (production). A local REST-mode API never
  *   calls it, so a development machine cannot edit live posts.
  * - Edits in place; it never sends, moves or deletes a post, and edits do
- *   not notify anyone.
+ *   not notify anyone. A post in an archived (forum) thread is edited by
+ *   reopening the thread and archiving it again afterwards.
  * - A post that already shows the current picture (same file name, which
  *   hashes its pixels; renders are byte-identical across processes) is left
  *   alone, so restarts without a design change
@@ -52,6 +53,53 @@ function showsPicture(
   )
 
   return layout.includes(`/${gamesUpPostImageFileName(image)}`)
+}
+
+/**
+ * Run an edit of a message in `channel`. A post in a forum or thread that
+ * Discord archived for inactivity cannot be edited, so the thread is reopened
+ * for the edit and archived again afterwards, leaving it as it was. A locked
+ * thread is left alone: reopening it needs moderator rights.
+ *
+ * @returns Whether the edit ran.
+ */
+async function editInOpenThread(
+  channel: GuildTextBasedChannel,
+  serverId: string,
+  edit: () => Promise<unknown>,
+) {
+  const reopen = channel.isThread() && channel.archived === true
+
+  if (!reopen) {
+    await edit()
+    return true
+  }
+
+  if (channel.locked) {
+    logger.info("Game's Up post is in a locked archived thread; skipping", {
+      serverId,
+    })
+    return false
+  }
+
+  await channel.setArchived(false, "Updating the Game's Up post")
+
+  try {
+    await edit()
+  } finally {
+    // Put it back the way it was; if that fails, Discord archives it again
+    // after its normal inactivity period anyway.
+    await channel
+      .setArchived(true, "Updating the Game's Up post")
+      .catch((error: unknown) => {
+        logger.warn("Could not re-archive a Game's Up post thread", {
+          serverId,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      })
+  }
+
+  return true
 }
 
 /** What happened to one server's post. */
@@ -152,10 +200,12 @@ async function refreshOnePost(
       return 'current'
     }
 
-    await message.edit(
-      image ? buildAccountHubPostView(image) : buildAccountHubPostPayload(),
+    const edited = await editInOpenThread(guildChannel, serverId, () =>
+      message.edit(
+        image ? buildAccountHubPostView(image) : buildAccountHubPostPayload(),
+      ),
     )
-    return 'updated'
+    return edited ? 'updated' : 'skipped'
   } catch (error) {
     // Most often the post was deleted (Unknown Message) or access was lost.
     logger.warn("Could not refresh a Game's Up post; skipping", {
