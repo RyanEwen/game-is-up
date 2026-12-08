@@ -21,6 +21,7 @@ import {
   DiscordImage,
   DiscordMessage,
   DiscordMuted,
+  DiscordPrivateNote,
   DiscordSelect,
   DiscordText,
   DiscordWindow,
@@ -29,7 +30,7 @@ import {
 /** The bot's text line on an invite, also the push notification text. */
 const inviteHeading = '\u{1F3AE} Avery wants to play'
 
-/** The public Game's Up post that `/setup-ctp-post` places in a channel. */
+/** The public Game's Up post that `/games-up-post` places in a channel. */
 export function GamesUpPostMock() {
   return (
     <DiscordWindow heading="# game-night">
@@ -63,8 +64,8 @@ export function GamesUpPostMock() {
 /** The private "My games" panel the Game's Up post opens. */
 export function GamesPanelMock() {
   return (
-    <DiscordWindow heading="# game-night  (only you can see this)">
-      <DiscordMessage>
+    <DiscordWindow heading="# game-night">
+      <DiscordMessage privateReply>
         <DiscordCard title="My games">
           <DiscordMuted>
             Choose a game below. Search the catalog to add another game.
@@ -85,8 +86,8 @@ export function GamesPanelMock() {
 /** The private "My friends" panel the Game's Up post opens. */
 export function FriendsPanelMock() {
   return (
-    <DiscordWindow heading="# game-night  (only you can see this)">
-      <DiscordMessage>
+    <DiscordWindow heading="# game-night">
+      <DiscordMessage privateReply>
         <DiscordCard title="My friends">
           <DiscordMuted>
             These are your one-way Game&apos;s Up follows. Adding or removing
@@ -120,7 +121,7 @@ export function InviteMessageMock({
   showMissingGames?: boolean
 }) {
   return (
-    <DiscordWindow heading="Direct message with Game's Up">
+    <DiscordWindow heading="@ Game's Up">
       <DiscordMessage>
         <DiscordText>{inviteHeading}</DiscordText>
         <DiscordImage
@@ -185,6 +186,8 @@ export function ComposerStepMock({
           <DiscordButtons key={index} buttons={row.buttons} />
         ),
       )}
+      {/* The composer is a private reply, like the panels. */}
+      <DiscordPrivateNote />
     </DiscordCard>
   )
 }
@@ -192,8 +195,8 @@ export function ComposerStepMock({
 /** The `/server-ctps` reply: each active call beside its game cover. */
 export function ServerCallsMock() {
   return (
-    <DiscordWindow heading="# game-night  (only you can see this)">
-      <DiscordMessage>
+    <DiscordWindow heading="# game-night">
+      <DiscordMessage privateReply>
         <DiscordCard title="Active calls to play in Game Night">
           <DiscordMuted>
             Network-wide or server calls to play from members here.
@@ -218,7 +221,7 @@ export function ServerCallsMock() {
 /** An invite DM sent with `/invite-user`, with its opt-out button. */
 export function ServerInviteMock() {
   return (
-    <DiscordWindow heading="Direct message with Game's Up">
+    <DiscordWindow heading="@ Game's Up">
       <DiscordMessage>
         <DiscordCard title="Join Game's Up through Game Night">
           <DiscordMuted>Avery invited you to join Game&apos;s Up.</DiscordMuted>

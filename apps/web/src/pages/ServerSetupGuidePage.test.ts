@@ -99,7 +99,7 @@ test('the guide renders without a session and links the bot install', async () =
   )
   const addLink = await screen.findByRole('link', { name: 'Add to Discord' })
   assert.equal(addLink.getAttribute('href'), installUrl)
-  assert.match(document.body.textContent ?? '', /\/setup-ctp-post/)
+  assert.match(document.body.textContent ?? '', /\/games-up-post/)
   assert.equal(document.title, "Game's Up • Server Setup")
 })
 

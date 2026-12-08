@@ -1,6 +1,6 @@
 /**
  * Brings every server's existing Game's Up post up to date after a release,
- * so admins do not have to re-run `/setup-ctp-post` to get a new layout.
+ * so admins do not have to re-run `/games-up-post` to get a new layout.
  *
  * Invariants:
  * - Runs only from the gateway client's ready event, which exists only when

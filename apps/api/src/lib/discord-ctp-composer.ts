@@ -4,7 +4,7 @@
  * Review) rendered as one ephemeral message that updates in place.
  *
  * Entry points: the persistent "Send out a call to play" button posted into an
- * adopted server channel by /setup-ctp-post, and the /post-ctp slash command
+ * adopted server channel by /games-up-post, and the /post-ctp slash command
  * (guild or bot DM). All interactions use the `guild-ctp:` customId prefix so
  * routing stays stateless across bot restarts; per-user form state lives in a
  * DiscordCtpComposerDraft row (one per user and context, 24h TTL, lazily purged) so a
@@ -2293,7 +2293,7 @@ async function respondWithComposerFailure(
 }
 
 // ---------------------------------------------------------------------------
-// Channel launch post (/setup-ctp-post)
+// Channel launch post (/games-up-post)
 // ---------------------------------------------------------------------------
 
 /**
@@ -2544,7 +2544,7 @@ export async function handleSetupCtpPostCommand(
         targetChannel.isThread()
           ? 'Heads up: threads auto-archive after inactivity, which hides this post - a regular text channel keeps the button visible.'
           : null,
-        'Re-run /setup-ctp-post any time to refresh or move it.',
+        'Re-run /games-up-post any time to refresh or move it.',
       ]
         .filter((part): part is string => Boolean(part))
         .join(' '),

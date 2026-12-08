@@ -1,5 +1,5 @@
 /**
- * The Game's Up post (`/setup-ctp-post`): a persistent public message with
+ * The Game's Up post (`/games-up-post`): a persistent public message with
  * the getting-started picture and the buttons that open each panel. No
  * personal data or per-user state belongs in this post.
  *

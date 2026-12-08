@@ -13,6 +13,7 @@ import React, { type ReactNode } from 'react'
 import { Box, Stack, Typography } from '@mui/joy'
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded'
+import VisibilityRoundedIcon from '@mui/icons-material/VisibilityRounded'
 
 const discord = {
   window: '#313338',
@@ -38,10 +39,13 @@ export type DiscordButtonStyle = keyof typeof buttonColors
 /** A Discord channel or DM pane holding mock messages. */
 export function DiscordWindow({
   heading,
+  history = true,
   children,
 }: {
-  /** e.g. "# game-night" or "Game's Up (DM)" */
+  /** "# game-night" for a channel, "@ Game's Up" for a DM, as Discord titles them. */
   heading: string
+  /** Faded earlier messages above, so what follows reads as the latest in a conversation. */
+  history?: boolean
   children: ReactNode
 }) {
   return (
@@ -67,9 +71,39 @@ export function DiscordWindow({
         {heading}
       </Box>
       <Stack spacing={2} sx={{ p: 2 }}>
+        {history ? (
+          <Stack spacing={1.25}>
+            <DiscordHistoryLine width="70%" />
+            <DiscordHistoryLine width="48%" />
+          </Stack>
+        ) : null}
         {children}
       </Stack>
     </Box>
+  )
+}
+
+/**
+ * Discord's mark under a private reply: only the person who used the
+ * command or button sees it, and they can dismiss it.
+ */
+export function DiscordPrivateNote() {
+  return (
+    <Stack
+      direction="row"
+      spacing={0.5}
+      sx={{ alignItems: 'center', color: discord.muted, fontSize: '0.75rem' }}
+    >
+      {/* Material icons take no sx on Joy-only pages; the wrapper sizes it. */}
+      <Box component="span" sx={{ display: 'flex', fontSize: '0.95rem' }}>
+        <VisibilityRoundedIcon fontSize="inherit" />
+      </Box>
+      <span>Only you can see this</span>
+      <span>&middot;</span>
+      <Box component="span" sx={{ color: '#00a8fc' }}>
+        Dismiss message
+      </Box>
+    </Stack>
   )
 }
 
@@ -78,11 +112,14 @@ export function DiscordMessage({
   author = "Game's Up",
   isApp = true,
   avatarSrc = '/icon.svg',
+  privateReply = false,
   children,
 }: {
   author?: string
   isApp?: boolean
   avatarSrc?: string
+  /** A reply only the viewer sees, marked the way Discord marks it. */
+  privateReply?: boolean
   children: ReactNode
 }) {
   return (
@@ -115,6 +152,7 @@ export function DiscordMessage({
           ) : null}
         </Stack>
         {children}
+        {privateReply ? <DiscordPrivateNote /> : null}
       </Stack>
     </Stack>
   )
@@ -311,7 +349,43 @@ export function DiscordMuted({ children }: { children: ReactNode }) {
   )
 }
 
-/** The message bar with a slash command typed in, as members start one. */
+/** A faded earlier chat message: an avatar and grey text bars, for context. */
+function DiscordHistoryLine({ width }: { width: string }) {
+  return (
+    <Stack
+      direction="row"
+      spacing={1.25}
+      aria-hidden
+      sx={{ alignItems: 'center', opacity: 0.45 }}
+    >
+      <Box
+        sx={{
+          width: 28,
+          height: 28,
+          borderRadius: '50%',
+          flexShrink: 0,
+          bgcolor: '#4e5058',
+        }}
+      />
+      <Stack spacing={0.5} sx={{ flex: 1 }}>
+        <Box
+          sx={{ width: '22%', height: 8, borderRadius: 4, bgcolor: '#6d6f78' }}
+        />
+        <Box sx={{ width, height: 8, borderRadius: 4, bgcolor: '#4e5058' }} />
+      </Stack>
+    </Stack>
+  )
+}
+
+/**
+ * Typing a slash command in Discord (inside a `DiscordWindow`, which draws
+ * the faded chat above): the message box at the bottom with the command typed in it, and Discord's suggestion popup
+ * attached to the top of the box, so it reads as an autocomplete for what
+ * is being typed rather than a separate message.
+ *
+ * @param command The command's name, without the slash.
+ * @param description The command's description, as Discord lists it.
+ */
 export function DiscordSlashCommand({
   command,
   description,
@@ -320,36 +394,115 @@ export function DiscordSlashCommand({
   description: string
 }) {
   return (
-    <Stack spacing={0.75}>
-      <Box
-        sx={{
-          px: 1.5,
-          py: 1,
-          borderRadius: '8px',
-          bgcolor: discord.embed,
-          border: `1px solid ${discord.border}`,
-        }}
-      >
-        <Typography
-          sx={{ color: '#ffffff', fontWeight: 600, fontSize: '0.9rem' }}
+    <Stack spacing={1.25}>
+      <Box>
+        {/* The suggestion popup, sitting on the message box. */}
+        <Box
+          sx={{
+            px: 1,
+            pt: 1,
+            pb: 0.75,
+            borderRadius: '8px 8px 0 0',
+            bgcolor: discord.embed,
+            border: `1px solid ${discord.border}`,
+            borderBottom: 'none',
+          }}
         >
-          /{command}
-        </Typography>
-        <Typography sx={{ color: discord.muted, fontSize: '0.8rem' }}>
-          {description}
-        </Typography>
-      </Box>
-      <Box
-        sx={{
-          px: 1.5,
-          py: 1.25,
-          borderRadius: '8px',
-          bgcolor: discord.input,
-          color: discord.text,
-          fontSize: '0.95rem',
-        }}
-      >
-        /{command}
+          <Typography
+            sx={{
+              color: discord.muted,
+              fontSize: '0.7rem',
+              fontWeight: 700,
+              letterSpacing: '0.04em',
+              textTransform: 'uppercase',
+              px: 0.5,
+              mb: 0.75,
+            }}
+          >
+            Commands matching /{command}
+          </Typography>
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{
+              alignItems: 'center',
+              px: 0.75,
+              py: 0.75,
+              borderRadius: '6px',
+              bgcolor: '#35373c',
+            }}
+          >
+            <Box
+              component="img"
+              src="/icon.svg"
+              alt=""
+              sx={{ width: 22, height: 22, borderRadius: '50%', flexShrink: 0 }}
+            />
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Typography
+                sx={{ color: '#ffffff', fontWeight: 600, fontSize: '0.875rem' }}
+              >
+                /{command}
+              </Typography>
+              <Typography sx={{ color: discord.muted, fontSize: '0.75rem' }}>
+                {description}
+              </Typography>
+            </Box>
+            <Typography
+              sx={{ color: discord.muted, fontSize: '0.7rem', flexShrink: 0 }}
+            >
+              Game&apos;s Up
+            </Typography>
+          </Stack>
+        </Box>
+
+        {/* The message box with the command typed in. */}
+        <Stack
+          direction="row"
+          spacing={1.25}
+          sx={{
+            alignItems: 'center',
+            px: 1.25,
+            py: 1,
+            borderRadius: '0 0 8px 8px',
+            bgcolor: discord.input,
+            color: discord.text,
+            fontSize: '0.95rem',
+          }}
+        >
+          <Box
+            aria-hidden
+            sx={{
+              width: 22,
+              height: 22,
+              borderRadius: '50%',
+              flexShrink: 0,
+              display: 'grid',
+              placeItems: 'center',
+              bgcolor: '#b5bac1',
+              color: discord.input,
+              fontWeight: 700,
+              lineHeight: 1,
+            }}
+          >
+            +
+          </Box>
+          <Box component="span">
+            /{command}
+            <Box
+              component="span"
+              aria-hidden
+              sx={{
+                display: 'inline-block',
+                width: '1px',
+                height: '1.1em',
+                ml: '1px',
+                verticalAlign: 'text-bottom',
+                bgcolor: discord.text,
+              }}
+            />
+          </Box>
+        </Stack>
       </Box>
     </Stack>
   )

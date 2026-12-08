@@ -479,7 +479,7 @@ export function GettingStartedPage() {
           number={9}
           title="When the call ends"
           visual={
-            <DiscordWindow heading="Direct message with Game's Up">
+            <DiscordWindow heading="@ Game's Up">
               <DiscordMessage>
                 <DiscordText>{'\u{1F6D1} Call to Play Ended'}</DiscordText>
                 <DiscordImage

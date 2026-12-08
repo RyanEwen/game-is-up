@@ -300,6 +300,7 @@ function keepInPlace(anchor: HTMLElement) {
     window.removeEventListener('wheel', stop)
     window.removeEventListener('touchmove', stop)
     window.removeEventListener('keydown', stop)
+    window.removeEventListener('pointerdown', stop)
   }
 
   const realign = (now: number) => {
@@ -320,10 +321,12 @@ function keepInPlace(anchor: HTMLElement) {
   }
 
   frame = window.requestAnimationFrame(realign)
-  // The reader taking over the scroll ends the pinning at once.
+  // The reader taking over the scroll (wheel, touch, keys, or pressing
+  // anywhere, such as the scrollbar or a link) ends the pinning at once.
   window.addEventListener('wheel', stop, { passive: true })
   window.addEventListener('touchmove', stop, { passive: true })
   window.addEventListener('keydown', stop)
+  window.addEventListener('pointerdown', stop)
 }
 
 /** Which way a guide's steps are shown: in the app or in Discord. */

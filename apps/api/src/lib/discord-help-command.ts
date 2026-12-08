@@ -91,7 +91,7 @@ export function buildHelpMessage() {
             '**For server admins**',
             formatCommandLines([
               [
-                'setup-ctp-post',
+                'games-up-post',
                 "Post or refresh the Game's Up post in this channel. Needs Manage Server.",
               ],
             ]),

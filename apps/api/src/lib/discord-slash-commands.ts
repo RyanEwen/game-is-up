@@ -81,7 +81,7 @@ const slashCommands = [
     .setDescription("Post a Game's Up call to play with the guided composer.")
     .setDMPermission(true),
   new SlashCommandBuilder()
-    .setName('setup-ctp-post')
+    .setName('games-up-post')
     .setDescription("Post or refresh the Game's Up post in this channel.")
     .addBooleanOption((option) =>
       option
@@ -669,7 +669,7 @@ export async function handleDiscordSlashCommand(
         sourceServerId: interaction.guildId,
       })
       return
-    case 'setup-ctp-post':
+    case 'games-up-post':
       await handleSetupCtpPostCommand(interaction)
       return
     default:

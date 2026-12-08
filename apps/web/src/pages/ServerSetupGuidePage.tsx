@@ -121,7 +121,7 @@ export function ServerSetupGuidePage() {
           {
             icon: <PushPinRoundedIcon />,
             label: "Post the Game's Up post",
-            detail: 'Run /setup-ctp-post in a channel.',
+            detail: 'Run /games-up-post in a channel.',
           },
           {
             icon: <GroupAddRoundedIcon />,
@@ -153,7 +153,7 @@ export function ServerSetupGuidePage() {
           <Stack spacing={1.5}>
             <DiscordWindow heading="# game-night">
               <DiscordSlashCommand
-                command="setup-ctp-post"
+                command="games-up-post"
                 description="Post or refresh the Game's Up post in this channel."
               />
             </DiscordWindow>
@@ -163,8 +163,8 @@ export function ServerSetupGuidePage() {
       >
         <Typography level="body-md">
           In the channel where you want it, run{' '}
-          <Command>/setup-ctp-post</Command>. Only members with Manage Server
-          can use it. The Game&apos;s Up post has buttons that let members join
+          <Command>/games-up-post</Command>. Only members with Manage Server can
+          use it. The Game&apos;s Up post has buttons that let members join
           Game&apos;s Up, send out a call to play, manage their games and
           friends privately in Discord, or open the app.
         </Typography>
@@ -263,7 +263,7 @@ export function ServerSetupGuidePage() {
       <DocumentSection title="Removing the bot">
         <Typography level="body-md">
           If you locked a channel, run{' '}
-          <Command>/setup-ctp-post lock-channel: false</Command> there first so
+          <Command>/games-up-post lock-channel: false</Command> there first so
           members can post again. Then remove the bot from your server settings,
           and delete the Game&apos;s Up post if you like.
         </Typography>

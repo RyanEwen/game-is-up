@@ -1,5 +1,5 @@
 /**
- * The picture at the top of the Game's Up post (`/setup-ctp-post`): the
+ * The picture at the top of the Game's Up post (`/games-up-post`): the
  * brand, what Game's Up does, the three steps to get going, and that the
  * post's panels are private.
  *
