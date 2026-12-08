@@ -4,7 +4,7 @@
  * participants may invite friends). Choices use `ChoiceButtonGrid` so every group has equal-width
  * buttons. The Discord bot's composer follows the same step order.
  */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Checkbox,
   Avatar,
@@ -344,6 +344,14 @@ export function PlayIntentComposerCard({
     onPlayIntentTimingModeChange(value as PlayIntentTimingMode)
   }
 
+  // The dialog body scrolls, and a long step leaves it scrolled down. Each step starts at the
+  // top, so the stepper and the new step's first field are in view after any step change.
+  const dialogContentRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    dialogContentRef.current?.scrollTo({ top: 0, left: 0, behavior: 'auto' })
+  }, [activeStep])
+
   // Opening the composer, or switching to another call, starts again at the first step.
   useResetOnChange([isOpen, composerPlayIntent?.id], () => {
     if (isOpen) {
@@ -661,6 +669,7 @@ export function PlayIntentComposerCard({
     <>
       <DialogTitle sx={{ pr: 6 }}>{composerTitle}</DialogTitle>
       <DialogContent
+        ref={dialogContentRef}
         sx={{
           display: 'flex',
           flexDirection: 'column',
