@@ -53,8 +53,11 @@ function formatPlayer(player: PlayIntentPlayer) {
   return `${statusEmoji[player.status]} ${player.label}${lateSuffix}`
 }
 
-/** "3 interested · 1 running late · 2 waiting", leaving out answers nobody gave. */
-function formatTotals(players: PlayIntentPlayer[]) {
+/**
+ * "3 interested · 1 running late · 2 waiting", leaving out answers nobody gave.
+ * Shared by the Players text section and the call card image.
+ */
+export function formatPlayIntentPlayerTotals(players: PlayIntentPlayer[]) {
   const count = (status: PlayIntentPlayerStatus) =>
     players.filter((player) => player.status === status).length
   const parts = [
@@ -89,7 +92,7 @@ export function buildPlayIntentPlayersFieldValue(
     return lines.join('\n')
   }
 
-  lines.push(formatTotals(players))
+  lines.push(formatPlayIntentPlayerTotals(players))
 
   const listed = players
     .filter((player) => options.listEveryone || player.status !== 'waiting')

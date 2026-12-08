@@ -601,13 +601,17 @@ test('participant invitation authorization, concurrency, access, and edit persis
         id: `picker-${prefix}`,
         content: 'Choose one friend',
         embeds: [],
+        // Discord hands back components that serialize themselves.
         components: buildPlayIntentFriendInvitePicker(call.id, [
           {
             id: other.id,
             displayName: other.displayName,
             handle: other.handle,
           },
-        ]).components,
+        ]).components.map((component) => ({
+          ...component,
+          toJSON: () => component,
+        })),
       },
       isStringSelectMenu: () => true,
       editReply: async (payload: {

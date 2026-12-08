@@ -41,6 +41,13 @@ import {
 } from './dashboardUtils'
 import { DashboardModalActionBar } from './DashboardModalActionBar'
 import { PlayIntentComposerAudienceStep } from './PlayIntentComposerAudienceStep'
+import {
+  composerSteps,
+  startModeOptions,
+  voiceModeOptions,
+  type ComposerStepId,
+} from './playIntentComposerSteps'
+import { PickerAvatar } from './PickerAvatar'
 import { PlayIntentDateTimeInput } from './PlayIntentDateTimeInput'
 import {
   ChoiceButtonGrid,
@@ -54,47 +61,7 @@ import type {
 import { useResetOnChange } from '@dynamic-solutions-canada/web-app-kit'
 import { useNow } from '../../hooks/useNow'
 
-type ComposerStepId = 'when' | 'games' | 'audience' | 'voice'
-
-/** The composer's steps in order; the first is where the composer opens. */
-const composerSteps: Array<{
-  id: ComposerStepId
-  label: string
-  description: string
-}> = [
-  {
-    id: 'when',
-    label: 'When',
-    description: 'Time, title and note',
-  },
-  {
-    id: 'games',
-    label: 'Games',
-    description: "What you're up for",
-  },
-  {
-    id: 'audience',
-    label: 'Audience',
-    description: 'Who should see it',
-  },
-  {
-    id: 'voice',
-    label: 'Voice',
-    description: 'Voice and invites',
-  },
-]
 const firstComposerStepId = composerSteps[0]!.id
-
-const startModeOptions: Array<ChoiceButtonGridOption<PlayIntentStartMode>> = [
-  { value: 'now', label: 'Start now' },
-  { value: 'scheduled', label: 'Schedule later' },
-]
-
-const voiceModeOptions: Array<ChoiceButtonGridOption<PlayIntentVoiceMode>> = [
-  { value: 'none', label: 'None' },
-  { value: 'existing', label: 'Existing Discord channel' },
-  { value: 'temporary', label: 'Temporary Discord channel' },
-]
 
 /** The longest note the API accepts. */
 const playIntentNoteMaxLength = 140
@@ -557,6 +524,13 @@ export function PlayIntentComposerCard({
           options={libraryEntries.map((entry) => ({
             value: entry.gameId,
             label: entry.title,
+            startDecorator: (
+              <PickerAvatar
+                src={entry.coverUrl}
+                alt={entry.title}
+                shape="game"
+              />
+            ),
             disabled:
               !selectedPlayIntentGameIds.includes(entry.gameId) &&
               selectedPlayIntentGameIds.length >=

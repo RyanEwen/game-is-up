@@ -45,6 +45,7 @@ import { SignInRequiredState } from '../components/dashboard/SignInRequiredState
 import { LibraryEditorCard } from '../components/dashboard/LibraryEditorCard'
 import { LibraryEntryCard } from '../components/dashboard/LibraryEntryCard'
 import { LibrarySuggestionsRow } from '../components/dashboard/LibrarySuggestionsRow'
+import { DashboardPageSections } from '../components/dashboard/DashboardPageSections'
 import { SectionNav } from '../components/dashboard/SectionNav'
 import { sectionScrollMarginTop } from '../components/dashboard/SectionNav.constants'
 import {
@@ -1453,13 +1454,11 @@ function LibraryViewContent({
   ]
 
   return (
-    <Stack spacing={3}>
-      <SectionNav
-        aria-label="Library sections"
-        mb={0}
-        sections={librarySections}
-      />
-
+    <DashboardPageSections
+      nav={
+        <SectionNav aria-label="Library sections" sections={librarySections} />
+      }
+    >
       <DashboardModal
         open={isLibraryEditorOpen}
         onClose={closeLibraryEditor}
@@ -1607,7 +1606,7 @@ function LibraryViewContent({
       >
         <Stack spacing={2}>
           <Box>
-            <Typography level="h3">When do you usually play?</Typography>
+            <Typography level="h2">When do you usually play?</Typography>
             <Typography level="body-sm" sx={{ color: 'neutral.400', mt: 0.5 }}>
               Set one default schedule at the user level. Individual games can
               still carry their own override when they differ.
@@ -1629,7 +1628,7 @@ function LibraryViewContent({
       <Box id="aliases" sx={{ scrollMarginTop: sectionScrollMarginTop }}>
         <Stack spacing={2}>
           <Box>
-            <Typography level="h3">Aliases</Typography>
+            <Typography level="h2">Aliases</Typography>
             <Typography level="body-sm" sx={{ color: 'neutral.400', mt: 0.5 }}>
               Save your platform-specific handles. Game-specific aliases are
               edited directly in each game card below.
@@ -1645,7 +1644,7 @@ function LibraryViewContent({
           />
         </Stack>
       </Box>
-    </Stack>
+    </DashboardPageSections>
   )
 }
 

@@ -60,8 +60,12 @@ export function ChoiceButtonGrid<TValue extends string>({
             sx={{
               minHeight: 40,
               whiteSpace: 'normal',
-              textAlign: 'center',
               lineHeight: 1.3,
+              // A picture (avatar or cover) leads a left-aligned row, so
+              // pictures and names line up down the grid; plain labels centre.
+              ...(option.startDecorator
+                ? { justifyContent: 'flex-start', textAlign: 'left' }
+                : { textAlign: 'center' }),
             }}
           >
             {option.label}

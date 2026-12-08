@@ -10,6 +10,13 @@ import {
   type StringSelectMenuInteraction,
 } from 'discord.js'
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js'
+import type { CardMessage } from './discord-card.js'
+import {
+  actionRowsOf,
+  cardsOf,
+  controlIdsOf,
+  controlsOf,
+} from '../test-utils/discord-card-view.js'
 
 const owner = randomUUID()
 const friendId = randomUUID()
@@ -256,8 +263,13 @@ const database = {
 }
 globalThis.__gameIsUpPrisma__ = database as unknown as PrismaClient
 const { handleAccountHubInteraction } = await import('./discord-account-hub.js')
-const { buildAccountHubPostPayload } =
-  await import('./discord-account-hub-post.js')
+const {
+  buildAccountHubPostPayload,
+  buildAccountHubPostView,
+  gamesUpPostImageFileName,
+} = await import('./discord-account-hub-post.js')
+const { buildGamesUpPostTree, describeGamesUpPostImage, gamesUpPostSteps } =
+  await import('./games-up-post-image.js')
 const {
   panelId,
   panelPage,
@@ -368,8 +380,8 @@ function reset() {
   entry.updatedAt = now
 }
 
-function controls(view: { components: { toJSON(): unknown }[] }) {
-  return JSON.stringify(view.components.map((row) => row.toJSON()))
+function controls(view: CardMessage) {
+  return JSON.stringify(controlsOf(view))
 }
 
 test('hub retains old composer entry and exposes all five named actions without personal data', () => {
@@ -385,7 +397,64 @@ test('hub retains old composer entry and exposes all five named actions without 
     assert.ok(json.includes(label))
   assert.ok(json.includes('guild-ctp:open'))
   assert.ok(!JSON.stringify(payload).includes(owner))
-  assert.ok(payload.components.every((row) => row.components.length <= 5))
+  assert.ok(actionRowsOf(payload).every((row) => row.length <= 5))
+})
+
+test('the post with its picture shows the image above the same buttons and no text of its own', () => {
+  const image = { png: Buffer.from('picture'), description: 'Described' }
+  const view = buildAccountHubPostView(image)
+  const fileName = gamesUpPostImageFileName(image)
+
+  assert.deepEqual(
+    controlIdsOf(view),
+    controlIdsOf(buildAccountHubPostPayload()),
+  )
+  assert.deepEqual(
+    cardsOf(view).map((card) => [card.title, card.text]),
+    [[null, '']],
+  )
+  assert.ok(
+    JSON.stringify(view.components).includes(`attachment://${fileName}`),
+  )
+  assert.deepEqual(
+    view.files.map((file) => file.name),
+    [fileName],
+  )
+})
+
+test('the post falls back to its text version when the picture is missing', () => {
+  const view = buildAccountHubPostView(null)
+
+  assert.equal(view.files.length, 0)
+  assert.match(cardsOf(view)[0]!.text, /Find your people/)
+})
+
+test("the picture's file name changes only when its pixels do", () => {
+  const first = gamesUpPostImageFileName({
+    png: Buffer.from('a'),
+    description: '',
+  })
+
+  assert.equal(
+    gamesUpPostImageFileName({ png: Buffer.from('a'), description: 'other' }),
+    first,
+  )
+  assert.notEqual(
+    gamesUpPostImageFileName({ png: Buffer.from('b'), description: '' }),
+    first,
+  )
+})
+
+test('the post picture is a fixed-size tree whose description reads every step', () => {
+  const { height, tree } = buildGamesUpPostTree(null)
+  const description = describeGamesUpPostImage()
+
+  assert.ok(height > 0)
+  assert.equal((tree.props.style as { height: number }).height, height)
+  for (const step of gamesUpPostSteps) {
+    assert.ok(description.includes(step.title))
+    assert.ok(description.includes(step.detail))
+  }
 })
 
 test('public launches defer privately and never update the shared hub for linked or unlinked actors', async () => {
@@ -418,7 +487,10 @@ test('private controls reject foreign actors and forged public actions before ac
     const { interaction, updates, replies } = interactionFor(customId)
     await handleAccountHubInteraction(interaction)
     assert.equal(updates.length, 0)
-    assert.equal(replies[0]?.flags, MessageFlags.Ephemeral)
+    assert.ok(
+      (Number(replies[0]?.flags) & MessageFlags.Ephemeral) ===
+        MessageFlags.Ephemeral,
+    )
   }
   assert.equal(calls.length, 0)
   assert.equal(parsePanelId('account-hub:open:games:extra', actor), null)
@@ -455,11 +527,10 @@ test('empty games and friends have setup actions, corresponding App links, and p
     await renderGamesPanel(owner, actor, 0),
     await renderFriendsPanel(owner, actor, 0),
   ]) {
-    const select = view.components[0]!.toJSON().components[0]!
+    const select = controlsOf(view)[0]!
     assert.ok('options' in select)
     assert.equal(select.options.length, 25)
-    const ids = view.components
-      .flatMap((row) => row.toJSON().components)
+    const ids = controlsOf(view)
       .filter((control) => 'custom_id' in control)
       .map((control) => 'custom_id' in control && control.custom_id)
     assert.equal(new Set(ids).size, ids.length)
@@ -690,7 +761,10 @@ test('private controls on a public source cannot disclose personal data', async 
   const fixture = interactionFor(panelId(actor, 'games'), true)
   await handleAccountHubInteraction(fixture.interaction)
   assert.equal(fixture.updates.length, 0)
-  assert.equal(fixture.replies[0]?.flags, MessageFlags.Ephemeral)
+  assert.ok(
+    (Number(fixture.replies[0]?.flags) & MessageFlags.Ephemeral) ===
+      MessageFlags.Ephemeral,
+  )
   assert.equal(calls.length, 0)
 })
 
@@ -705,11 +779,9 @@ test('identity and panel query failures resolve the original private response wi
       await handleAccountHubInteraction(fixture.interaction)
       assert.equal(fixture.updates.length, 0)
       assert.equal(fixture.replies.length, 2)
-      const recovery = fixture.replies[1] as {
-        embeds: { data: { color: number; title: string } }[]
-      }
-      assert.equal(recovery.embeds[0]!.data.color, 0xef4444)
-      assert.equal(recovery.embeds[1]!.data.title, 'Refresh your private panel')
+      const recovery = cardsOf(fixture.replies[1] as CardMessage)
+      assert.equal(recovery[0]!.color, 0xef4444)
+      assert.equal(recovery[1]!.title, 'Refresh your private panel')
       assert.match(JSON.stringify(fixture.replies[1]), /My games/)
       assert.ok(!calls.some((call) => call.name === 'follow-up'))
       assert.equal(calls.filter((call) => call.name === 'identity').length, 1)
@@ -779,17 +851,17 @@ test('management successes remain green while validation errors and stale record
     severity: 'success',
     message: 'Game saved.',
   })
-  assert.equal(success.embeds[0]!.data.color, 0x22c55e)
-  assert.equal(success.embeds[1]!.data.title, 'My games')
+  assert.equal(cardsOf(success)[0]!.color, 0x22c55e)
+  assert.equal(cardsOf(success)[1]!.title, 'My games')
   entryExists = false
   const fixture = interactionFor(panelId(actor, 'game-edit', entryId))
   await handleAccountHubInteraction(fixture.interaction)
   const stale = fixture.updates[0] as typeof success
-  assert.equal(stale.embeds[0]!.data.color, 0xef4444)
+  assert.equal(cardsOf(stale)[0]!.color, 0xef4444)
   const invalid = interactionFor(panelId(actor, 'game-remove-confirm', entryId))
   await handleAccountHubInteraction(invalid.interaction)
   const error = invalid.replies.at(-1) as typeof success
-  assert.equal(error.embeds[0]!.data.color, 0xef4444)
+  assert.equal(cardsOf(error)[0]!.color, 0xef4444)
 })
 
 test('revision-bearing controls stay within Discord limits for 20-digit actors and reject absent revisions', () => {

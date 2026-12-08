@@ -1,9 +1,8 @@
-/** Shared private-panel controls, actor-bound routing, and Discord payload limits. */
+/** Shared private-panel controls, actor-bound routing, and the card layout every panel uses. */
 import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  EmbedBuilder,
   ModalBuilder,
   StringSelectMenuBuilder,
   TextInputBuilder,
@@ -16,7 +15,13 @@ import {
 } from 'discord.js'
 import { z } from 'zod'
 import {
-  buildDiscordNoticeEmbeds,
+  buildCardMessage,
+  cardAccentColors,
+  type CardBlock,
+  type CardMessage,
+} from './discord-card.js'
+import {
+  buildDiscordNoticeCard,
   type DiscordNotice,
 } from './discord-notices.js'
 import { env } from './env.js'
@@ -26,12 +31,8 @@ export type AccountPanelInteraction =
 
 export const accountHubPrefix = 'account-hub:'
 export const panelPageSize = 25
-export type PanelView = {
-  content: string
-  embeds: EmbedBuilder[]
-  components: ActionRowBuilder<MessageActionRowComponentBuilder>[]
-  allowedMentions: { parse: [] }
-}
+/** Every private panel renders as Game's Up cards (Components V2). */
+export type PanelView = CardMessage
 
 /** Compact timestamp tokens leave room for actor and record ids within Discord's 100-character limit. */
 export function panelRevision(updatedAt: Date | string) {
@@ -108,24 +109,37 @@ export function panelAppButton(path: string) {
     .setURL(new URL(path, env.CLIENT_ORIGIN).toString())
 }
 
+/**
+ * Render a private panel: an optional notice card stacked above one brand card
+ * holding the panel's title, body and controls.
+ *
+ * @param body Plain markdown, or card blocks when the panel shows game art.
+ */
 export function panelView(
   title: string,
-  description: string,
-  components: PanelView['components'],
+  body: string | readonly CardBlock[],
+  components: ActionRowBuilder<MessageActionRowComponentBuilder>[],
   notice: DiscordNotice | null = null,
 ): PanelView {
-  return {
-    content: '',
-    embeds: [
-      ...buildDiscordNoticeEmbeds(notice),
-      new EmbedBuilder()
-        .setColor(0x33d7a6)
-        .setTitle(title)
-        .setDescription(description.slice(0, 4000)),
-    ],
-    components,
-    allowedMentions: { parse: [] },
-  }
+  const bodyBlocks: readonly CardBlock[] =
+    typeof body === 'string' ? [{ kind: 'text', text: body }] : body
+
+  return buildCardMessage([
+    buildDiscordNoticeCard(notice),
+    {
+      accentColor: cardAccentColors.brand,
+      title,
+      blocks: [
+        ...bodyBlocks,
+        ...(components.length > 0
+          ? [
+              { kind: 'divider', size: 'small' } as const,
+              { kind: 'controls', rows: components } as const,
+            ]
+          : []),
+      ],
+    },
+  ])
 }
 
 export function panelSelect(

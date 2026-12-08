@@ -9,6 +9,12 @@ import { productLinks } from '../../lib/productLinks'
 import { readLocalWebBuildId } from '../../lib/webBuildId'
 import { DashboardModal } from './DashboardModal'
 
+/** Attribution the Twemoji artwork licence asks for; the bot's call card images draw it. */
+const twemojiLinks = {
+  project: 'https://github.com/jdecked/twemoji',
+  license: 'https://creativecommons.org/licenses/by/4.0/',
+}
+
 /** Builds carry no release number yet (REL-4), so the version is the deployed build's id. */
 function describeVersion(): string {
   const buildId = readLocalWebBuildId()
@@ -25,6 +31,8 @@ export function AboutDialog({
   const links = [
     { label: 'Source code', href: productLinks.sourceCode },
     { label: 'Privacy policy', href: productLinks.privacyPolicy },
+    { label: 'Getting started guide', href: productLinks.gettingStartedGuide },
+    { label: 'Server setup guide', href: productLinks.serverSetupGuide },
     { label: 'Support', href: productLinks.support },
     { label: 'License', href: productLinks.license },
     { label: 'Third-party notices', href: productLinks.thirdPartyNotices },
@@ -62,6 +70,18 @@ export function AboutDialog({
             ))}
           </List>
         </Stack>
+        {/* CC-BY 4.0 asks for credit wherever the artwork appears, and the bot's call card images draw Twemoji. */}
+        <Typography level="body-xs" sx={{ color: 'neutral.400' }}>
+          Emoji in the bot&apos;s call-to-play images are{' '}
+          <Link href={twemojiLinks.project} target="_blank" rel="noreferrer">
+            Twemoji
+          </Link>{' '}
+          by Twitter, Inc and other contributors, licensed under{' '}
+          <Link href={twemojiLinks.license} target="_blank" rel="noreferrer">
+            CC-BY 4.0
+          </Link>
+          .
+        </Typography>
       </Stack>
     </DashboardModal>
   )

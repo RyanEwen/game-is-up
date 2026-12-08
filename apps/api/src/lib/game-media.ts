@@ -538,3 +538,33 @@ export async function getCachedAvatarMedia(
   inFlightDownloads.set(cacheKey, pendingDownload)
   return pendingDownload
 }
+
+/**
+ * Cached bytes for a stored game cover or avatar URL, for server-side image
+ * rendering (call-to-play cards). Uses the same disk cache and allow-listed
+ * CDNs as the media proxy; any other host resolves to null rather than being
+ * fetched, so stored URLs can never make the server request arbitrary hosts.
+ */
+export async function getCachedMediaForSourceUrl(
+  url: string | null | undefined,
+): Promise<CachedGameMedia | null> {
+  const coverSource = resolveStoredGameCoverUrl(url)
+
+  if (!coverSource) {
+    return null
+  }
+
+  if (parseRawgMediaUrl(coverSource)) {
+    return getCachedRawgGameMedia(buildMediaToken(coverSource))
+  }
+
+  if (parseSteamMediaUrl(coverSource)) {
+    return getCachedSteamGameMedia(buildMediaToken(coverSource))
+  }
+
+  if (parseAvatarUrl(coverSource)) {
+    return getCachedAvatarMedia(buildMediaToken(coverSource))
+  }
+
+  return null
+}

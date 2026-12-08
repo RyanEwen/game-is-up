@@ -4,6 +4,10 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ComponentType,
+  type APIActionRowComponent,
+  type APIComponentInMessageActionRow,
+  type APIContainerComponent,
   type ButtonInteraction,
 } from 'discord.js'
 import {
@@ -16,7 +20,10 @@ import {
   type DiscordActionComponents,
 } from './discord-action-state.js'
 
-const originalComponents: DiscordActionComponents = [
+/** These tests exercise the legacy layout, so components stay action rows. */
+type LegacyRows = APIActionRowComponent<APIComponentInMessageActionRow>[]
+
+const originalComponents: LegacyRows = [
   {
     type: 1,
     components: [
@@ -44,7 +51,7 @@ const originalComponents: DiscordActionComponents = [
 
 /** Small interaction fixture tracks message edits independently of Discord's client UI. */
 function fixture(messageId: string) {
-  let components = structuredClone(originalComponents)
+  let components: LegacyRows = structuredClone(originalComponents)
   let updates = 0
   const replies: unknown[] = []
   const interaction = {
@@ -61,19 +68,13 @@ function fixture(messageId: string) {
     update: async (payload: { components: DiscordActionComponents }) => {
       updates += 1
       interaction.replied = true
-      components = payload.components
+      components = payload.components as LegacyRows
     },
     editReply: async (payload: { components: DiscordActionComponents }) => {
-      components = payload.components
+      components = payload.components as LegacyRows
     },
     fetchReply: async () => ({
-      components: components.map((row) => ({
-        ...row,
-        components: row.components.map((component) => ({
-          ...component,
-          customId: 'custom_id' in component ? component.custom_id : undefined,
-        })),
-      })),
+      components: components.map((row) => ({ toJSON: () => row })),
     }),
     reply: async (payload: unknown) => {
       replies.push(payload)
@@ -173,7 +174,7 @@ test('waiting components keep links usable and mark select menus for recovery', 
   const pending = buildPendingDiscordComponents(
     originalComponents,
     'action:save',
-  )
+  ) as LegacyRows
   assert.equal(pending[0]?.components[2]?.disabled, undefined)
   const menu = buildPendingDiscordComponents(
     [
@@ -189,7 +190,7 @@ test('waiting components keep links usable and mark select menus for recovery', 
       },
     ],
     'select:duration',
-  )
+  ) as LegacyRows
   assert.equal(menu[0]?.components[0]?.disabled, true)
   assert.equal(
     'custom_id' in menu[0]!.components[0]! && menu[0]!.components[0]!.custom_id,
@@ -253,4 +254,39 @@ test('two messages for the same saved draft cannot post it concurrently', async 
   assert.equal(second.replies.length, 1)
   release()
   await task
+})
+
+test('waiting components reach controls nested in a card and its section accessory', () => {
+  const card: APIContainerComponent = {
+    type: ComponentType.Container,
+    components: [
+      { type: ComponentType.TextDisplay, content: '### Games' },
+      {
+        type: ComponentType.Section,
+        components: [{ type: ComponentType.TextDisplay, content: 'Dota 2' }],
+        accessory: {
+          type: ComponentType.Button,
+          style: ButtonStyle.Secondary,
+          custom_id: 'action:remove',
+          label: 'Remove',
+        },
+      },
+      originalComponents[0]!,
+    ],
+  }
+  const [pending] = buildPendingDiscordComponents(
+    [card],
+    'action:remove',
+  ) as APIContainerComponent[]
+  const section = pending!.components[1]
+  const row = pending!.components[2]
+  assert.equal(pending!.components[0]?.type, ComponentType.TextDisplay)
+  assert.ok(section?.type === ComponentType.Section)
+  assert.ok(section.accessory.type === ComponentType.Button)
+  assert.equal(section.accessory.disabled, true)
+  assert.ok('label' in section.accessory)
+  assert.equal(section.accessory.label, 'Working...')
+  assert.ok(row?.type === ComponentType.ActionRow)
+  assert.equal(row.components[0]?.disabled, true)
+  assert.equal(row.components[2]?.disabled, undefined)
 })

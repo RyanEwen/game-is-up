@@ -12,6 +12,7 @@ import {
   upsertPlayIntentRequestSchema,
 } from '@game-is-up/shared'
 import { buildPlayIntentFriendInvitePicker } from './play-intent-friend-invite-picker.js'
+import { controlsOf } from '../test-utils/discord-card-view.js'
 import {
   buildRuntimeNotificationDirectMessagePreview,
   buildPlayIntentNotificationComponents,
@@ -66,20 +67,17 @@ test('DM picker pages friends and limits every selection to one', () => {
     displayName: `Friend ${index}`,
     handle: `friend${index}`,
   }))
-  const first = buildPlayIntentFriendInvitePicker(
-    randomUUID(),
-    friends,
-  ).components[0]!.toJSON().components[0]!
+  const first = controlsOf(
+    buildPlayIntentFriendInvitePicker(randomUUID(), friends),
+  )[0]!
   assert.equal('options' in first && first.options.length, 25)
   assert.equal('max_values' in first && first.max_values, 1)
-  const last = buildPlayIntentFriendInvitePicker(
-    randomUUID(),
-    friends,
-    999,
-  ).components[0]!.toJSON().components[0]!
+  const last = controlsOf(
+    buildPlayIntentFriendInvitePicker(randomUUID(), friends, 999),
+  )[0]!
   assert.equal('options' in last && last.options.length, 2)
   assert.equal(
-    buildPlayIntentFriendInvitePicker(randomUUID(), []).components.length,
+    controlsOf(buildPlayIntentFriendInvitePicker(randomUUID(), [])).length,
     0,
   )
 })

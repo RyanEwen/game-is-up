@@ -1,31 +1,107 @@
-/** Persistent public hub payload. No personal data or per-user state belongs in this post. */
-import { ButtonStyle } from 'discord.js'
-import { buildPlayUrl } from './discord-invite-links.js'
+/**
+ * The Game's Up post (`/setup-ctp-post`): a persistent public message with
+ * the getting-started picture and the buttons that open each panel. No
+ * personal data or per-user state belongs in this post.
+ *
+ * The picture comes from `games-up-post-image.ts`; when it cannot be drawn
+ * the post falls back to the same words as text.
+ */
+import { createHash } from 'node:crypto'
+import { AttachmentBuilder, ButtonStyle } from 'discord.js'
+import { buildCardMessage, cardAccentColors } from './discord-card.js'
+import {
+  renderGamesUpPostImage,
+  type GamesUpPostImage,
+} from './games-up-post-image.js'
+import {
+  buildGettingStartedGuideUrl,
+  buildPlayUrl,
+} from './discord-invite-links.js'
 import { panelButton, panelRow, panelView } from './discord-account-panel.js'
 import { buildOpenInAppButton } from './discord-dm-formatting.js'
 
-/** Retain the original composer custom id so existing posts and saved controls keep working. */
+/**
+ * The picture's file name, which carries a hash of its pixels. A post that
+ * already has this file shows the current picture and needs no refresh.
+ */
+export function gamesUpPostImageFileName(image: GamesUpPostImage) {
+  return `games-up-${createHash('sha256').update(image.png).digest('hex').slice(0, 12)}.png`
+}
+
+/**
+ * The post's buttons. Retains the original composer custom id so existing
+ * posts and saved controls keep working.
+ */
+function buildAccountHubPostRows() {
+  return [
+    panelRow(
+      panelButton('open', 'join', "Join Game's Up", [], ButtonStyle.Primary),
+      // This id is deliberately owned by the unchanged composer dispatcher.
+      panelButton('open', 'games', 'Send out a call to play').setCustomId(
+        'guild-ctp:open',
+      ),
+    ),
+    panelRow(
+      panelButton('open', 'games', 'My games'),
+      panelButton('open', 'friends', 'My friends'),
+      buildOpenInAppButton(buildPlayUrl(), 'App'),
+      buildOpenInAppButton(buildGettingStartedGuideUrl(), 'How it works'),
+    ),
+  ]
+}
+
+/**
+ * The post as text, for when the picture cannot be drawn.
+ */
 export function buildAccountHubPostPayload() {
   return panelView(
     "Game's Up",
     [
       'Find your people and send out a call to play.',
       "New here? Join Game's Up with your Discord account, then set up your games and friends in the App.",
-      "My games, My friends, and the call-to-play composer open private panels that only you can see. Friends here are your Game's Up follows.",
+      "Your interactions here (My games, My friends, the call-to-play composer) are only visible to you. Friends here are your Game's Up follows.",
     ].join('\n\n'),
-    [
-      panelRow(
-        panelButton('open', 'join', "Join Game's Up", [], ButtonStyle.Primary),
-        // This id is deliberately owned by the unchanged composer dispatcher.
-        panelButton('open', 'games', 'Send out a call to play').setCustomId(
-          'guild-ctp:open',
-        ),
-      ),
-      panelRow(
-        panelButton('open', 'games', 'My games'),
-        panelButton('open', 'friends', 'My friends'),
-        buildOpenInAppButton(buildPlayUrl(), 'App'),
-      ),
-    ],
+    buildAccountHubPostRows(),
   )
+}
+
+/**
+ * The post as its picture with the buttons under it. The picture carries the
+ * words, so the card has no title or text of its own.
+ *
+ * @param image The rendered picture; null gives the text version.
+ */
+export function buildAccountHubPostView(image: GamesUpPostImage | null) {
+  if (!image) {
+    return buildAccountHubPostPayload()
+  }
+
+  return buildCardMessage(
+    [
+      {
+        accentColor: cardAccentColors.brand,
+        blocks: [
+          {
+            kind: 'image',
+            url: `attachment://${gamesUpPostImageFileName(image)}`,
+            description: image.description,
+          },
+          { kind: 'controls', rows: buildAccountHubPostRows() },
+        ],
+      },
+    ],
+    {
+      files: [
+        new AttachmentBuilder(image.png, {
+          name: gamesUpPostImageFileName(image),
+          description: image.description,
+        }),
+      ],
+    },
+  )
+}
+
+/** Render the picture and build the post; the text version if it fails. */
+export async function buildAccountHubPostWithArt() {
+  return buildAccountHubPostView(await renderGamesUpPostImage())
 }

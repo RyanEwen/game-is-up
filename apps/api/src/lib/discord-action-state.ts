@@ -1,12 +1,9 @@
 /** Process-local message action locks and live previews; the gateway has one owner. */
 import type { DebugDmPreview } from '@game-is-up/shared'
-import type {
-  APIActionRowComponent,
-  APIComponentInMessageActionRow,
-} from 'discord.js'
+import type { APIMessageTopLevelComponent } from 'discord.js'
 
-export type DiscordActionComponents =
-  APIActionRowComponent<APIComponentInMessageActionRow>[]
+/** Top-level components in either layout: legacy action rows or V2 cards. */
+export type DiscordActionComponents = APIMessageTopLevelComponent[]
 export type DiscordActionState = {
   pressedCustomId: string
   completed: boolean

@@ -9,11 +9,12 @@
  */
 
 import { buildPendingDiscordDmPreview } from '@game-is-up/shared'
-import { buildDebugDmPreview } from './discord-dm-preview.js'
 import {
-  ActionRowBuilder,
-  type MessageActionRowComponentBuilder,
-} from 'discord.js'
+  resolveCallCardEmbeds,
+  toCallCardRestUpload,
+  type CallCardEmbedSource,
+} from './discord-call-card-attachment.js'
+import { buildDebugMessagePreview } from './discord-dm-preview.js'
 import {
   discordActionStates,
   type DiscordActionComponents,
@@ -45,6 +46,8 @@ export type DiscordDirectMessagePayload = {
   content: string
   components?: MessageCreateOptions['components']
   embeds?: MessageCreateOptions['embeds']
+  /** A call card image to show in the first embed, when it renders. */
+  callCard?: CallCardEmbedSource | null
   replyTo?: {
     channelId?: string | null
     messageId: string
@@ -67,6 +70,11 @@ export type DiscordDirectMessageEditPayload = {
   content: string
   components?: MessageCreateOptions['components']
   embeds?: MessageCreateOptions['embeds']
+  /**
+   * A call card image to show in the first embed. Without one, the edit
+   * clears any image the message had (see `discord-call-card-attachment.ts`).
+   */
+  callCard?: CallCardEmbedSource | null
 }
 
 export type DiscordDirectMessageEditResult = {
@@ -127,21 +135,6 @@ function toDiscordApiComponents(
     }
 
     return component
-  })
-}
-
-function toDiscordApiEmbeds(embeds?: MessageCreateOptions['embeds']) {
-  return embeds?.map((embed) => {
-    if (
-      typeof embed === 'object' &&
-      embed != null &&
-      'toJSON' in embed &&
-      typeof embed.toJSON === 'function'
-    ) {
-      return embed.toJSON()
-    }
-
-    return embed
   })
 }
 
@@ -392,6 +385,8 @@ export async function sendDiscordDirectMessages(
       const channel = await createDiscordDirectMessageChannel(
         message.discordUserId,
       )
+      const card = await resolveCallCardEmbeds(message.embeds, message.callCard)
+      const upload = card.image ? toCallCardRestUpload(card.image) : null
       const sentMessage = await discordBotRest.post(
         Routes.channelMessages(channel.id),
         {
@@ -401,12 +396,17 @@ export async function sendDiscordDirectMessages(
               message.embeds,
             ),
             components: toDiscordApiComponents(message.components),
-            embeds: toDiscordApiEmbeds(message.embeds),
+            // With a card, send its compact (link) embeds even when the full
+            // embeds were left out.
+            embeds:
+              message.embeds || message.callCard ? card.embeds : undefined,
             message_reference: toDiscordApiMessageReference(
               message.replyTo,
               channel.id,
             ),
+            ...(upload ? { attachments: [upload.attachment] } : {}),
           },
+          ...(upload ? { files: [upload.file] } : {}),
         },
       )
 
@@ -477,16 +477,11 @@ export async function editDiscordDirectMessage(
   let components = toDiscordApiComponents(message.components) ?? []
   if (actionState) {
     actionState.preview = buildPendingDiscordDmPreview(
-      buildDebugDmPreview(
-        message.content,
-        (components as DiscordActionComponents).map(
-          (row) =>
-            ActionRowBuilder.from(
-              row,
-            ) as ActionRowBuilder<MessageActionRowComponentBuilder>,
-        ),
-        message.embeds,
-      ),
+      buildDebugMessagePreview({
+        content: message.content,
+        embeds: message.embeds,
+        components: components as DiscordActionComponents,
+      }),
       actionState.pressedCustomId,
     )
     actionState.restoreComponents = components as DiscordActionComponents
@@ -497,6 +492,8 @@ export async function editDiscordDirectMessage(
   }
 
   try {
+    const card = await resolveCallCardEmbeds(message.embeds, message.callCard)
+    const upload = card.image ? toCallCardRestUpload(card.image) : null
     await discordBotRest.patch(
       Routes.channelMessage(message.channelId, message.messageId),
       {
@@ -506,8 +503,11 @@ export async function editDiscordDirectMessage(
             message.embeds,
           ),
           components,
-          embeds: toDiscordApiEmbeds(message.embeds) ?? [],
+          embeds: card.embeds,
+          // Upload the new image, or clear the old one so it cannot linger as a loose file.
+          attachments: upload ? [upload.attachment] : [],
         },
+        ...(upload ? { files: [upload.file] } : {}),
       },
     )
 

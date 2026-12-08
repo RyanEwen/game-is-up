@@ -506,3 +506,173 @@ test('an invite shows one Players section, the games the recipient lacks, and a 
     /game-invite-opt-out:11111111-1111-4111-8111-111111111111/,
   )
 })
+
+test('an invite with a call card also carries a compact embed without what the image shows', () => {
+  const callCard = {
+    host: { name: 'Ryan', avatarUrl: null },
+    title: 'Raid night',
+    when: { eyebrow: 'FRIDAY', headline: '8:30 PM', details: ['Dec 11'] },
+    voice: null,
+    games: [{ title: 'Helldivers 2', coverUrl: null }],
+    audience: { summary: '1 interested', players: [] },
+    steps: null,
+    currentStep: null,
+  }
+  const preview = buildPlayIntentNotificationPromptPreview({
+    notificationId: 'notification-1',
+    playIntentId: 'play-intent-1',
+    notificationType: NotificationType.FRIEND_PLAYING,
+    title: 'Call to Play',
+    body: 'When: Tonight',
+    creatorDisplayName: 'Ryan',
+    intentDetails: {
+      headline: 'Raid night',
+      selectionMode: 'SELECTED_GAMES',
+      selectedGameTitles: ['Helldivers 2', 'Deep Rock Galactic'],
+      recipientMissingGames: [{ gameId: 'g2', title: 'Deep Rock Galactic' }],
+      note: 'Bring snacks',
+      players: [{ label: 'Morgan', status: 'interested' }],
+      callCard,
+    },
+  })
+  const fieldNames = (embeds: unknown) =>
+    (embeds as { toJSON(): APIEmbed }[]).flatMap(
+      (embed) => embed.toJSON().fields?.map((field) => field.name) ?? [],
+    )
+  const full = fieldNames(preview.embeds).join(' ')
+  const compact = fieldNames(preview.callCard?.compactEmbeds).join(' ')
+
+  assert.equal(preview.callCard?.model.title, 'Raid night')
+  assert.match(full, /Players/)
+  assert.match(compact, /Games you don't have/)
+  assert.match(compact, /Note/)
+  assert.doesNotMatch(compact, /Players|Timing|Creator/)
+})
+
+test('an invite without a call card has no card source', () => {
+  const preview = buildPlayIntentNotificationPromptPreview({
+    notificationId: 'notification-1',
+    notificationType: NotificationType.FRIEND_PLAYING,
+    title: 'Call to Play',
+    body: 'When: Tonight',
+  })
+
+  assert.equal(preview.callCard, undefined)
+})
+
+test('beside the image, a list longer than the image shows stays in the text, with plain labels', () => {
+  const players = Array.from({ length: 9 }, (_, index) => ({
+    label: `Player ${index}`,
+    status: 'interested' as const,
+  }))
+  const preview = buildPlayIntentNotificationPromptPreview({
+    notificationId: 'notification-1',
+    notificationType: NotificationType.FRIEND_PLAYING,
+    title: 'Call to Play',
+    body: 'When: Tonight',
+    intentDetails: {
+      headline: 'Raid night',
+      note: 'Bring snacks',
+      scope: 'SPECIFIC_FRIENDS',
+      players,
+      callCard: {
+        host: { name: 'Ryan', avatarUrl: null },
+        title: 'Raid night',
+        when: null,
+        voice: null,
+        games: [],
+        audience: { summary: '9 interested', players: [] },
+        steps: null,
+        currentStep: null,
+      },
+    },
+  })
+  const [compact] = (
+    preview.callCard?.compactEmbeds as { toJSON(): APIEmbed }[]
+  ).map((embed) => embed.toJSON())
+  const names = compact?.fields?.map((field) => field.name) ?? []
+
+  assert.ok(names.includes('Players'))
+  assert.ok(names.includes('Note'))
+  assert.match(compact?.fields?.at(-1)?.value ?? '', /Player 8/)
+  assert.doesNotMatch(compact?.description ?? '', /Raid night/)
+})
+
+test('details the image shows leave the text: the note, badged games and who invited you', () => {
+  const preview = buildPlayIntentNotificationPromptPreview({
+    notificationId: 'notification-1',
+    notificationType: NotificationType.FRIEND_PLAYING,
+    title: 'Call to Play',
+    body: 'Invited by: Sam\nUpdate: Time changed.',
+    intentDetails: {
+      headline: 'Raid night',
+      note: 'Bring snacks',
+      scope: 'SPECIFIC_FRIENDS',
+      recipientMissingGames: [{ gameId: 'g2', title: 'Deep Rock Galactic' }],
+      players: [{ label: 'Morgan', status: 'interested' }],
+      callCard: {
+        host: { name: 'Ryan', avatarUrl: null },
+        title: 'Raid night',
+        note: 'Bring snacks',
+        when: null,
+        voice: null,
+        games: [
+          { title: 'Helldivers 2', coverUrl: null },
+          { title: 'Deep Rock Galactic', coverUrl: null },
+        ],
+        audience: { summary: '1 interested', players: [] },
+        steps: null,
+        currentStep: null,
+      },
+    },
+  })
+  const model = preview.callCard?.model
+  const [compact] = (
+    preview.callCard?.compactEmbeds as { toJSON(): APIEmbed }[]
+  ).map((embed) => embed.toJSON())
+
+  assert.equal(model?.invitedBy, 'Sam')
+  assert.equal(model?.update, 'Time changed.')
+  assert.deepEqual(
+    model?.games?.map((game) => game.missing),
+    [false, true],
+  )
+  assert.equal(compact?.fields?.length ?? 0, 0)
+  assert.equal(compact?.description, undefined)
+})
+
+test('beside the image, voice links become their own side-by-side fields', () => {
+  const preview = buildPlayIntentNotificationPromptPreview({
+    notificationId: 'notification-1',
+    notificationType: NotificationType.FRIEND_PLAYING,
+    title: 'Call to Play',
+    body: 'When: Tonight',
+    voiceChannel: {
+      channelId: '123',
+      channelName: 'game-night',
+      recipientSharesServer: true,
+    },
+    intentDetails: {
+      headline: 'Raid night',
+      scope: 'SPECIFIC_FRIENDS',
+      players: [],
+      callCard: {
+        host: { name: 'Ryan', avatarUrl: null },
+        title: 'Raid night',
+        when: null,
+        voice: null,
+        games: [],
+        audience: { summary: '', players: [] },
+        steps: null,
+        currentStep: null,
+      },
+    },
+  })
+  const [compact] = (
+    preview.callCard?.compactEmbeds as { toJSON(): APIEmbed }[]
+  ).map((embed) => embed.toJSON())
+  const voice = compact?.fields?.find((field) => field.name === 'Voice channel')
+
+  assert.equal(voice?.value, '<#123>')
+  assert.equal(voice?.inline, true)
+})

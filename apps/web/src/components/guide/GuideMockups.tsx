@@ -1,0 +1,235 @@
+/**
+ * The bot surfaces the setup guides picture, each drawn once from the bot's
+ * real wording so the member and admin guides agree. Keep the labels in step
+ * with the bot: the Game's Up post (apps/api/src/lib/discord-account-hub-post.ts),
+ * invite buttons (play-intent-notification-responses.ts), the games-you-don't-
+ * have dropdown (discord-game-invite-opt-outs.ts), the private panels
+ * (discord-games-panel.ts) and server commands (discord-slash-commands.ts).
+ */
+// React in scope: the root test runner compiles .tsx with the classic JSX transform.
+import React from 'react'
+import {
+  guideCallCardUrl,
+  guideGamesUpPostImageUrl,
+} from '../../lib/guideImages'
+import {
+  type DiscordButtonStyle,
+  DiscordButtons,
+  DiscordCard,
+  DiscordChannel,
+  DiscordEmbed,
+  DiscordImage,
+  DiscordMessage,
+  DiscordMuted,
+  DiscordSelect,
+  DiscordText,
+  DiscordWindow,
+} from './DiscordMock'
+
+/** The bot's text line on an invite, also the push notification text. */
+const inviteHeading = '\u{1F3AE} Avery wants to play'
+
+/** The public Game's Up post that `/setup-ctp-post` places in a channel. */
+export function GamesUpPostMock() {
+  return (
+    <DiscordWindow heading="# game-night">
+      <DiscordMessage>
+        {/* The post is its real picture with the buttons under it. */}
+        <DiscordCard>
+          <DiscordImage
+            src={guideGamesUpPostImageUrl()}
+            alt="The Game's Up post: join, add your games and friends, and send out a call to play. Your interactions here are only visible to you."
+          />
+          <DiscordButtons
+            buttons={[
+              { label: "Join Game's Up", style: 'primary' },
+              { label: 'Send out a call to play', style: 'secondary' },
+            ]}
+          />
+          <DiscordButtons
+            buttons={[
+              { label: 'My games', style: 'secondary' },
+              { label: 'My friends', style: 'secondary' },
+              { label: 'App', style: 'link' },
+              { label: 'How it works', style: 'link' },
+            ]}
+          />
+        </DiscordCard>
+      </DiscordMessage>
+    </DiscordWindow>
+  )
+}
+
+/** The private "My games" panel the Game's Up post opens. */
+export function GamesPanelMock() {
+  return (
+    <DiscordWindow heading="# game-night  (only you can see this)">
+      <DiscordMessage>
+        <DiscordCard title="My games">
+          <DiscordMuted>
+            Choose a game below. Search the catalog to add another game.
+          </DiscordMuted>
+          <DiscordSelect placeholder="Choose a game to edit or remove" />
+          <DiscordButtons
+            buttons={[
+              { label: 'Search catalog', style: 'primary' },
+              { label: 'App', style: 'link' },
+            ]}
+          />
+        </DiscordCard>
+      </DiscordMessage>
+    </DiscordWindow>
+  )
+}
+
+/** The private "My friends" panel the Game's Up post opens. */
+export function FriendsPanelMock() {
+  return (
+    <DiscordWindow heading="# game-night  (only you can see this)">
+      <DiscordMessage>
+        <DiscordCard title="My friends">
+          <DiscordMuted>
+            These are your one-way Game&apos;s Up follows. Adding or removing
+            one does not change Discord friendships.
+          </DiscordMuted>
+          <DiscordSelect placeholder="Choose a friend to manage" />
+          <DiscordButtons
+            buttons={[
+              { label: 'Find friends', style: 'primary' },
+              { label: 'Friends lists', style: 'secondary' },
+              { label: 'App', style: 'link' },
+            ]}
+          />
+        </DiscordCard>
+      </DiscordMessage>
+    </DiscordWindow>
+  )
+}
+
+/**
+ * A call-to-play invite DM.
+ *
+ * @param sample Which call card render to show (see guide-call-cards.ts).
+ * @param showMissingGames Show the dropdown for games the recipient doesn't own.
+ */
+export function InviteMessageMock({
+  sample = 'invite',
+  showMissingGames = false,
+}: {
+  sample?: string
+  showMissingGames?: boolean
+}) {
+  return (
+    <DiscordWindow heading="Direct message with Game's Up">
+      <DiscordMessage>
+        <DiscordText>{inviteHeading}</DiscordText>
+        <DiscordImage
+          src={guideCallCardUrl(sample)}
+          alt="A call to play from Avery: Friday raid night at 8:30 PM with three games and the players' answers"
+        />
+        <DiscordEmbed
+          fields={[
+            {
+              name: 'Voice channel',
+              value: <DiscordChannel name="game-night" />,
+            },
+          ]}
+        />
+        <DiscordButtons
+          buttons={[
+            { label: "I'm interested", style: 'primary' },
+            { label: "Can't make it", style: 'secondary' },
+            { label: 'Open in App', style: 'link' },
+          ]}
+        />
+        {showMissingGames ? (
+          <DiscordSelect placeholder="Stop invites for Deep Rock Galactic (you don't have it)..." />
+        ) : null}
+      </DiscordMessage>
+    </DiscordWindow>
+  )
+}
+
+/** One row of controls under a composer step: buttons, or a single dropdown. */
+export type ComposerControlRow =
+  | { buttons: { label: string; style: DiscordButtonStyle }[] }
+  | { select: string }
+
+/**
+ * A composer step as the private message shows it: guidance, the call card
+ * so far, then that step's own buttons and dropdowns (the part that differs
+ * most between steps).
+ */
+export function ComposerStepMock({
+  sample,
+  title,
+  guidance,
+  controls,
+}: {
+  sample: string
+  title: string
+  guidance: string
+  controls: ComposerControlRow[]
+}) {
+  return (
+    <DiscordCard title={title}>
+      <DiscordMuted>{guidance}</DiscordMuted>
+      <DiscordImage
+        src={guideCallCardUrl(sample)}
+        alt={`${title}: the call so far, with the current step highlighted`}
+      />
+      {controls.map((row, index) =>
+        'select' in row ? (
+          <DiscordSelect key={index} placeholder={row.select} />
+        ) : (
+          <DiscordButtons key={index} buttons={row.buttons} />
+        ),
+      )}
+    </DiscordCard>
+  )
+}
+
+/** The `/server-ctps` reply: each active call beside its game cover. */
+export function ServerCallsMock() {
+  return (
+    <DiscordWindow heading="# game-night  (only you can see this)">
+      <DiscordMessage>
+        <DiscordCard title="Active calls to play in Game Night">
+          <DiscordMuted>
+            Network-wide or server calls to play from members here.
+          </DiscordMuted>
+          <DiscordText>
+            <strong>Avery</strong> (@avery) · Friday raid night
+            <br />
+            Helldivers 2, Deep Rock Galactic
+            <br />
+            Friday at 8:30pm, for 2 hours
+          </DiscordText>
+          <DiscordMuted>This server · 2 interested</DiscordMuted>
+          <DiscordButtons
+            buttons={[{ label: "Join Game's Up", style: 'link' }]}
+          />
+        </DiscordCard>
+      </DiscordMessage>
+    </DiscordWindow>
+  )
+}
+
+/** An invite DM sent with `/invite-user`, with its opt-out button. */
+export function ServerInviteMock() {
+  return (
+    <DiscordWindow heading="Direct message with Game's Up">
+      <DiscordMessage>
+        <DiscordCard title="Join Game's Up through Game Night">
+          <DiscordMuted>Avery invited you to join Game&apos;s Up.</DiscordMuted>
+        </DiscordCard>
+        <DiscordButtons
+          buttons={[
+            { label: 'Open Invite', style: 'link' },
+            { label: 'Stop these invites', style: 'secondary' },
+          ]}
+        />
+      </DiscordMessage>
+    </DiscordWindow>
+  )
+}

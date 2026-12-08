@@ -50,6 +50,13 @@ import {
 import { callToPlayEndedSystemNotification } from './play-intent-system-notifications.js'
 import { formatPlayIntentWindowLabel } from './play-intent-time-format.js'
 import { prisma } from './prisma.js'
+import type { CallCardModel } from './call-card-model.js'
+import type { CallCardEmbedSource } from './discord-call-card-attachment.js'
+import { logger } from './logger.js'
+import {
+  loadPlayIntentCallCards,
+  playIntentCallCardKey,
+} from './play-intent-call-card.js'
 import {
   creatorPlayIntentSummaryPrefix,
   playIntentNotificationPrefix,
@@ -238,6 +245,42 @@ export function buildArchivedPlayIntentEmbeds(summaryBody: string) {
   return [new EmbedBuilder().setColor(0xef4444).addFields(fields)]
 }
 
+/** An ended call's card: its final state with the Ended theme, never an update notice. */
+function toEndedCallCard(model: CallCardModel): CallCardModel {
+  return { ...model, status: { label: 'Ended', tone: 'ended' }, update: null }
+}
+
+/**
+ * Beside an ended card, only the channel links stay as text (plain labels,
+ * like the live summary); the card already shows everything else.
+ */
+function buildArchivedLinkEmbeds(detailLines: string[]) {
+  const linkLines = detailLines.filter(
+    (line) => !line.startsWith('Interested:'),
+  )
+
+  if (linkLines.length === 0) {
+    return []
+  }
+
+  return [
+    new EmbedBuilder().setColor(0xef4444).addFields(
+      linkLines.flatMap((line) => {
+        const separator = line.indexOf(': ')
+        return separator > 0
+          ? [
+              {
+                name: line.slice(0, separator),
+                value: line.slice(separator + 2),
+                inline: true,
+              },
+            ]
+          : []
+      }),
+    ),
+  ]
+}
+
 type ArchivedCreatorDiscordSpace = {
   status:
     | 'REQUESTED'
@@ -349,6 +392,8 @@ export function buildArchivedCreatorPlayIntentPreview(
   return {
     content: '',
     embeds: buildArchivedPlayIntentEmbeds(summaryBody),
+    /** The embeds to keep beside an ended call card: just the channel links. */
+    linkEmbeds: buildArchivedLinkEmbeds(detailLines),
     components: buildArchivedCreatorCleanupComponents(playIntentId, {
       hasDeletableDiscordSpace,
     }),
@@ -379,6 +424,8 @@ async function tryArchiveDirectMessage(
     | ((
         candidate: ArchivedDirectMessageCandidate,
       ) => ActionRowBuilder<MessageActionRowComponentBuilder>[]) = [],
+  /** The ended call card to show instead of the summary embed, when it renders. */
+  callCard?: CallCardEmbedSource,
 ) {
   for (const candidate of candidates) {
     const result = await editDiscordDirectMessage({
@@ -386,6 +433,7 @@ async function tryArchiveDirectMessage(
       messageId: candidate.messageId,
       content,
       embeds,
+      callCard,
       components:
         typeof components === 'function' ? components(candidate) : components,
     })
@@ -1544,6 +1592,30 @@ export async function archivePlayIntentDirectMessages(options: {
   const interestedUsersByPlayIntentId = await getInterestedUsersByPlayIntentId(
     playIntents.map((playIntent) => playIntent.id),
   )
+  // Each kept message shows its viewer's final call card, themed as ended.
+  const endedCallCards = await loadPlayIntentCallCards(
+    playIntents.flatMap((playIntent) => [
+      { playIntentId: playIntent.id, viewerUserId: playIntent.user.id },
+      ...playIntent.notifications.map((notification) => ({
+        playIntentId: playIntent.id,
+        viewerUserId: notification.userId,
+      })),
+    ]),
+  ).catch((error: unknown) => {
+    // Archiving must finish even if cards cannot load; messages fall back to text.
+    logger.warn('Ended call cards unavailable', { error })
+    return new Map<string, CallCardModel>()
+  })
+  const endedCallCardFor = (
+    playIntentId: string,
+    viewerUserId: string,
+    compactEmbeds: ReturnType<typeof buildArchivedLinkEmbeds>,
+  ): CallCardEmbedSource | undefined => {
+    const model = endedCallCards.get(
+      playIntentCallCardKey(playIntentId, viewerUserId),
+    )
+    return model ? { model: toEndedCallCard(model), compactEmbeds } : undefined
+  }
 
   for (const playIntent of playIntents) {
     const interestedLabels = (
@@ -1615,6 +1687,11 @@ export async function archivePlayIntentDirectMessages(options: {
             creatorArchivePreview.content,
             creatorArchivePreview.embeds,
             creatorArchivePreview.components,
+            endedCallCardFor(
+              playIntent.id,
+              playIntent.user.id,
+              creatorArchivePreview.linkEmbeds,
+            ),
           )
         : null
 
@@ -1716,6 +1793,8 @@ export async function archivePlayIntentDirectMessages(options: {
               playIntentId: playIntent.id,
             },
           ),
+        // The card shows everything the recipient's summary embed did.
+        endedCallCardFor(playIntent.id, userId, []),
       )
 
       if (!keptMessageId) {

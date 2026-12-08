@@ -11,7 +11,6 @@ import {
   DialogTitle,
   Input,
   Option,
-  Select,
   Stack,
   Typography,
 } from '@mui/joy'
@@ -32,10 +31,10 @@ import { ChoiceButtonGrid } from '../components/ChoiceButtonGrid'
 import { SignInRequiredState } from '../components/dashboard/SignInRequiredState'
 import { LibraryEditorCard } from '../components/dashboard/LibraryEditorCard'
 import { PersonCard } from '../components/dashboard/PersonCard'
+import { DashboardPageSections } from '../components/dashboard/DashboardPageSections'
 import { SectionNav } from '../components/dashboard/SectionNav'
 import { sectionScrollMarginTop } from '../components/dashboard/SectionNav.constants'
 import {
-  buildHeaderFilterSelectSx,
   headerActionFilterButtonSx,
   headerActionFilterStackSx,
   headerFilterControlSx,
@@ -46,6 +45,8 @@ import type {
   DashboardLibraryQuickAddGame,
   FriendTarget,
 } from '../components/dashboard/types'
+import { HeaderFilterSelect } from '../components/dashboard/HeaderFilterSelect'
+import { headerFilterSelectSx } from '../components/dashboard/headerFilterLabel'
 
 type FriendSort = 'matching-games' | 'games' | 'name'
 
@@ -252,26 +253,19 @@ function FriendsViewContent({
   const friendSortControl =
     friends.length > 0 || addableFriends.length > 0 ? (
       <Box sx={headerFilterControlMatchActionWidthSx}>
-        <Typography
-          level="body-sm"
-          sx={{ color: 'neutral.400', whiteSpace: 'nowrap' }}
-        >
-          Sort by
-        </Typography>
-        <Select
-          size="sm"
+        <HeaderFilterSelect
+          label="Sort by"
           value={friendSort}
           onChange={(_event, nextValue) => {
             if (nextValue) {
               setFriendSort(nextValue)
             }
           }}
-          sx={buildHeaderFilterSelectSx(170)}
         >
           <Option value="matching-games">Number of matching games</Option>
           <Option value="games">Number of games</Option>
           <Option value="name">Name</Option>
-        </Select>
+        </HeaderFilterSelect>
       </Box>
     ) : null
 
@@ -327,13 +321,11 @@ function FriendsViewContent({
     ) : null
 
   return (
-    <Stack spacing={3}>
-      <SectionNav
-        aria-label="Friends sections"
-        mb={0}
-        sections={friendSections}
-      />
-
+    <DashboardPageSections
+      nav={
+        <SectionNav aria-label="Friends sections" sections={friendSections} />
+      }
+    >
       <Stack
         direction={{ xs: 'column', sm: 'row' }}
         spacing={1.5}
@@ -420,7 +412,7 @@ function FriendsViewContent({
               alignItems={{ xs: 'stretch', sm: 'center' }}
             >
               <Box>
-                <Typography level="h3">Friends lists</Typography>
+                <Typography level="h2">Friends lists</Typography>
                 <Typography
                   level="body-sm"
                   sx={{ color: 'neutral.300', mt: 0.5 }}
@@ -574,20 +566,9 @@ function FriendsViewContent({
                   }}
                 >
                   <Box sx={headerFilterControlSx}>
-                    <Typography
-                      level="body-sm"
-                      sx={{ color: 'neutral.400', whiteSpace: 'nowrap' }}
-                    >
-                      Filter
-                    </Typography>
-                    <Box
-                      sx={{
-                        flex: { xs: '1 1 0', sm: '0 0 auto' },
-                        minWidth: { xs: 0, sm: 240 },
-                        maxWidth: '100%',
-                      }}
-                    >
+                    <Box sx={headerFilterSelectSx}>
                       <DiscordServerPicker
+                        label="Filter"
                         options={selectedDiscoveryServers}
                         value={addFriendsServerFilterId}
                         placeholder="Entire network"
@@ -747,7 +728,7 @@ function FriendsViewContent({
           </DialogContent>
         </DashboardModal>
       ) : null}
-    </Stack>
+    </DashboardPageSections>
   )
 }
 

@@ -22,7 +22,18 @@ import {
   PlayIntentSelectionMode,
 } from '../generated/prisma/client.js'
 import { buildDiscordAutoPlayPromptPreview } from './discord-auto-play-prompts.js'
-import { buildDebugDmPreview } from './discord-dm-preview.js'
+import {
+  buildDebugDmPreview,
+  buildDebugMessagePreview,
+} from './discord-dm-preview.js'
+import {
+  buildDebugPlayIntentCallCardUrl,
+  toDebugCallCardParts,
+} from './debug-call-cards.js'
+import {
+  loadPlayIntentCallCards,
+  playIntentCallCardKey,
+} from './play-intent-call-card.js'
 import { getDiscordPresenceBotState } from './discord-bot-runtime.js'
 import { getPlayIntentDiscordSpaceRecipientContexts } from './play-intent-discord-spaces.js'
 import {
@@ -163,6 +174,8 @@ function buildCreatorSummaryRevisions(
   intent: {
     createdAt: Date
     id: string
+    /** The creator, whose timezone the summary's call card uses. */
+    userId: string
     headline: string
     note: string
     selectionMode: PlayIntentSelectionMode
@@ -264,15 +277,25 @@ function buildCreatorSummaryRevisions(
             currentTime,
           ),
           currentTime,
+          // Live summaries carry the call card; ended ones have it cleared.
+          callCardImageUrl:
+            intent.expiresAt > currentTime
+              ? buildDebugPlayIntentCallCardUrl(intent.id, intent.userId)
+              : null,
         })
 
         return {
           occurredAt: currentTime.toISOString(),
-          preview: buildDebugDmPreview(
-            previewPayload.content,
-            previewPayload.components,
-            previewPayload.embeds,
-          ),
+          preview: {
+            ...buildDebugDmPreview(
+              previewPayload.content,
+              previewPayload.components,
+              previewPayload.embeds,
+            ),
+            ...(previewPayload.previewImageUrl
+              ? { imageUrls: [previewPayload.previewImageUrl] }
+              : {}),
+          },
         }
       }),
   )
@@ -1388,6 +1411,22 @@ export async function buildDebugAdminSnapshot() {
     }
   }
 
+  // Invites show their call card like the live DM: compact embed plus the image.
+  const debugCallCards = await loadPlayIntentCallCards(
+    recentNotifications.flatMap((notification) =>
+      notification.type === NotificationType.FRIEND_PLAYING &&
+      notification.playIntentId &&
+      notification.responseChoice !== NotificationResponseChoice.EXPIRED
+        ? [
+            {
+              playIntentId: notification.playIntentId,
+              viewerUserId: notification.user.id,
+            },
+          ]
+        : [],
+    ),
+  )
+
   const recentNotificationRows = await Promise.all(
     recentNotifications.map(async (notification) => {
       const playIntent = notification.playIntentId
@@ -1543,6 +1582,15 @@ export async function buildDebugAdminSnapshot() {
                         targetDiscordServers: playIntent.targetDiscordServers,
                         targetFriends: playIntent.targetFriends,
                         note: playIntent.note,
+                        callCard:
+                          notification.type === NotificationType.FRIEND_PLAYING
+                            ? debugCallCards.get(
+                                playIntentCallCardKey(
+                                  playIntent.id,
+                                  notification.user.id,
+                                ),
+                              )
+                            : undefined,
                       }
                     : undefined,
                 })
@@ -1645,19 +1693,32 @@ export async function buildDebugAdminSnapshot() {
                     playIntent.id,
                     friends,
                   )
-                  return buildDebugDmPreview(picker.content, picker.components)
+                  return buildDebugMessagePreview(picker)
                 } catch {
                   // An ended call or changed answer has no active friend picker.
                   return null
                 }
               })()
             : null,
-        dmPreview: buildDebugDmPreview(
-          previewPayload.content,
-          previewPayload.components,
-          previewPayload.embeds,
-          notification.discordDmMessageId,
-        ),
+        dmPreview: (() => {
+          const parts = notification.playIntentId
+            ? toDebugCallCardParts(
+                previewPayload,
+                buildDebugPlayIntentCallCardUrl(
+                  notification.playIntentId,
+                  notification.user.id,
+                ),
+              )
+            : { embeds: previewPayload.embeds, imageUrls: [] }
+          const preview = buildDebugDmPreview(
+            previewPayload.content,
+            previewPayload.components,
+            parts.embeds,
+          )
+          return parts.imageUrls.length > 0
+            ? { ...preview, imageUrls: parts.imageUrls }
+            : preview
+        })(),
       }
     }),
   )

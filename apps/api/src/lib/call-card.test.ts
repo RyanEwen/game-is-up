@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  buildCallCardWhen,
+  describeCallCard,
+  toDrawableName,
+  type CallCardModel,
+} from './call-card-model.js'
+import { buildCallCardTree } from './call-card-template.js'
+
+const baseModel: CallCardModel = {
+  host: { name: 'Ryan', avatarUrl: null },
+  title: 'Friday raid night',
+  when: buildCallCardWhen(
+    new Date('2026-12-09T01:30:00Z'),
+    120,
+    'America/Toronto',
+  ),
+  voice: null,
+  games: [{ title: 'Helldivers 2', coverUrl: null }],
+  audience: null,
+  steps: null,
+  currentStep: null,
+}
+
+const noImages = () => null
+
+/** All text in an element tree, for "is this shown" assertions. */
+function textOf(node: unknown): string {
+  if (typeof node === 'string') {
+    return node
+  }
+  if (Array.isArray(node)) {
+    return node.map(textOf).join(' ')
+  }
+  if (node && typeof node === 'object' && 'props' in node) {
+    return textOf((node as { props: { children?: unknown } }).props.children)
+  }
+  return ''
+}
+
+test('scheduled times are fixed in the viewer timezone, never relative', () => {
+  const when = buildCallCardWhen(
+    new Date('2026-12-09T01:30:00Z'),
+    120,
+    'America/Toronto',
+  )
+
+  assert.deepEqual(when, {
+    eyebrow: 'TUESDAY',
+    headline: '8:30 PM',
+    details: ['until 10:30 PM', 'Dec 8'],
+  })
+})
+
+test('a call that ends the next day names the end weekday', () => {
+  const when = buildCallCardWhen(
+    new Date('2026-12-09T04:00:00Z'),
+    180,
+    'America/Toronto',
+  )
+
+  assert.equal(when.details[0], 'until Wed 2:00 AM')
+})
+
+test('a draft that starts when posted shows Now and its length', () => {
+  assert.deepEqual(buildCallCardWhen(null, 60, 'America/Toronto'), {
+    eyebrow: 'STARTS WHEN POSTED',
+    headline: 'Now',
+    details: ['for 1 hour'],
+  })
+})
+
+test('names the bundled fonts cannot draw fall back to the handle', () => {
+  assert.equal(toDrawableName('Jordan 🎧', 'jordan'), 'Jordan 🎧')
+  assert.equal(toDrawableName('Дмитрий', 'dmitri'), 'Дмитрий')
+  assert.equal(toDrawableName('José', 'jose'), 'José')
+  assert.equal(toDrawableName('さくら', 'sakura'), '@sakura')
+  assert.equal(toDrawableName('محمد', 'mo'), '@mo')
+})
+
+test('the description reads out the call, games and every player answer', () => {
+  const description = describeCallCard({
+    ...baseModel,
+    audience: {
+      summary: '1 interested',
+      players: [
+        { name: 'Morgan', avatarUrl: null, status: 'interested' },
+        { name: 'Casey', avatarUrl: null, status: 'cant-make-it' },
+      ],
+    },
+  })
+
+  assert.match(description, /Call to play from Ryan/)
+  assert.match(description, /Helldivers 2/)
+  assert.match(description, /Morgan: interested/)
+  assert.match(description, /Casey: can't make it/)
+  assert.ok(description.length <= 1024)
+})
+
+test('the composer draws placeholders and a NOW tag; a posted call does not', () => {
+  const composer = buildCallCardTree(
+    {
+      ...baseModel,
+      games: [],
+      steps: [
+        { label: 'When', state: 'done' },
+        { label: 'Games', state: 'current' },
+        { label: 'Audience', state: 'todo' },
+      ],
+      currentStep: 'Games',
+    },
+    noImages,
+    null,
+    5,
+  )
+  const invite = buildCallCardTree(baseModel, noImages, null, 5)
+
+  assert.match(textOf(composer.tree), /NOW/)
+  assert.match(textOf(composer.tree), /Pick a game/)
+  assert.match(textOf(composer.tree), /Choose who to invite/)
+  assert.doesNotMatch(textOf(invite.tree), /NOW|Pick a game/)
+})
+
+test('more players make a taller card, capped at eight listed', () => {
+  const withPlayers = (count: number) =>
+    buildCallCardTree(
+      {
+        ...baseModel,
+        audience: {
+          summary: `${count} waiting`,
+          players: Array.from({ length: count }, (_, index) => ({
+            name: `Player ${index}`,
+            avatarUrl: null,
+            status: 'waiting' as const,
+          })),
+        },
+      },
+      noImages,
+      null,
+      5,
+    )
+
+  assert.ok(withPlayers(4).height > withPlayers(2).height)
+  assert.match(textOf(withPlayers(11).tree), /\+3 more/)
+})
+
+test('an ended call says so loudly: banner, pill and past tense, with no update notice', () => {
+  const { tree } = buildCallCardTree(
+    {
+      ...baseModel,
+      status: { label: 'Ended', tone: 'ended' },
+      update: 'Time changed.',
+    },
+    noImages,
+    null,
+    5,
+  )
+  const text = textOf(tree)
+
+  assert.match(text, /This call to play has ended/)
+  assert.match(text, /ENDED/)
+  assert.match(text, /wanted to play/)
+  assert.doesNotMatch(text, /Updated:/)
+})

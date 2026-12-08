@@ -1942,6 +1942,7 @@ function DebugViewContent({
         {debugAdmin ? (
           <>
             <SectionNav
+              attachToTopBar={false}
               aria-label="Debug sections"
               mb={0}
               sections={[

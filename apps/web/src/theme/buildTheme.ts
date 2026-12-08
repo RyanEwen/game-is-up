@@ -1,7 +1,7 @@
 /**
  * Theme engine adapted from PrintStream's buildTheme module: a theme is a
  * palette (Joy color ramps + backgrounds + text) plus a `chrome` block of
- * app-shell treatments (ambient overlays, hero, tab bar, toasts, modals).
+ * app-shell treatments (ambient overlays, the top bar, toasts, modals).
  *
  * Chrome values are emitted as `--gu-*` CSS custom properties by
  * buildChromeCssVars and applied at the dashboard root, so shell components
@@ -9,6 +9,7 @@
  * createAppTheme owns the Joy component overrides shared by every theme;
  * anything per-theme must flow through the palette or a chrome slot.
  */
+import { emptyStateClasses } from '@dynamic-solutions-canada/web-app-kit'
 import { extendTheme } from '@mui/joy/styles'
 
 export interface GameThemePalette {
@@ -32,9 +33,6 @@ export interface GameThemePalette {
     ambientHighlight: string
     /** Brand spectrum wash (also tints the window-controls titlebar strip). */
     ambientSpectrum: string
-    /** Dashboard hero sheet fill and border. */
-    heroBackground: string
-    heroBorder: string
     /** PWA install prompt card fill and border. */
     installCardBackground: string
     installCardBorder: string
@@ -96,8 +94,6 @@ export function buildChromeCssVars(
     '--gu-ambient-overlay-glow': chrome.ambientOverlayGlow,
     '--gu-ambient-highlight': chrome.ambientHighlight,
     '--gu-ambient-spectrum': chrome.ambientSpectrum,
-    '--gu-hero-background': chrome.heroBackground,
-    '--gu-hero-border': chrome.heroBorder,
     '--gu-install-card-background': chrome.installCardBackground,
     '--gu-install-card-border': chrome.installCardBorder,
     '--gu-tab-bar-background': chrome.tabBarBackground,
@@ -156,6 +152,36 @@ function buildInsetSurfaceStyles() {
     boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.03)',
   }
 }
+
+/**
+ * Every empty state (the kit's `EmptyState`) made quiet: a transparent card
+ * with a faint dashed edge, a small grey icon without the gold disc, and
+ * softer text, so an empty section reads as a gap rather than a feature.
+ * The doubled class selectors outrank the kit's own `sx` styles.
+ */
+const subtleEmptyStateStyles = {
+  [`&.${emptyStateClasses.root}`]: {
+    backgroundColor: 'transparent',
+    background: 'transparent',
+    borderColor: 'var(--joy-palette-neutral-700)',
+    borderStyle: 'dashed',
+    boxShadow: 'none',
+  },
+  [`&.${emptyStateClasses.root} .${emptyStateClasses.icon}`]: {
+    width: 36,
+    height: 36,
+    color: 'var(--joy-palette-neutral-400)',
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    border: 'none',
+  },
+  [`&.${emptyStateClasses.root} .${emptyStateClasses.title}`]: {
+    color: 'var(--joy-palette-neutral-200)',
+    fontSize: 'var(--joy-fontSize-sm)',
+  },
+  [`&.${emptyStateClasses.root} .${emptyStateClasses.description}`]: {
+    color: 'var(--joy-palette-neutral-400)',
+  },
+} as const
 
 export function createAppTheme(palette: GameThemePalette) {
   return extendTheme({
@@ -221,7 +247,10 @@ export function createAppTheme(palette: GameThemePalette) {
         styleOverrides: {
           root: ({ ownerState }) => {
             if (ownerState.variant === 'outlined') {
-              return buildInsetSurfaceStyles()
+              return {
+                ...buildInsetSurfaceStyles(),
+                ...subtleEmptyStateStyles,
+              }
             }
 
             if (ownerState.variant === 'soft') {

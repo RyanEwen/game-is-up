@@ -6,7 +6,6 @@
  */
 import { useState } from 'react'
 import {
-  Avatar,
   Button,
   Card,
   Chip,
@@ -28,6 +27,7 @@ import {
   formatNotifyScopeDescription,
   formatNotifyScopeLabel,
 } from './dashboardUtils'
+import { PickerAvatar } from './PickerAvatar'
 
 type AudiencePerson = Pick<DiscoveryPerson, 'id' | 'displayName' | 'avatarUrl'>
 
@@ -41,11 +41,6 @@ const notifyScopeOrder = [
 
 /** The longest friends-list name the API accepts. */
 const friendsListNameMaxLength = 60
-
-/** A small avatar decorator for a person or server in a picker. */
-function PickerAvatar({ src, alt }: { src: string | null; alt: string }) {
-  return <Avatar src={src ?? undefined} alt={alt} size="sm" variant="soft" />
-}
 
 /** Picked people without any selected game; they are still invited unless they opted out. */
 function UnmatchedAudienceNotice({

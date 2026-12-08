@@ -16,6 +16,7 @@ Review the parts relevant to the change:
 - Root and nested `AGENTS.md` files for repository and area-specific guidance
 - `.agents/skills/` when reusable workflows changed
 - `.agents/guides/` when a convention or guided area changed
+- The in-app guides (`apps/web/src/pages/GettingStartedPage.tsx`, `ServerSetupGuidePage.tsx`), their mockups (`apps/web/src/components/guide/`), the guide call-card samples (`apps/api/src/lib/guide-call-cards.ts`) and the Quick Start checklist, against the current pages, bot surfaces and setup order
 - Shared contract guidance when `packages/shared`, the API, or the web boundary changed
 
 ## Workflow

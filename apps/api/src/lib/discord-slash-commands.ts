@@ -10,7 +10,6 @@
  */
 
 import {
-  EmbedBuilder,
   MessageFlags,
   PermissionFlagsBits,
   Routes,
@@ -37,12 +36,24 @@ import {
   buildInviteLandingUrl,
 } from './discord-invite-links.js'
 import { env } from './env.js'
+import { handleHelpCommand, helpSlashCommand } from './discord-help-command.js'
 import { toClientAvatarUrl, toClientGameCoverUrl } from './game-media.js'
 import { formatPlayIntentWindowLabel } from './play-intent-time-format.js'
 import { prisma } from './prisma.js'
 import { logger } from './logger.js'
+import {
+  buildCardMessage,
+  cardAccentColors,
+  cardLines,
+  type CardBlock,
+} from './discord-card.js'
+import {
+  buildDiscordNoticeMessage,
+  buildDiscordNoticeReply,
+} from './discord-notices.js'
 
 const slashCommands = [
+  helpSlashCommand,
   new SlashCommandBuilder()
     .setName('invite-user')
     .setDescription("DM a Game's Up invite to someone in this server.")
@@ -71,12 +82,12 @@ const slashCommands = [
     .setDMPermission(true),
   new SlashCommandBuilder()
     .setName('setup-ctp-post')
-    .setDescription("Post or refresh the Game's Up hub in this channel.")
+    .setDescription("Post or refresh the Game's Up post in this channel.")
     .addBooleanOption((option) =>
       option
         .setName('lock-channel')
         .setDescription(
-          'True keeps the hub visible by stopping member posts; false lifts an earlier lock.',
+          "True keeps the Game's Up post visible by stopping member posts; false lifts an earlier lock.",
         )
         .setRequired(false),
     )
@@ -224,27 +235,33 @@ async function handleInviteUserCommand(
   const targetUser = interaction.options.getUser('user', true)
 
   if (!serverId) {
-    await interaction.reply({
-      content: 'This command only works in a server.',
-      flags: MessageFlags.Ephemeral,
-    })
+    await interaction.reply(
+      buildDiscordNoticeReply({
+        severity: 'error',
+        message: 'This command only works in a server.',
+      }),
+    )
     return
   }
 
   if (targetUser.bot) {
-    await interaction.reply({
-      content: "Bots cannot be invited to Game's Up.",
-      flags: MessageFlags.Ephemeral,
-    })
+    await interaction.reply(
+      buildDiscordNoticeReply({
+        severity: 'error',
+        message: "Bots cannot be invited to Game's Up.",
+      }),
+    )
     return
   }
 
   if (targetUser.id === interaction.user.id) {
-    await interaction.reply({
-      content:
-        'Use `/invite-link` if you want a shareable sign-in link for yourself or the channel.',
-      flags: MessageFlags.Ephemeral,
-    })
+    await interaction.reply(
+      buildDiscordNoticeReply({
+        severity: 'info',
+        message:
+          'Use `/invite-link` if you want a shareable sign-in link for yourself or the channel.',
+      }),
+    )
     return
   }
 
@@ -253,9 +270,12 @@ async function handleInviteUserCommand(
   const existingIdentity = await resolveLinkedAppUser(targetUser.id)
 
   if (existingIdentity) {
-    await interaction.editReply({
-      content: `${targetUser} is already on Game's Up as ${existingIdentity.user.displayName} (@${existingIdentity.user.handle}).`,
-    })
+    await interaction.editReply(
+      buildDiscordNoticeMessage({
+        severity: 'info',
+        message: `${targetUser} is already on Game's Up as ${existingIdentity.user.displayName} (@${existingIdentity.user.handle}).`,
+      }),
+    )
     return
   }
 
@@ -271,16 +291,22 @@ async function handleInviteUserCommand(
   const result = inviteResult.results[0]
 
   if (!result || result.status !== 'sent') {
-    await interaction.editReply({
-      content:
-        result?.error ?? `I couldn't DM ${targetUser} an invite right now.`,
-    })
+    await interaction.editReply(
+      buildDiscordNoticeMessage({
+        severity: 'error',
+        message:
+          result?.error ?? `I couldn't DM ${targetUser} an invite right now.`,
+      }),
+    )
     return
   }
 
-  await interaction.editReply({
-    content: `Sent a Game's Up invite to ${targetUser}.`,
-  })
+  await interaction.editReply(
+    buildDiscordNoticeMessage({
+      severity: 'success',
+      message: `Sent a Game's Up invite to ${targetUser}.`,
+    }),
+  )
 }
 
 async function handleInviteLinkCommand(
@@ -289,10 +315,12 @@ async function handleInviteLinkCommand(
   const serverId = interaction.guildId
 
   if (!serverId) {
-    await interaction.reply({
-      content: 'This command only works in a server.',
-      flags: MessageFlags.Ephemeral,
-    })
+    await interaction.reply(
+      buildDiscordNoticeReply({
+        severity: 'error',
+        message: 'This command only works in a server.',
+      }),
+    )
     return
   }
 
@@ -306,23 +334,27 @@ async function handleInviteLinkCommand(
     memberCount,
     kind: 'server',
   })
-  const embed = new EmbedBuilder()
-    .setColor(0x22c55e)
-    .setTitle(`Join Game's Up in ${snapshot.serverName}`)
-    .setDescription(
-      memberCount > 0
-        ? `${memberCount} ${memberCount === 1 ? 'person from this server already uses' : 'people from this server already use'} Game's Up. Sign in with Discord to find friends and see calls to play.`
-        : "Be the first person from this server to join Game's Up. Sign in with Discord to find friends and see calls to play.",
-    )
-
-  if (snapshot.serverIconUrl) {
-    embed.setThumbnail(snapshot.serverIconUrl)
-  }
-
-  await interaction.reply({
-    embeds: [embed],
-    components: [buildInviteButtonRow(inviteUrl)],
-  })
+  // A public card: anyone in the channel can follow the invite.
+  await interaction.reply(
+    buildCardMessage([
+      {
+        accentColor: cardAccentColors.success,
+        blocks: [
+          {
+            kind: 'section',
+            text: cardLines(
+              `### Join Game's Up in ${snapshot.serverName}`,
+              memberCount > 0
+                ? `${memberCount} ${memberCount === 1 ? 'person from this server already uses' : 'people from this server already use'} Game's Up. Sign in with Discord to find friends and see calls to play.`
+                : "Be the first person from this server to join Game's Up. Sign in with Discord to find friends and see calls to play.",
+            ),
+            thumbnailUrl: snapshot.serverIconUrl,
+          },
+          { kind: 'controls', rows: [buildInviteButtonRow(inviteUrl)] },
+        ],
+      },
+    ]),
+  )
 }
 
 async function handleAppMembersCommand(
@@ -331,10 +363,12 @@ async function handleAppMembersCommand(
   const serverId = interaction.guildId
 
   if (!serverId) {
-    await interaction.reply({
-      content: 'This command only works in a server.',
-      flags: MessageFlags.Ephemeral,
-    })
+    await interaction.reply(
+      buildDiscordNoticeReply({
+        severity: 'error',
+        message: 'This command only works in a server.',
+      }),
+    )
     return
   }
 
@@ -343,39 +377,49 @@ async function handleAppMembersCommand(
   const snapshot = await buildServerAppMemberSnapshot(serverId)
 
   if (snapshot.appMembers.length === 0) {
-    await interaction.editReply({
-      content: `Nobody from ${snapshot.serverName} has linked Game's Up yet.`,
-    })
+    await interaction.editReply(
+      buildDiscordNoticeMessage({
+        severity: 'info',
+        message: `Nobody from ${snapshot.serverName} has linked Game's Up yet.`,
+      }),
+    )
     return
   }
 
-  const embed = new EmbedBuilder()
-    .setColor(0x3b82f6)
-    .setTitle(`Game's Up members in ${snapshot.serverName}`)
-    .setDescription(formatAppMemberLines(snapshot.appMembers))
-    .setFooter({
-      text: `${snapshot.appMembers.length} ${snapshot.appMembers.length === 1 ? 'member' : 'members'} found`,
-    })
-
-  if (snapshot.serverIconUrl) {
-    embed.setThumbnail(snapshot.serverIconUrl)
-  }
-
-  await interaction.editReply({
-    embeds: [embed],
-    components: [
-      buildInviteButtonRow(
-        buildInviteLandingUrl({
-          serverId,
-          serverName: snapshot.serverName,
-          inviterDiscordUserId: interaction.user.id,
-          inviterLabel: toInviteSenderLabel(interaction),
-          memberCount: snapshot.appMembers.length,
-          kind: 'server',
-        }),
-      ),
-    ],
-  })
+  await interaction.editReply(
+    buildCardMessage([
+      {
+        accentColor: cardAccentColors.brand,
+        blocks: [
+          {
+            kind: 'section',
+            text: cardLines(
+              `### Game's Up members in ${snapshot.serverName}`,
+              `${snapshot.appMembers.length} ${snapshot.appMembers.length === 1 ? 'member' : 'members'} found`,
+            ),
+            thumbnailUrl: snapshot.serverIconUrl,
+          },
+          { kind: 'divider' },
+          { kind: 'text', text: formatAppMemberLines(snapshot.appMembers) },
+          {
+            kind: 'controls',
+            rows: [
+              buildInviteButtonRow(
+                buildInviteLandingUrl({
+                  serverId,
+                  serverName: snapshot.serverName,
+                  inviterDiscordUserId: interaction.user.id,
+                  inviterLabel: toInviteSenderLabel(interaction),
+                  memberCount: snapshot.appMembers.length,
+                  kind: 'server',
+                }),
+              ),
+            ],
+          },
+        ],
+      },
+    ]),
+  )
 }
 
 async function handleServerCtpsCommand(
@@ -384,10 +428,12 @@ async function handleServerCtpsCommand(
   const serverId = interaction.guildId
 
   if (!serverId) {
-    await interaction.reply({
-      content: 'This command only works in a server.',
-      flags: MessageFlags.Ephemeral,
-    })
+    await interaction.reply(
+      buildDiscordNoticeReply({
+        severity: 'error',
+        message: 'This command only works in a server.',
+      }),
+    )
     return
   }
 
@@ -397,9 +443,12 @@ async function handleServerCtpsCommand(
   const appUserIds = snapshot.appMembers.map((member) => member.appUserId)
 
   if (appUserIds.length === 0) {
-    await interaction.editReply({
-      content: `Nobody from ${snapshot.serverName} is on Game's Up yet.`,
-    })
+    await interaction.editReply(
+      buildDiscordNoticeMessage({
+        severity: 'info',
+        message: `Nobody from ${snapshot.serverName} is on Game's Up yet.`,
+      }),
+    )
     return
   }
 
@@ -485,26 +534,18 @@ async function handleServerCtpsCommand(
   )
 
   if (visiblePlayIntents.length === 0) {
-    await interaction.editReply({
-      content: `No active server-visible calls to play are posted from ${snapshot.serverName} right now.`,
-    })
+    await interaction.editReply(
+      buildDiscordNoticeMessage({
+        severity: 'info',
+        message: `No active server-visible calls to play are posted from ${snapshot.serverName} right now.`,
+      }),
+    )
     return
   }
 
-  const embed = new EmbedBuilder()
-    .setColor(0x8b5cf6)
-    .setTitle(`Active calls to play in ${snapshot.serverName}`)
-    .setDescription(
-      'Showing active network-wide or current-server-targeted calls to play.',
-    )
-
-  if (snapshot.serverIconUrl) {
-    embed.setThumbnail(snapshot.serverIconUrl)
-  }
-
   const limitedPlayIntents = visiblePlayIntents.slice(0, 8)
-
-  for (const playIntent of limitedPlayIntents) {
+  // One section per call, with its first game's cover beside it.
+  const callBlocks: CardBlock[] = limitedPlayIntents.map((playIntent) => {
     const gamesLabel = summarizeGameTitles(
       playIntent.selectionMode,
       playIntent.games,
@@ -513,56 +554,62 @@ async function handleServerCtpsCommand(
       playIntent.scope === PlayIntentScope.SPECIFIC_DISCORD_SERVER
         ? 'This server'
         : 'Network and friends'
-    const noteLabel =
-      playIntent.note.trim().length > 0
-        ? `\nNote: ${playIntent.note.trim()}`
-        : ''
-
-    embed.addFields({
-      name: `${playIntent.user.displayName} (@${playIntent.user.handle})`,
-      value: [
-        `**${playIntent.headline}**`,
-        `Games: ${gamesLabel}`,
-        `When: ${formatPlayIntentWindowLabel(playIntent.windowStartsAt, playIntent.windowEndsAt, playIntent.user.timezoneId)}`,
-        `Audience: ${audienceLabel}`,
-        `Interested: ${playIntent._count.notifications}`,
-        noteLabel,
-      ]
-        .filter((line) => line.trim().length > 0)
-        .join('\n'),
-      inline: false,
-    })
-
     const firstCover = playIntent.games.find((entry) =>
       Boolean(entry.game.coverUrl),
     )?.game.coverUrl
 
-    if (!embed.data.image && firstCover) {
-      embed.setImage(toClientGameCoverUrl(firstCover) ?? firstCover)
-    }
-  }
-
-  if (visiblePlayIntents.length > limitedPlayIntents.length) {
-    embed.setFooter({
-      text: `Showing ${limitedPlayIntents.length} of ${visiblePlayIntents.length} active calls to play.`,
-    })
-  }
-
-  await interaction.editReply({
-    embeds: [embed],
-    components: [
-      buildInviteButtonRow(
-        buildInviteLandingUrl({
-          serverId,
-          serverName: snapshot.serverName,
-          inviterDiscordUserId: interaction.user.id,
-          inviterLabel: toInviteSenderLabel(interaction),
-          memberCount: snapshot.appMembers.length,
-          kind: 'server',
-        }),
+    return {
+      kind: 'section',
+      text: cardLines(
+        `**${playIntent.user.displayName}** (@${playIntent.user.handle})  ·  ${playIntent.headline}`,
+        `${gamesLabel}`,
+        `${formatPlayIntentWindowLabel(playIntent.windowStartsAt, playIntent.windowEndsAt, playIntent.user.timezoneId)}`,
+        `-# ${audienceLabel}  ·  ${playIntent._count.notifications} interested`,
+        playIntent.note.trim() &&
+          `> ${playIntent.note.trim().replace(/\s*\n\s*/g, ' / ')}`,
       ),
-    ],
+      thumbnailUrl: firstCover
+        ? (toClientGameCoverUrl(firstCover) ?? firstCover)
+        : null,
+    }
   })
+
+  await interaction.editReply(
+    buildCardMessage([
+      {
+        accentColor: cardAccentColors.brand,
+        blocks: [
+          {
+            kind: 'section',
+            text: cardLines(
+              `### Active calls to play in ${snapshot.serverName}`,
+              visiblePlayIntents.length > limitedPlayIntents.length
+                ? `Showing ${limitedPlayIntents.length} of ${visiblePlayIntents.length} network-wide or server calls to play.`
+                : 'Network-wide or server calls to play from members here.',
+            ),
+            thumbnailUrl: snapshot.serverIconUrl,
+          },
+          { kind: 'divider' },
+          ...callBlocks,
+          {
+            kind: 'controls',
+            rows: [
+              buildInviteButtonRow(
+                buildInviteLandingUrl({
+                  serverId,
+                  serverName: snapshot.serverName,
+                  inviterDiscordUserId: interaction.user.id,
+                  inviterLabel: toInviteSenderLabel(interaction),
+                  memberCount: snapshot.appMembers.length,
+                  kind: 'server',
+                }),
+              ),
+            ],
+          },
+        ],
+      },
+    ]),
+  )
 }
 
 export async function registerDiscordSlashCommands() {
@@ -593,10 +640,18 @@ export async function registerDiscordSlashCommands() {
   }
 }
 
+/** The names of every registered slash command, so `/help` can be checked against them. */
+export function listDiscordSlashCommandNames() {
+  return slashCommands.map((command) => command.name)
+}
+
 export async function handleDiscordSlashCommand(
   interaction: ChatInputCommandInteraction,
 ) {
   switch (interaction.commandName) {
+    case 'help':
+      await handleHelpCommand(interaction)
+      return
     case 'invite-user':
       await handleInviteUserCommand(interaction)
       return
@@ -618,9 +673,11 @@ export async function handleDiscordSlashCommand(
       await handleSetupCtpPostCommand(interaction)
       return
     default:
-      await interaction.reply({
-        content: "That Game's Up command is not available right now.",
-        flags: MessageFlags.Ephemeral,
-      })
+      await interaction.reply(
+        buildDiscordNoticeReply({
+          severity: 'error',
+          message: "That Game's Up command is not available right now.",
+        }),
+      )
   }
 }

@@ -736,6 +736,15 @@ model GameInviteOptOut {
   @@index([gameId])
 }
 
+/// A Discord user who asked the bot to stop sending them Game's Up invites, from the "Stop these
+/// invites" button on an invite DM. Keyed by Discord user id, not a Game's Up account, because
+/// invite recipients have not signed up; nothing but the id and the time is kept.
+/// Every invite DM path (`sendDiscordGuildInvites`) checks it, and the confirmation can undo it.
+model DiscordInviteOptOut {
+  discordUserId String   @id
+  createdAt     DateTime @default(now())
+}
+
 model UserGameAlias {
   id         String   @id @default(uuid())
   userId     String

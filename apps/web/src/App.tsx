@@ -13,7 +13,9 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router-dom'
+import Box from '@mui/joy/Box'
 import { PageLoadingPlaceholder } from './components/PageLoadingPlaceholder'
+import { DefaultThemeProvider } from './components/DefaultThemeProvider'
 import { DashboardLayout } from './components/dashboard/DashboardLayout'
 import { GameDetailsDialog } from './components/dashboard/GameDetailsDialog'
 import {
@@ -26,6 +28,14 @@ import { useDashboardContext } from './contexts/useDashboardContext'
 const InviteLandingView = lazy(async () => {
   const module = await import('./pages/InviteLandingView')
   return { default: module.InviteLandingView }
+})
+const ServerSetupGuidePage = lazy(async () => {
+  const module = await import('./pages/ServerSetupGuidePage')
+  return { default: module.ServerSetupGuidePage }
+})
+const GettingStartedPage = lazy(async () => {
+  const module = await import('./pages/GettingStartedPage')
+  return { default: module.GettingStartedPage }
 })
 const PrivacyPage = lazy(async () => {
   const module = await import('./pages/PrivacyPage')
@@ -93,17 +103,33 @@ export default function App() {
       <Route
         path="/invite"
         element={
-          <RouteSuspense>
+          <PublicRouteSuspense>
             <InviteLandingView />
-          </RouteSuspense>
+          </PublicRouteSuspense>
         }
       />
       <Route
         path="/privacy"
         element={
-          <RouteSuspense>
+          <PublicRouteSuspense>
             <PrivacyPage />
-          </RouteSuspense>
+          </PublicRouteSuspense>
+        }
+      />
+      <Route
+        path="/server-setup"
+        element={
+          <PublicRouteSuspense>
+            <ServerSetupGuidePage />
+          </PublicRouteSuspense>
+        }
+      />
+      <Route
+        path="/getting-started"
+        element={
+          <PublicRouteSuspense>
+            <GettingStartedPage />
+          </PublicRouteSuspense>
         }
       />
       <Route
@@ -146,6 +172,11 @@ function DashboardAppShell() {
       toastNotices={layoutProps.toastNotices}
       onboarding={layoutProps.onboarding}
       showDebugLink={layoutProps.showDebugView}
+      account={{
+        ...layoutProps.account,
+        // The account card is the Overview page's first section.
+        onOpenAccount: () => navigate(dashboardTabPaths.overview),
+      }}
       tabsAnchorRef={tabsAnchorRef}
     >
       <ScrollReset tabsAnchorRef={tabsAnchorRef} />
@@ -193,6 +224,26 @@ function DashboardAppShell() {
         onClose={gameDetailsViewProps.closeGameDetails}
       />
     </DashboardLayout>
+  )
+}
+
+/**
+ * Suspense for pages routed outside the dashboard. Their theme is set inside
+ * the page, so the placeholder brings its own, or it flashes light.
+ */
+function PublicRouteSuspense({ children }: { children: ReactNode }) {
+  return (
+    <Suspense
+      fallback={
+        <DefaultThemeProvider>
+          <Box sx={{ maxWidth: 1120, mx: 'auto', px: 2, py: { xs: 3, md: 5 } }}>
+            <PageLoadingPlaceholder label="Loading page" />
+          </Box>
+        </DefaultThemeProvider>
+      }
+    >
+      {children}
+    </Suspense>
   )
 }
 

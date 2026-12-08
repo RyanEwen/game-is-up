@@ -16,18 +16,40 @@ export const dashboardTabPaths: Record<DashboardTab, string> = {
   debug: '/debug',
 }
 
+/**
+ * The dashboard's tabs in display order, with their labels. This order is the
+ * setup order shown everywhere (the Quick Start checklist, the getting-started
+ * guide's steps, and the guide's drawing of this tab bar, which reads this
+ * list), so change them together. Debug is admin-only and not listed.
+ */
+export const dashboardTabLabels = [
+  { value: 'overview', label: 'Overview' },
+  { value: 'network', label: 'Network' },
+  { value: 'library', label: 'Library' },
+  { value: 'friends', label: 'Friends' },
+  { value: 'discovery', label: 'Discover' },
+  // Play is where calls happen, so its label is gold to stand out.
+  { value: 'play', label: 'Play', accent: true },
+] as const satisfies ReadonlyArray<{
+  value: DashboardTab
+  label: string
+  accent?: boolean
+}>
+
 export const minimumPlayIntentDurationMinutes = 15
 export const maximumPlayIntentDurationMinutes = 24 * 60
 export const playIntentPresetDurations = [60, 120, 240] as const
 
 export const dashboardTabSx = {
-  flex: { xs: '1 0 auto', sm: '1 1 0' },
-  minHeight: { xs: 44, sm: 52 },
-  minWidth: { xs: 'max-content', sm: 0 },
-  px: { xs: 1, sm: 2 },
+  // Tabs size to their labels in the compact top bar, like a site nav. On
+  // phones they share the width evenly with tighter padding so all six fit.
+  flex: { xs: '1 1 auto', sm: '0 0 auto' },
+  minHeight: { xs: 40, sm: 44 },
+  minWidth: 'max-content',
+  px: { xs: 0.5, sm: 1.5 },
   borderRadius: 'lg',
   color: 'neutral.300',
-  fontSize: { xs: 'sm', sm: 'md' },
+  fontSize: { xs: '0.8125rem', sm: 'md' },
   fontWeight: 'md',
   whiteSpace: 'nowrap',
   transition:
@@ -40,6 +62,23 @@ export const dashboardTabSx = {
     color: 'var(--gu-tab-selected-color)',
     background: 'var(--gu-tab-selected-background)',
     boxShadow: 'var(--gu-tab-selected-shadow)',
+  },
+} as const
+
+/**
+ * The accented tab (Play): gold text in every state, over the usual neutral
+ * selected wash. Gold stays an accent here, never a tab fill, per the theme.
+ */
+export const dashboardAccentTabSx = {
+  ...dashboardTabSx,
+  color: 'primary.300',
+  '&:hover': {
+    ...dashboardTabSx['&:hover'],
+    color: 'primary.200',
+  },
+  '&.Mui-selected': {
+    ...dashboardTabSx['&.Mui-selected'],
+    color: 'primary.200',
   },
 } as const
 
@@ -99,14 +138,6 @@ export const headerFilterControlMatchActionWidthSx = {
   width: '100%',
   justifyContent: { xs: 'flex-start', sm: 'space-between' },
 } as const
-
-export function buildHeaderFilterSelectSx(desktopMinWidth: number) {
-  return {
-    flex: { xs: '1 1 0', sm: '0 0 auto' },
-    minWidth: { xs: 0, sm: desktopMinWidth },
-    maxWidth: '100%',
-  } as const
-}
 
 export const libraryEntryGridSx = {
   display: 'grid',

@@ -121,6 +121,17 @@ import {
 import { buildRunningLateModal } from './play-intent-running-late-modal.js'
 import { prisma } from './prisma.js'
 import { buildDiscordUserLabel } from './discord-user-label.js'
+import {
+  toDrawableText,
+  type CallCardModel,
+  type CallCardStatus,
+} from './call-card-model.js'
+import { callCardMaximumListedPlayers } from './call-card-template.js'
+import type { CallCardEmbedSource } from './discord-call-card-attachment.js'
+import {
+  loadPlayIntentCallCards,
+  playIntentCallCardKey,
+} from './play-intent-call-card.js'
 import { buildGameInviteOptOutRow } from './discord-game-invite-opt-outs.js'
 import {
   loadPlayIntentPlayersByPlayIntentId,
@@ -172,6 +183,10 @@ type DirectMessagePreviewPayload = {
   content: string
   embeds?: MessageCreateOptions['embeds']
   components: ActionRowBuilder<MessageActionRowComponentBuilder>[]
+  /** The call card image and the compact embeds to show it with, when the message has one. */
+  callCard?: CallCardEmbedSource
+  /** Admin previews only: where the card image is served, shown beside the embeds. */
+  previewImageUrl?: string
 }
 
 type ResolvablePlayIntentNotification = {
@@ -358,6 +373,8 @@ type RecipientPlayIntentDetails = {
   targetDiscordServers?: PlayIntentAudienceTargetServer[]
   targetFriends?: PlayIntentAudienceTargetFriend[]
   note?: string | null
+  /** The recipient's call card; when present the invite shows it as an image. */
+  callCard?: CallCardModel
 }
 
 const defaultPlayIntentHeadline = 'Call to play'
@@ -1051,10 +1068,39 @@ function buildDiscordEmbedFields(fields: DiscordEmbedFieldInput[]) {
       {
         name: field.name,
         value: sanitizeDiscordEmbedValue(trimmedValue),
-        inline: false,
+        // Only the link fields beside a call card sit side by side.
+        inline: field.inline ?? false,
       },
     ]
   })
+}
+
+/** Plain names for the link lines when they become their own fields. */
+const linkFieldNames: Record<string, string> = {
+  'Invite link (shareable)': 'Invite link',
+  'Temporary Discord channel': 'Temporary channel',
+}
+
+/**
+ * Beside a call card, the voice and channel block ("Text channel: #x",
+ * "Voice channel: #y", "Invite link (shareable): url", ...) becomes one field
+ * per line, side by side, so each link keeps its own label and stays
+ * clickable and copyable.
+ */
+function splitLinkFields(value: string | null): DiscordEmbedFieldInput[] {
+  return (value ?? '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const separator = line.indexOf(': ')
+      const label = separator > 0 ? line.slice(0, separator) : 'Voice channel'
+      return {
+        name: linkFieldNames[label] ?? label,
+        value: separator > 0 ? line.slice(separator + 2) : line,
+        inline: true,
+      }
+    })
 }
 
 function formatPlayIntentEmbedFieldName(label: string) {
@@ -1310,6 +1356,103 @@ function resolveRecipientPlayIntentHeadline(
   return trimmedHeadline
 }
 
+/** "Voice Channel" to "Voice channel", for the plain labels beside a call card. */
+function toSentenceCase(label: string) {
+  return label.charAt(0).toUpperCase() + label.slice(1).toLowerCase()
+}
+
+/** Missing games the card cannot badge (past its three visible covers), or null. */
+function missingGameTitlesNotOnCard(
+  missingGameTitles: string[],
+  model: CallCardModel,
+) {
+  const badged = new Set(
+    (model.games ?? [])
+      .slice(0, 3)
+      .filter((game) => game.missing)
+      .map((game) => game.title),
+  )
+  const unbadged = missingGameTitles.filter((title) => !badged.has(title))
+
+  return unbadged.length > 0 ? unbadged.join(', ') : null
+}
+
+/**
+ * Add what one invite knows to its recipient's call card: the update reason,
+ * who passed it on, which games they do not own, and who a broad call went to.
+ * Text the fonts cannot draw is left out, and so stays in the message.
+ */
+function enrichInviteCallCard(
+  model: CallCardModel,
+  options: {
+    body: string
+    intentDetails?: RecipientPlayIntentDetails
+  },
+): CallCardModel {
+  const fields = extractLabeledFields(options.body)
+  const field = (label: string) =>
+    fields.find((entry) => entry.label.trim().toLowerCase() === label)?.value ??
+    null
+  const update = field('update')
+  const invitedBy = field('invited by')
+  const missingTitles = new Set(
+    (options.intentDetails?.recipientMissingGames ?? []).map(
+      (game) => game.title,
+    ),
+  )
+  const sentTo = playIntentListsEveryPlayer(
+    options.intentDetails?.scope ?? null,
+  )
+    ? null
+    : summarizePlayIntentAudience(
+        options.intentDetails?.scope,
+        options.intentDetails?.targetDiscordServers,
+        options.intentDetails?.targetFriends,
+      )
+
+  return {
+    ...model,
+    update: update ? toDrawableText(update, null) : null,
+    invitedBy: invitedBy ? toDrawableText(invitedBy, null) : null,
+    games:
+      model.games?.map((game) => ({
+        ...game,
+        missing: missingTitles.has(game.title),
+      })) ?? null,
+    audience: model.audience
+      ? {
+          ...model.audience,
+          sentTo: sentTo ? toDrawableText(sentTo, null) : null,
+        }
+      : null,
+  }
+}
+
+/**
+ * The Players text beside a call card image. The image lists up to
+ * `callCardMaximumListedPlayers` people, so the full list stays in the text
+ * when more would be listed; broad calls keep their "Sent to" line, which the
+ * image does not show. Otherwise the image says it all and this is null.
+ */
+function buildCompactPlayersValue(
+  players: PlayIntentPlayer[],
+  listsEveryone: boolean,
+  audienceLabel: string | null,
+) {
+  const listedCount = players.filter(
+    (player) => listsEveryone || player.status !== 'waiting',
+  ).length
+
+  if (listedCount > callCardMaximumListedPlayers) {
+    return buildPlayIntentPlayersFieldValue(players, {
+      listEveryone: listsEveryone,
+      audienceLabel: listsEveryone ? null : audienceLabel,
+    })
+  }
+
+  return !listsEveryone && audienceLabel ? `Sent to: ${audienceLabel}` : null
+}
+
 export function buildPlayIntentDirectMessageEmbeds(
   _title: string,
   body: string,
@@ -1328,8 +1471,19 @@ export function buildPlayIntentDirectMessageEmbeds(
     intentDetails?: RecipientPlayIntentDetails
     summaryStatus?: AudiencePlayIntentSummaryStatus
     showVoiceChannel?: boolean
+    /**
+     * The call card shown beside this embed. Everything it shows is left out
+     * of the text, which keeps only what the image cannot carry: voice links,
+     * and anything the image could not fit or draw.
+     */
+    compactForCallCard?: CallCardModel
   } = {},
 ) {
+  const cardModel = options.compactForCallCard ?? null
+  const compact = cardModel !== null
+  // Beside the image, plain labels keep the short text calm.
+  const fieldName = (label: string) =>
+    compact ? toSentenceCase(label) : formatPlayIntentEmbedFieldName(label)
   const creatorLabel = creatorDisplayName
     ? buildDiscordUserLabel(creatorDisplayName, creatorDiscordUserId)
     : null
@@ -1406,8 +1560,9 @@ export function buildPlayIntentDirectMessageEmbeds(
     ? buildRecipientVoiceChannelValue(voiceChannel, discordSpace)
     : null
   const summaryDescription = [
-    titleValue,
-    (options.includeUpdateDescription ?? true)
+    // The image shows the title.
+    compact ? null : titleValue,
+    (options.includeUpdateDescription ?? true) && !cardModel?.update
       ? (updateField?.value ?? null)
       : null,
   ]
@@ -1420,43 +1575,59 @@ export function buildPlayIntentDirectMessageEmbeds(
     .addFields(
       buildDiscordEmbedFields([
         {
-          name: formatPlayIntentEmbedFieldName('Creator'),
-          value: creatorLabel,
+          name: fieldName('Creator'),
+          value: compact ? null : creatorLabel,
           inline: false,
         },
         {
-          name: formatPlayIntentEmbedFieldName('Invited by'),
-          value: invitedByField?.value ?? null,
+          name: fieldName('Invited by'),
+          value: cardModel?.invitedBy ? null : (invitedByField?.value ?? null),
           inline: false,
         },
         {
-          name: formatPlayIntentEmbedFieldName('Timing'),
-          value: timingField?.value ?? null,
+          name: fieldName('Timing'),
+          value: compact ? null : (timingField?.value ?? null),
           inline: false,
         },
         {
-          name: formatPlayIntentEmbedFieldName('Games'),
-          value: gamesValue,
+          name: fieldName(compact ? "Games you don't have" : 'Games'),
+          value: cardModel
+            ? missingGameTitlesNotOnCard(missingGameTitles, cardModel)
+            : gamesValue,
           inline: false,
         },
         {
-          name: formatPlayIntentEmbedFieldName('Note'),
-          value: noteValue,
+          name: fieldName('Note'),
+          value: cardModel?.note ? null : noteValue,
           inline: false,
         },
         {
-          name: formatPlayIntentEmbedFieldName('Players'),
-          value: playersValue,
+          name: fieldName('Players'),
+          value: compact
+            ? buildCompactPlayersValue(
+                players,
+                listsEveryone,
+                cardModel?.audience?.sentTo ? null : audienceValue,
+              )
+            : playersValue,
           inline: false,
         },
-        {
-          name: formatPlayIntentEmbedFieldName('Voice Channel'),
-          value: voiceChannelValue,
-          inline: false,
-        },
+        ...(compact
+          ? splitLinkFields(voiceChannelValue)
+          : [
+              {
+                name: fieldName('Voice Channel'),
+                value: voiceChannelValue,
+                inline: false,
+              },
+            ]),
       ]),
     )
-    .setFooter({ text: 'Respond from the buttons below or open the app.' })
+    .setFooter(
+      compact
+        ? null
+        : { text: 'Respond from the buttons below or open the app.' },
+    )
 
   return [embed]
 }
@@ -1705,9 +1876,15 @@ export function buildPlayIntentNotificationPromptPreview(options: {
     }
   }
 
-  return {
-    content: buildPlayIntentDirectMessageHeading(options.title),
-    embeds: buildPlayIntentDirectMessageEmbeds(
+  const baseCallCard = options.intentDetails?.callCard
+  const callCardModel = baseCallCard
+    ? enrichInviteCallCard(baseCallCard, {
+        body: options.body,
+        intentDetails: options.intentDetails,
+      })
+    : undefined
+  const buildEmbeds = (compactForCallCard?: CallCardModel) =>
+    buildPlayIntentDirectMessageEmbeds(
       options.title,
       options.body,
       options.creatorDiscordUserId,
@@ -1721,8 +1898,21 @@ export function buildPlayIntentNotificationPromptPreview(options: {
         includeUpdateDescription: true,
         summaryStatus: options.summaryStatus,
         showVoiceChannel: true,
+        compactForCallCard,
       },
-    ),
+    )
+
+  return {
+    content: buildPlayIntentDirectMessageHeading(options.title),
+    embeds: buildEmbeds(),
+    ...(callCardModel
+      ? {
+          callCard: {
+            model: callCardModel,
+            compactEmbeds: buildEmbeds(callCardModel),
+          },
+        }
+      : {}),
     components: buildPlayIntentNotificationComponents(
       options.notificationId,
       options.creatorUserId ?? undefined,
@@ -2247,10 +2437,23 @@ function getCreatorSummaryStatus(
   return 'Status: Live now'
 }
 
+/**
+ * The creator's summary embed.
+ *
+ * @param compactForCallCard Leave out what the call card image shows (title,
+ *   games, players and the time), keeping the live status, note and voice
+ *   channel, which the image cannot carry or keep current.
+ */
 function buildCreatorPlayIntentSummaryEmbeds(
   snapshot: CreatorPlayIntentSummarySnapshot,
   currentTime = new Date(),
+  compactForCallCard: CallCardModel | true | null = null,
 ) {
+  // `true` (admin previews) means a card that shows everything it can.
+  const cardModel = compactForCallCard === true ? null : compactForCallCard
+  const cardShowsNote = compactForCallCard === true || Boolean(cardModel?.note)
+  const cardShowsSentTo =
+    compactForCallCard === true || Boolean(cardModel?.audience?.sentTo)
   const stats = getCreatorSummaryRecipientStats(snapshot)
   const { windowLabel } = formatSummaryWindow(
     snapshot.windowStartsAt,
@@ -2271,55 +2474,144 @@ function buildCreatorPlayIntentSummaryEmbeds(
           : dmEmbedColors.warning
 
   const listsEveryone = playIntentListsEveryPlayer(snapshot.scope)
+  // Beside the image, plain labels keep the short text calm.
+  const fieldName = (label: string) =>
+    compactForCallCard
+      ? toSentenceCase(label)
+      : formatPlayIntentEmbedFieldName(label)
+  const audienceLabel = summarizeCreatorAudience(snapshot).replace(
+    /^Audience:\s*/,
+    '',
+  )
 
   return [
     new EmbedBuilder()
       .setColor(statusColor)
-      .setDescription(snapshot.headline)
+      .setDescription(compactForCallCard ? null : snapshot.headline)
       .addFields(
         buildDiscordEmbedFields([
           {
-            name: formatPlayIntentEmbedFieldName('When'),
-            value: `${windowLabel} · ${statusLabel}`,
+            name: fieldName('When'),
+            // The image shows the time and the status pill.
+            value: compactForCallCard
+              ? null
+              : `${windowLabel} · ${statusLabel}`,
             inline: false,
           },
           {
-            name: formatPlayIntentEmbedFieldName('Games'),
-            value: summarizeCreatorGames(snapshot).replace(/^Games:\s*/, ''),
+            name: fieldName('Games'),
+            value: compactForCallCard
+              ? null
+              : summarizeCreatorGames(snapshot).replace(/^Games:\s*/, ''),
             inline: false,
           },
           {
-            name: formatPlayIntentEmbedFieldName('Note'),
-            value: snapshot.note,
+            name: fieldName('Note'),
+            value: cardShowsNote ? null : snapshot.note,
             inline: false,
           },
           {
-            name: formatPlayIntentEmbedFieldName('Players'),
-            value: buildPlayIntentPlayersFieldValue(stats.players, {
-              listEveryone: listsEveryone,
-              audienceLabel: listsEveryone
-                ? null
-                : summarizeCreatorAudience(snapshot).replace(
-                    /^Audience:\s*/,
-                    '',
-                  ),
-            }),
+            name: fieldName('Players'),
+            value: compactForCallCard
+              ? buildCompactPlayersValue(
+                  stats.players,
+                  listsEveryone,
+                  cardShowsSentTo ? null : audienceLabel,
+                )
+              : buildPlayIntentPlayersFieldValue(stats.players, {
+                  listEveryone: listsEveryone,
+                  audienceLabel: listsEveryone
+                    ? null
+                    : summarizeCreatorAudience(snapshot).replace(
+                        /^Audience:\s*/,
+                        '',
+                      ),
+                }),
             inline: false,
           },
-          {
-            name: formatPlayIntentEmbedFieldName('Voice Channel'),
-            value: buildCreatorDiscordSpaceSummary(snapshot),
-            inline: false,
-          },
+          ...(compactForCallCard
+            ? splitLinkFields(buildCreatorDiscordSpaceSummary(snapshot))
+            : [
+                {
+                  name: fieldName('Voice Channel'),
+                  value: buildCreatorDiscordSpaceSummary(snapshot),
+                  inline: false,
+                },
+              ]),
         ]),
       )
-      .setFooter({
-        text:
-          snapshot.expiresAt > currentTime
-            ? 'Use the buttons below to open the app or end this call to play.'
-            : 'Open the app below if you want to post another call to play.',
-      }),
+      .setFooter(
+        // Beside the image, the embed only carries links; no footer.
+        compactForCallCard
+          ? null
+          : {
+              text:
+                snapshot.expiresAt > currentTime
+                  ? 'Use the buttons below to open the app or end this call to play.'
+                  : 'Open the app below if you want to post another call to play.',
+            },
+      ),
   ]
+}
+
+/**
+ * The creator summary's call card and compact embeds, drawn in the creator's
+ * timezone. Undefined when the call no longer exists.
+ */
+async function loadCreatorSummaryCallCard(
+  snapshot: CreatorPlayIntentSummarySnapshot,
+  currentTime = new Date(),
+): Promise<CallCardEmbedSource | undefined> {
+  const model = (
+    await loadPlayIntentCallCards([
+      { playIntentId: snapshot.id, viewerUserId: snapshot.user.id },
+    ])
+  ).get(playIntentCallCardKey(snapshot.id, snapshot.user.id))
+
+  if (!model) {
+    return undefined
+  }
+
+  const sentTo = playIntentListsEveryPlayer(snapshot.scope)
+    ? null
+    : summarizeCreatorAudience(snapshot).replace(/^Audience:\s*/, '')
+  const enriched: CallCardModel = {
+    ...model,
+    status: toCreatorSummaryCardStatus(
+      getCreatorSummaryStatus(snapshot, currentTime),
+    ),
+    audience: model.audience
+      ? {
+          ...model.audience,
+          sentTo: sentTo ? toDrawableText(sentTo, null) : null,
+        }
+      : null,
+  }
+
+  return {
+    model: enriched,
+    compactEmbeds: buildCreatorPlayIntentSummaryEmbeds(
+      snapshot,
+      currentTime,
+      enriched,
+    ),
+  }
+}
+
+/** The summary's "Status: ..." line as the card's header pill. */
+function toCreatorSummaryCardStatus(statusLine: string): CallCardStatus {
+  const label = statusLine.replace(/^Status:\s*/, '')
+
+  if (label === 'Live now') {
+    return { label, tone: 'live' }
+  }
+  if (label === 'Scheduled') {
+    return { label, tone: 'scheduled' }
+  }
+  if (label === 'Ended') {
+    return { label, tone: 'ended' }
+  }
+  return { label: 'Confirm start', tone: 'waiting' }
 }
 
 export function buildCreatorPlayIntentSummaryPreview(snapshot: {
@@ -2372,6 +2664,11 @@ export function buildCreatorPlayIntentSummaryPreview(snapshot: {
   }[]
   discordSpace?: CreatorPlayIntentSummarySnapshot['discordSpace']
   currentTime?: Date
+  /**
+   * For admin previews: show the compact embed with the call card at this
+   * URL, as the bot sends it while the call is active.
+   */
+  callCardImageUrl?: string | null
 }): DirectMessagePreviewPayload {
   const currentTime = snapshot.currentTime ?? new Date()
   const startsAtLabel = formatPlayIntentDateLabel(
@@ -2385,7 +2682,14 @@ export function buildCreatorPlayIntentSummaryPreview(snapshot: {
 
   return {
     content: buildCreatorPlayIntentSummaryHeading(startsAtLabel),
-    embeds: buildCreatorPlayIntentSummaryEmbeds(typedSnapshot, currentTime),
+    embeds: buildCreatorPlayIntentSummaryEmbeds(
+      typedSnapshot,
+      currentTime,
+      snapshot.callCardImageUrl ? true : null,
+    ),
+    ...(snapshot.callCardImageUrl
+      ? { previewImageUrl: snapshot.callCardImageUrl }
+      : {}),
     components: buildCreatorPlayIntentSummaryComponents(
       snapshot.id,
       snapshot.expiresAt > currentTime,
@@ -2638,6 +2942,7 @@ async function sendOrEditCreatorPlayIntentSummary(
     content,
     embeds,
     components,
+    callCard: await loadCreatorSummaryCallCard(snapshot),
     onMissingTrackedMessage: async () => {
       await prisma.playIntent.update({
         where: {
@@ -2736,6 +3041,7 @@ export async function refreshTrackedCreatorPlayIntentSummaryMessages() {
       messageId: snapshot.creatorDiscordDmMessageId,
       content: buildCreatorPlayIntentSummaryHeading(startsAtLabel),
       embeds: buildCreatorPlayIntentSummaryEmbeds(snapshot, currentTime),
+      callCard: await loadCreatorSummaryCallCard(snapshot, currentTime),
       components: buildCreatorPlayIntentSummaryComponents(
         snapshot.id,
         snapshot.expiresAt > currentTime,
@@ -2914,10 +3220,24 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
         ),
     ),
   ]
-  const [interestedUsersByPlayIntentId, playersByPlayIntentId] =
+  const [interestedUsersByPlayIntentId, playersByPlayIntentId, callCards] =
     await Promise.all([
       getInterestedUsersByPlayIntentId(playIntentIds),
       loadPlayIntentPlayersByPlayIntentId(playIntentIds),
+      // Each invite's image, drawn in its recipient's timezone.
+      loadPlayIntentCallCards(
+        notifications.flatMap((notification) =>
+          notification.type === NotificationType.FRIEND_PLAYING &&
+          notification.playIntentId
+            ? [
+                {
+                  playIntentId: notification.playIntentId,
+                  viewerUserId: notification.userId,
+                },
+              ]
+            : [],
+        ),
+      ),
     ])
   // Per call, which of its games each recipient being refreshed does not own.
   const missingGamesByRecipientKey = new Map<
@@ -3314,6 +3634,12 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
             targetDiscordServers: playIntent.targetDiscordServers,
             targetFriends: playIntent.targetFriends,
             note: playIntent.note,
+            callCard:
+              notification.type === NotificationType.FRIEND_PLAYING
+                ? callCards.get(
+                    playIntentCallCardKey(playIntent.id, notification.userId),
+                  )
+                : undefined,
           }
         : undefined,
       actorDisplayName: actor?.displayName ?? null,
@@ -3344,6 +3670,7 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
       content: preview.content,
       embeds,
       components: preview.components,
+      callCard: preview.callCard,
     })
 
     if (
@@ -5608,6 +5935,17 @@ export async function handlePlayIntentNotificationInteraction(
       targetDiscordServers: playIntent.targetDiscordServers,
       targetFriends: playIntent.targetFriends,
       note: playIntent.note,
+      callCard:
+        notification.type === NotificationType.FRIEND_PLAYING
+          ? (
+              await loadPlayIntentCallCards([
+                {
+                  playIntentId: playIntent.id,
+                  viewerUserId: notification.userId,
+                },
+              ])
+            ).get(playIntentCallCardKey(playIntent.id, notification.userId))
+          : undefined,
     },
   })
 
@@ -5622,6 +5960,7 @@ export async function handlePlayIntentNotificationInteraction(
   await updateDiscordActionMessage(interaction, {
     content: preservedPrompt.content,
     embeds: steadyEmbeds,
+    callCard: preservedPrompt.callCard,
     components: buildResponseConfirmationComponents(
       confirmationKind,
       playIntent.id,
@@ -5639,9 +5978,9 @@ export async function handlePlayIntentNotificationInteraction(
   ])
 
   try {
+    // The flash already shows the steady text and image, so only the buttons
+    // change back (and the image is not uploaded twice).
     await updateDiscordActionMessage(interaction, {
-      content: preservedPrompt.content,
-      embeds: steadyEmbeds,
       components: preservedPrompt.components,
     })
   } catch {
@@ -5880,6 +6219,10 @@ export async function handleCreatorPlayIntentSummaryInteraction(
     embeds: refreshedSnapshot
       ? buildCreatorPlayIntentSummaryEmbeds(refreshedSnapshot, currentTime)
       : [],
+    // An ended call keeps its card, themed as ended by its status.
+    callCard: refreshedSnapshot
+      ? await loadCreatorSummaryCallCard(refreshedSnapshot, currentTime)
+      : undefined,
     components: refreshedSnapshot
       ? buildCreatorPlayIntentSummaryComponents(
           refreshedSnapshot.id,

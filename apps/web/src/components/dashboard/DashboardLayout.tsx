@@ -32,7 +32,14 @@ import { useDeviceTheme } from '../../hooks/useDeviceTheme'
 import { appThemeOptions, appThemeVariants } from '../../theme/themes'
 import { productLinks } from '../../lib/productLinks'
 import { AboutDialog } from './AboutDialog'
-import { dashboardTabPaths, dashboardTabSx } from './dashboardUtils'
+import { AccountMenu, type AccountMenuProps } from './AccountMenu'
+import {
+  dashboardAccentTabSx,
+  dashboardTabLabels,
+  dashboardTabPaths,
+  dashboardTabSx,
+} from './dashboardUtils'
+import { dashboardContentTopGap, topBarBottomVar } from './SectionNav.constants'
 import type { DashboardTab, DashboardToast } from './types'
 
 /** The footer's quiet text links and buttons (About, Privacy, Debug) share one look. */
@@ -46,31 +53,34 @@ const footerLinkSx = {
   '&:hover': { color: 'neutral.300' },
 } as const
 
+// The tab bar: the shared tab order and labels, with the Overview icon.
 const dashboardTabs: Array<{
   value: DashboardTab
   label?: string
   desktopLabel?: string
   icon?: ReactNode
   ariaLabel: string
-}> = [
-  {
-    value: 'overview',
-    label: 'Overview',
-    desktopLabel: 'Overview',
-    icon: <HomeRoundedIcon fontSize="small" />,
-    ariaLabel: 'Overview',
-  },
-  { value: 'network', label: 'Network', ariaLabel: 'Network' },
-  { value: 'friends', label: 'Friends', ariaLabel: 'Friends' },
-  { value: 'library', label: 'Library', ariaLabel: 'Library' },
-  { value: 'discovery', label: 'Discover', ariaLabel: 'Discover' },
-  { value: 'play', label: 'Play', ariaLabel: 'Play' },
-]
+  accent?: boolean
+}> = dashboardTabLabels.map((tab) => {
+  const { value, label } = tab
+  const accent = 'accent' in tab ? tab.accent : false
+
+  return value === 'overview'
+    ? {
+        value,
+        label,
+        desktopLabel: label,
+        icon: <HomeRoundedIcon fontSize="small" />,
+        ariaLabel: label,
+      }
+    : { value, label, ariaLabel: label, accent }
+})
 
 export const DashboardLayout = ({
   activeTab,
   onTabChange,
   installPrompt,
+  account,
   toastNotices,
   onboarding,
   showDebugLink,
@@ -79,6 +89,8 @@ export const DashboardLayout = ({
 }: {
   activeTab: DashboardTab
   onTabChange: (tab: DashboardTab) => void
+  /** The account menu at the top bar's right end; omitted, none is shown. */
+  account?: AccountMenuProps
   installPrompt?: {
     label: string
     pending: boolean
@@ -96,6 +108,33 @@ export const DashboardLayout = ({
   const [deviceTheme, setDeviceTheme] = useDeviceTheme()
   const themeVariant = appThemeVariants[deviceTheme]
   useChromeCssVars(themeVariant.chromeCssVars)
+
+  // Share the pinned bar's bottom edge so section navs attach to it exactly.
+  useEffect(() => {
+    const stickyTabs = stickyTabsRef.current
+
+    if (!stickyTabs || typeof ResizeObserver === 'undefined') {
+      return undefined
+    }
+
+    const publish = () => {
+      const stickyTop =
+        Number.parseFloat(window.getComputedStyle(stickyTabs).top) || 0
+      document.documentElement.style.setProperty(
+        topBarBottomVar,
+        `${stickyTop + stickyTabs.offsetHeight}px`,
+      )
+    }
+    const observer = new ResizeObserver(publish)
+    observer.observe(stickyTabs)
+    window.addEventListener('resize', publish)
+    publish()
+
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', publish)
+    }
+  }, [])
 
   useEffect(() => {
     const stickyTabs = stickyTabsRef.current
@@ -237,99 +276,6 @@ export const DashboardLayout = ({
           spacing={4}
           sx={{ position: 'relative', zIndex: 1, maxWidth: 1200, mx: 'auto' }}
         >
-          <Sheet
-            variant="plain"
-            sx={{
-              p: { xs: 3, md: 4 },
-              borderRadius: 'lg',
-              border: '1px solid var(--gu-hero-border)',
-              backgroundColor: 'var(--joy-palette-background-level2)',
-              backgroundImage: 'var(--gu-hero-background)',
-              boxShadow: 'xl',
-            }}
-          >
-            <Stack spacing={2}>
-              <Stack
-                direction="row"
-                spacing={{ xs: 2, md: 2.5 }}
-                sx={{ alignItems: 'center' }}
-              >
-                <Box
-                  sx={{
-                    width: { xs: 64, md: 96 },
-                    height: { xs: 64, md: 96 },
-                    flexShrink: 0,
-                    borderRadius: { xs: '14px', md: '22px' },
-                    overflow: 'hidden',
-                  }}
-                >
-                  <Box
-                    component="img"
-                    src="/icon.svg"
-                    alt="Game's Up"
-                    sx={{
-                      width: '100%',
-                      height: '100%',
-                      display: 'block',
-                      objectFit: 'contain',
-                      objectPosition: 'center',
-                    }}
-                  />
-                </Box>
-                <Typography
-                  level="body-lg"
-                  sx={{
-                    color: 'neutral.200',
-                    minWidth: 0,
-                    lineHeight: 1.5,
-                  }}
-                >
-                  Build your library, find others that want to play the same
-                  games, and connect with them to make it happen.
-                </Typography>
-                <Dropdown>
-                  <MenuButton
-                    aria-label="Choose theme"
-                    title="Choose theme"
-                    variant="plain"
-                    color="neutral"
-                    size="sm"
-                    sx={{
-                      ml: 'auto',
-                      alignSelf: 'flex-start',
-                      flexShrink: 0,
-                      minWidth: 36,
-                      px: 0.75,
-                      color: 'var(--joy-palette-neutral-300)',
-                      '&:hover': {
-                        backgroundColor: 'var(--gu-tab-hover-background)',
-                        color: 'var(--gu-tab-hover-color)',
-                      },
-                    }}
-                  >
-                    <PaletteRoundedIcon fontSize="small" />
-                  </MenuButton>
-                  <Menu placement="bottom-end" size="sm">
-                    {appThemeOptions.map((option) => (
-                      <MenuItem
-                        key={option.value}
-                        selected={option.value === deviceTheme}
-                        onClick={() => setDeviceTheme(option.value)}
-                      >
-                        <ListItemDecorator sx={{ minInlineSize: '1.75rem' }}>
-                          {option.value === deviceTheme ? (
-                            <CheckRoundedIcon fontSize="small" />
-                          ) : null}
-                        </ListItemDecorator>
-                        {option.label} theme
-                      </MenuItem>
-                    ))}
-                  </Menu>
-                </Dropdown>
-              </Stack>
-            </Stack>
-          </Sheet>
-
           {onboarding ?? null}
 
           {installPrompt ? (
@@ -402,23 +348,21 @@ export const DashboardLayout = ({
                 zIndex: 20,
               }}
             >
-              <TabList
-                disableUnderline
+              {/*
+                One compact bar: the mark, the tabs, then the theme picker. It
+                replaces the old hero card; Overview's "What is Game's Up?"
+                section introduces the app instead.
+              */}
+              <Stack
+                direction="row"
+                spacing={{ xs: 0.5, sm: 1.25 }}
                 sx={{
-                  my: { xs: 0.25, sm: 0.5 },
+                  alignItems: 'center',
                   mx: isTabsStuck ? { xs: 0.25, sm: 0.5 } : 0,
                   py: { xs: 0.75, sm: 1 },
-                  px: { xs: 0.5, sm: 1 },
-                  gap: { xs: 0.25, sm: 1 },
+                  px: { xs: 0.5, sm: 1.5 },
                   transition: 'margin 180ms ease',
-                  position: 'relative',
                   borderRadius: 'xl',
-                  flexWrap: 'nowrap',
-                  overflowX: { xs: 'auto', sm: 'visible' },
-                  scrollbarWidth: 'none',
-                  '&::-webkit-scrollbar': {
-                    display: 'none',
-                  },
                   backgroundColor: 'var(--gu-tab-bar-background)',
                   border: '1px solid var(--gu-tab-bar-border)',
                   backdropFilter: 'var(--gu-tab-bar-backdrop-filter)',
@@ -426,42 +370,115 @@ export const DashboardLayout = ({
                   boxShadow: 'var(--gu-tab-bar-shadow)',
                 }}
               >
-                {dashboardTabs.map((tab) => (
-                  <Tab
-                    key={tab.value}
-                    value={tab.value}
-                    sx={dashboardTabSx}
-                    aria-label={tab.ariaLabel}
-                    title={tab.ariaLabel}
-                    onClick={() => onTabChange(tab.value)}
-                  >
-                    {tab.value === 'overview' ? (
-                      <>
-                        <Box
-                          component="span"
-                          sx={{
-                            display: { xs: 'inline-flex', sm: 'none' },
-                            alignItems: 'center',
-                          }}
+                <Box
+                  component="img"
+                  src="/icon.svg"
+                  alt="Game's Up"
+                  sx={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: '9px',
+                    flexShrink: 0,
+                    // Phones need the room for all six tabs; Overview's home
+                    // icon stands in for the mark there.
+                    display: { xs: 'none', sm: 'block' },
+                  }}
+                />
+                <TabList
+                  disableUnderline
+                  sx={{
+                    flex: 1,
+                    minWidth: 0,
+                    py: 0,
+                    px: 0,
+                    gap: { xs: 0, sm: 0.5 },
+                    flexWrap: 'nowrap',
+                    overflowX: 'auto',
+                    scrollbarWidth: 'none',
+                    '&::-webkit-scrollbar': {
+                      display: 'none',
+                    },
+                    backgroundColor: 'transparent',
+                  }}
+                >
+                  {dashboardTabs.map((tab) => (
+                    <Tab
+                      key={tab.value}
+                      value={tab.value}
+                      sx={tab.accent ? dashboardAccentTabSx : dashboardTabSx}
+                      aria-label={tab.ariaLabel}
+                      title={tab.ariaLabel}
+                      onClick={() => onTabChange(tab.value)}
+                    >
+                      {tab.value === 'overview' ? (
+                        <>
+                          <Box
+                            component="span"
+                            sx={{
+                              display: { xs: 'inline-flex', sm: 'none' },
+                              alignItems: 'center',
+                            }}
+                          >
+                            {tab.icon}
+                          </Box>
+                          <Box
+                            component="span"
+                            sx={{ display: { xs: 'none', sm: 'inline' } }}
+                          >
+                            {tab.desktopLabel ?? tab.label}
+                          </Box>
+                        </>
+                      ) : (
+                        (tab.icon ?? tab.label)
+                      )}
+                    </Tab>
+                  ))}
+                </TabList>
+                {account ? <AccountMenu {...account} /> : null}
+                {/* Only offered when there is more than one theme to choose. */}
+                {appThemeOptions.length > 1 ? (
+                  <Dropdown>
+                    <MenuButton
+                      aria-label="Choose theme"
+                      title="Choose theme"
+                      variant="plain"
+                      color="neutral"
+                      size="sm"
+                      sx={{
+                        flexShrink: 0,
+                        minWidth: 36,
+                        px: 0.75,
+                        color: 'var(--joy-palette-neutral-300)',
+                        '&:hover': {
+                          backgroundColor: 'var(--gu-tab-hover-background)',
+                          color: 'var(--gu-tab-hover-color)',
+                        },
+                      }}
+                    >
+                      <PaletteRoundedIcon fontSize="small" />
+                    </MenuButton>
+                    <Menu placement="bottom-end" size="sm">
+                      {appThemeOptions.map((option) => (
+                        <MenuItem
+                          key={option.value}
+                          selected={option.value === deviceTheme}
+                          onClick={() => setDeviceTheme(option.value)}
                         >
-                          {tab.icon}
-                        </Box>
-                        <Box
-                          component="span"
-                          sx={{ display: { xs: 'none', sm: 'inline' } }}
-                        >
-                          {tab.desktopLabel ?? tab.label}
-                        </Box>
-                      </>
-                    ) : (
-                      (tab.icon ?? tab.label)
-                    )}
-                  </Tab>
-                ))}
-              </TabList>
+                          <ListItemDecorator sx={{ minInlineSize: '1.75rem' }}>
+                            {option.value === deviceTheme ? (
+                              <CheckRoundedIcon fontSize="small" />
+                            ) : null}
+                          </ListItemDecorator>
+                          {option.label} theme
+                        </MenuItem>
+                      ))}
+                    </Menu>
+                  </Dropdown>
+                ) : null}
+              </Stack>
             </Box>
 
-            <Box sx={{ pt: 3 }}>{children}</Box>
+            <Box sx={{ pt: dashboardContentTopGap }}>{children}</Box>
           </Tabs>
 
           <Box component="footer" sx={{ textAlign: 'center', pb: 1 }}>

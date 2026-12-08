@@ -14,9 +14,6 @@ import {
   FormLabel,
   IconButton,
   Input,
-  Select,
-  Option,
-  Link,
   Stack,
   Textarea,
   Typography,
@@ -56,9 +53,16 @@ import {
   resolveSimulatorUpdatedFields,
   simulatedDmActionIds,
 } from '@game-is-up/shared'
-import ReactMarkdown from 'react-markdown'
-import remarkBreaks from 'remark-breaks'
-import remarkGfm from 'remark-gfm'
+import {
+  DmMarkdown,
+  DmPreviewButtonRow,
+  DmPreviewCards,
+  DmPreviewSelectMenu,
+} from './DebugDmPreviewParts'
+import {
+  formatDiscordAccentColor,
+  previewHasCardControls,
+} from '../lib/debugDmPreview'
 import { DashboardModal } from '../components/dashboard/DashboardModal'
 import { RunningLateDialog } from '../components/dashboard/RunningLateDialog'
 import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded'
@@ -82,116 +86,6 @@ const defaultAutoPlayDraft: SimulatedAutoPlayPromptDraft = {
   gameTitle: 'Helldivers 2',
   friendRecipientCount: 3,
   networkRecipientCount: 7,
-}
-
-function DmMarkdown({ content }: { content: string }) {
-  const blocks = content
-    .split(/\n\n+/)
-    .map((block) => block.trim())
-    .filter((block) => block.length > 0)
-
-  return (
-    <Box
-      sx={{
-        color: 'neutral.100',
-        lineHeight: 1.65,
-        '& > :first-of-type': { mt: 0 },
-        '& > :last-child': { mb: 0 },
-        '& p, & ul, & ol, & pre, & blockquote': {
-          m: 0,
-        },
-        '& ul, & ol': {
-          pl: 3,
-        },
-        '& li + li': {
-          mt: 0.5,
-        },
-        '& a': {
-          color: 'primary.300',
-          textDecorationColor: '#6fd9ff',
-        },
-        '& strong': {
-          color: '#fff',
-          fontWeight: 700,
-        },
-        '& code': {
-          fontFamily:
-            'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace',
-          fontSize: '0.95em',
-          px: 0.5,
-          py: 0.125,
-          borderRadius: '6px',
-          bgcolor: '#103244',
-        },
-        '& pre': {
-          overflowX: 'auto',
-          p: 1.25,
-          borderRadius: '10px',
-          bgcolor: '#081018',
-          border: '1px solid #103244',
-        },
-        '& pre code': {
-          p: 0,
-          bgcolor: 'transparent',
-        },
-      }}
-    >
-      <Stack spacing={1.25}>
-        {blocks.map((block, index) => {
-          const lines = block
-            .split('\n')
-            .map((line) => line.trim())
-            .filter((line) => line.length > 0)
-          const isSubtextBlock =
-            lines.length > 0 && lines.every((line) => line.startsWith('-# '))
-          const markdownContent = isSubtextBlock
-            ? lines.map((line) => line.replace(/^-#\s+/, '')).join('\n')
-            : block
-
-          return (
-            <Box
-              key={`dm-markdown-block-${index}`}
-              sx={
-                isSubtextBlock
-                  ? {
-                      color: 'neutral.400',
-                      fontSize: '0.82rem',
-                      lineHeight: 1.45,
-                      letterSpacing: '0.01em',
-                    }
-                  : undefined
-              }
-            >
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm, remarkBreaks]}
-                components={{
-                  a: ({ children, href, node, title }) => {
-                    void node
-                    return (
-                      <Link
-                        href={href}
-                        title={title}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {children}
-                      </Link>
-                    )
-                  },
-                }}
-              >
-                {markdownContent}
-              </ReactMarkdown>
-            </Box>
-          )
-        })}
-      </Stack>
-    </Box>
-  )
-}
-
-function formatDiscordEmbedColor(color: number | null) {
-  return color != null ? `#${color.toString(16).padStart(6, '0')}` : '#526176'
 }
 
 export function DmPreviewCard({
@@ -240,6 +134,32 @@ function DmPreviewBody({
         </Card>
       ) : null}
 
+      {(preview.imageUrls ?? []).map((url) => (
+        // Images attached to the message (call cards) sit under its text, full width.
+        <Box
+          key={url}
+          component="img"
+          src={url}
+          alt=""
+          sx={{
+            width: '100%',
+            maxWidth: 520,
+            height: 'auto',
+            borderRadius: 'md',
+            border: '1px solid #272f3c',
+          }}
+        />
+      ))}
+
+      {preview.cards ? (
+        <DmPreviewCards
+          cards={preview.cards}
+          onButtonClick={onButtonClick}
+          pendingButtonCustomId={pendingButtonCustomId}
+          isInteractive={isInteractive}
+        />
+      ) : null}
+
       {preview.embeds.map((embed, embedIndex) => (
         <Card
           key={`dm-preview-embed-${embedIndex}`}
@@ -249,7 +169,7 @@ function DmPreviewBody({
             overflow: 'hidden',
             bgcolor: '#101319',
             borderColor: '#272f3c',
-            boxShadow: `inset 4px 0 0 ${formatDiscordEmbedColor(embed.color)}`,
+            boxShadow: `inset 4px 0 0 ${formatDiscordAccentColor(embed.color)}`,
           }}
         >
           <Stack spacing={1.5} sx={{ p: 2 }}>
@@ -329,9 +249,9 @@ function DmPreviewBody({
                 src={embed.imageUrl}
                 alt={embed.title ?? 'DM embed image'}
                 sx={{
+                  // Call card images are tall; show them whole, as Discord does.
                   width: '100%',
-                  maxHeight: 220,
-                  objectFit: 'cover',
+                  height: 'auto',
                   borderRadius: 'md',
                   border: '1px solid #272f3c',
                 }}
@@ -349,26 +269,7 @@ function DmPreviewBody({
       ))}
 
       {(preview.selectMenus ?? []).map((menu) => (
-        <FormControl key={menu.customId}>
-          <FormLabel>{menu.placeholder}</FormLabel>
-          <Select
-            multiple
-            value={menu.options
-              .filter((option) => option.selected)
-              .map((option) => option.value)}
-            disabled
-            placeholder={menu.placeholder}
-          >
-            {menu.options.map((option) => (
-              <Option key={option.value} value={option.value}>
-                {option.label}
-              </Option>
-            ))}
-          </Select>
-          <Typography level="body-xs">
-            Options: {menu.options.map((option) => option.label).join(', ')}
-          </Typography>
-        </FormControl>
+        <DmPreviewSelectMenu key={menu.customId} menu={menu} />
       ))}
 
       {preview.buttonRows.length > 0 ? (
@@ -377,70 +278,16 @@ function DmPreviewBody({
             <Typography level="title-sm">Buttons</Typography>
           ) : null}
           {preview.buttonRows.map((row, rowIndex) => (
-            <Stack
+            <DmPreviewButtonRow
               key={`dm-preview-row-${rowIndex}`}
-              direction="row"
-              spacing={1}
-              sx={{ flexWrap: 'wrap' }}
-            >
-              {row.map((button, buttonIndex) => {
-                const color =
-                  button.style === 'danger'
-                    ? 'danger'
-                    : button.style === 'primary'
-                      ? 'primary'
-                      : 'neutral'
-                const variant =
-                  button.style === 'primary'
-                    ? 'solid'
-                    : button.style === 'danger'
-                      ? 'soft'
-                      : button.style === 'link'
-                        ? 'plain'
-                        : 'outlined'
-                const isPending =
-                  button.customId != null &&
-                  pendingButtonCustomId === button.customId
-                const canTriggerAction =
-                  button.customId != null && Boolean(onButtonClick)
-                const canOpenUrl = Boolean(button.url)
-
-                return (
-                  <Button
-                    key={`dm-preview-button-${rowIndex}-${buttonIndex}`}
-                    size="sm"
-                    color={color}
-                    variant={variant}
-                    disabled={
-                      !isInteractive ||
-                      button.disabled ||
-                      isPending ||
-                      (!canTriggerAction && !canOpenUrl)
-                    }
-                    loading={isPending}
-                    onClick={() => {
-                      if (!isInteractive) {
-                        return
-                      }
-
-                      if (button.customId && onButtonClick) {
-                        onButtonClick(button.customId)
-                        return
-                      }
-
-                      if (button.url && typeof window !== 'undefined') {
-                        window.open(button.url, '_blank', 'noopener,noreferrer')
-                      }
-                    }}
-                  >
-                    {button.label}
-                  </Button>
-                )
-              })}
-            </Stack>
+              buttons={row}
+              onButtonClick={onButtonClick}
+              pendingButtonCustomId={pendingButtonCustomId}
+              isInteractive={isInteractive}
+            />
           ))}
         </Stack>
-      ) : showNoButtonsNotice ? (
+      ) : showNoButtonsNotice && !previewHasCardControls(preview) ? (
         <Typography level="body-sm" sx={{ color: 'neutral.400' }}>
           This DM has no interactive buttons.
         </Typography>

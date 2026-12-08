@@ -5,7 +5,6 @@ import {
   discordActionPendingLabel,
 } from '@game-is-up/shared'
 import {
-  ActionRowBuilder,
   ButtonStyle,
   ComponentType,
   MessageFlags,
@@ -13,75 +12,131 @@ import {
   type StringSelectMenuInteraction,
   type ModalSubmitInteraction,
   type InteractionUpdateOptions,
-  type MessageActionRowComponentBuilder,
 } from 'discord.js'
 import {
   discordActionLocks,
   discordActionStates,
   type DiscordActionComponents,
 } from './discord-action-state.js'
-import { buildDebugDmPreview } from './discord-dm-preview.js'
+import {
+  listInteractiveComponents,
+  mapInteractiveComponents,
+} from './discord-component-tree.js'
+import {
+  resolveCallCardEmbeds,
+  toCallCardAttachment,
+  type CallCardEmbedSource,
+} from './discord-call-card-attachment.js'
+import { buildDebugMessagePreview } from './discord-dm-preview.js'
+import { buildDiscordNoticeReply } from './discord-notices.js'
 import { logger } from './logger.js'
 
 type ComponentInteraction =
   ButtonInteraction | StringSelectMenuInteraction | ModalSubmitInteraction
 
-/** Disable actions while preserving links, layout, and the original response choices. */
+/**
+ * Disable actions while preserving links, layout, and the original response
+ * choices. Works on legacy action rows and on V2 cards, where controls sit
+ * inside containers and section accessories.
+ */
 export function buildPendingDiscordComponents(
-  rows: DiscordActionComponents,
+  components: DiscordActionComponents,
   pressedCustomId: string,
 ): DiscordActionComponents {
-  const actionComponents = rows
-    .flatMap((row) => row.components)
-    .filter((component) => 'custom_id' in component)
+  const actionComponents = listInteractiveComponents(components).filter(
+    (component) => 'custom_id' in component,
+  )
   const selectedId = actionComponents.some(
-    (component) => component.custom_id === pressedCustomId,
+    (component) =>
+      'custom_id' in component && component.custom_id === pressedCustomId,
   )
     ? pressedCustomId
     : actionComponents.find((component) => !component.disabled)?.custom_id
 
-  return rows.map((row) => ({
-    ...row,
-    components: row.components.map((component) => {
-      if (
-        component.type === ComponentType.Button &&
-        component.style === ButtonStyle.Link
-      ) {
-        return component
-      }
+  return mapInteractiveComponents(components, (component) => {
+    if (
+      component.type === ComponentType.Button &&
+      component.style === ButtonStyle.Link
+    ) {
+      return component
+    }
 
-      if (
-        'custom_id' in component &&
-        component.custom_id === selectedId &&
-        component.type === ComponentType.Button
-      ) {
-        return {
-          ...component,
-          disabled: true,
-          label: discordActionPendingLabel,
-          custom_id: discordActionPendingCustomId,
-        }
+    if (
+      'custom_id' in component &&
+      component.custom_id === selectedId &&
+      component.type === ComponentType.Button
+    ) {
+      return {
+        ...component,
+        disabled: true,
+        label: discordActionPendingLabel,
+        custom_id: discordActionPendingCustomId,
       }
+    }
 
-      if ('custom_id' in component && component.custom_id === selectedId) {
-        return {
-          ...component,
-          disabled: true,
-          custom_id: discordActionPendingCustomId,
-          placeholder: discordActionPendingLabel,
-        }
-      }
+    if ('custom_id' in component && component.custom_id === selectedId) {
+      return {
+        ...component,
+        disabled: true,
+        custom_id: discordActionPendingCustomId,
+        placeholder: discordActionPendingLabel,
+      } as typeof component
+    }
 
-      return { ...component, disabled: true }
-    }),
-  }))
+    return { ...component, disabled: true }
+  })
+}
+
+/** True while our waiting control is still showing, at any nesting depth. */
+function hasPendingControl(components: DiscordActionComponents) {
+  return listInteractiveComponents(components).some(
+    (component) =>
+      'custom_id' in component &&
+      component.custom_id === discordActionPendingCustomId,
+  )
+}
+
+/**
+ * A message update. Legacy (content plus embed) updates may carry a call card
+ * image; card (Components V2) payloads attach their own files.
+ */
+export type DiscordActionMessageUpdate = InteractionUpdateOptions & {
+  callCard?: CallCardEmbedSource | null
+}
+
+/**
+ * Give a legacy update that replaces the embeds its call card image, or clear
+ * any old image (see `discord-call-card-attachment.ts`). Updates that only
+ * change components, and card payloads, pass through unchanged.
+ */
+async function withCallCardImage(
+  payload: DiscordActionMessageUpdate,
+): Promise<InteractionUpdateOptions> {
+  const { callCard, ...update } = payload
+  const isCardLayout =
+    typeof update.flags === 'number' &&
+    (update.flags & MessageFlags.IsComponentsV2) !== 0
+
+  if (isCardLayout || update.embeds === undefined) {
+    return update
+  }
+
+  const card = await resolveCallCardEmbeds(update.embeds, callCard)
+
+  return {
+    ...update,
+    embeds: card.embeds,
+    files: card.image ? [toCallCardAttachment(card.image)] : [],
+    attachments: [],
+  }
 }
 
 /** Update the source message after either a fresh click or an early acknowledgement. */
 export async function updateDiscordActionMessage(
   interaction: ComponentInteraction,
-  payload: InteractionUpdateOptions,
+  updatePayload: DiscordActionMessageUpdate,
 ) {
+  const payload = await withCallCardImage(updatePayload)
   if (interaction.replied || interaction.deferred) {
     await interaction.editReply(payload)
   } else if (!interaction.isModalSubmit() || interaction.isFromMessage()) {
@@ -133,10 +188,10 @@ export async function runDiscordMessageAction(
         customId: interaction.customId,
         error,
       })
-      const payload = {
-        content: 'Unable to open that form right now. Please try again.',
-        flags: MessageFlags.Ephemeral,
-      } as const
+      const payload = buildDiscordNoticeReply({
+        severity: 'error',
+        message: 'Unable to open that form right now. Please try again.',
+      })
       if (interaction.replied || interaction.deferred) {
         await interaction.followUp(payload).catch(() => undefined)
       } else {
@@ -148,24 +203,24 @@ export async function runDiscordMessageAction(
 
   const lockKey = options.lockKey ?? message.id
   if (discordActionLocks.has(lockKey) || discordActionStates.has(message.id)) {
-    await interaction.reply({
-      content: 'This action is still being processed. Please wait.',
-      flags: MessageFlags.Ephemeral,
-    })
+    await interaction.reply(
+      buildDiscordNoticeReply({
+        severity: 'info',
+        message: 'This action is still being processed. Please wait.',
+      }),
+    )
     return
   }
 
-  const components = message.components.map((row) =>
-    row.toJSON(),
+  const components = message.components.map((component) =>
+    component.toJSON(),
   ) as DiscordActionComponents
-  const rows = components.map(
-    (row) =>
-      ActionRowBuilder.from(
-        row,
-      ) as ActionRowBuilder<MessageActionRowComponentBuilder>,
-  )
   const preview = buildPendingDiscordDmPreview(
-    buildDebugDmPreview(message.content, rows, message.embeds),
+    buildDebugMessagePreview({
+      content: message.content,
+      embeds: message.embeds.map((embed) => embed.toJSON()),
+      components,
+    }),
     interaction.customId,
   )
   discordActionLocks.add(lockKey)
@@ -191,24 +246,22 @@ export async function runDiscordMessageAction(
     })
     if (interaction.replied || interaction.deferred) {
       await interaction
-        .followUp({
-          content:
-            'Unable to finish that action right now. Check the current status before trying again.',
-          flags: MessageFlags.Ephemeral,
-        })
+        .followUp(
+          buildDiscordNoticeReply({
+            severity: 'error',
+            message:
+              'Unable to finish that action right now. Check the current status before trying again.',
+          }),
+        )
         .catch(() => undefined)
     }
   } finally {
     try {
       const current = await interaction.fetchReply()
-      const hasPendingButton = current.components.some(
-        (row) =>
-          row.type === ComponentType.ActionRow &&
-          row.components.some(
-            (component) =>
-              'customId' in component &&
-              component.customId === discordActionPendingCustomId,
-          ),
+      const hasPendingButton = hasPendingControl(
+        current.components.map((component) =>
+          component.toJSON(),
+        ) as DiscordActionComponents,
       )
       // Preserve a completed result or deleted message. Restore only our own
       // waiting state, using the latest desired controls from tracked refreshes.

@@ -17,6 +17,8 @@ export type SyncTrackedDiscordDirectMessageOptions = {
   content: string
   embeds?: MessageCreateOptions['embeds']
   components?: MessageCreateOptions['components']
+  /** A call card image for the first embed; without one, edits clear any old image. */
+  callCard?: DiscordDirectMessagePayload['callCard']
   replyTo?: DiscordDirectMessagePayload['replyTo']
   onMissingTrackedMessage?: () => Promise<void>
   onSent?: (result: { channelId: string; messageId: string }) => Promise<void>
@@ -39,6 +41,7 @@ export async function syncTrackedDiscordDirectMessage(
       content: options.content,
       embeds: options.embeds,
       components: options.components,
+      callCard: options.callCard,
     })
 
     if (editResult.status === 'edited') {
@@ -69,6 +72,7 @@ export async function syncTrackedDiscordDirectMessage(
         content: options.content,
         embeds: options.embeds,
         components: options.components,
+        callCard: options.callCard,
         replyTo: options.replyTo,
       },
     ])

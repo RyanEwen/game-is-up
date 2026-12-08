@@ -4,7 +4,6 @@
  * Gold Bubble is the app default — the brand-icon theme built from the Gold
  * Up / Gold Ping marks: flat matte warm-ink surfaces (#17181D family) with a
  * quest-gold primary (#F7B733), and no gradients or ambient washes anywhere.
- * Classic (the original teal atmospheric look) lives in `theme.ts`.
  *
  * Gold ramp conventions: 300 is the brand gold (links, selected-tab text,
  * alpha tints); solid primary controls use the literal brand gold with ink
@@ -19,9 +18,12 @@ import {
   createAppTheme,
   type GameThemePalette,
 } from './buildTheme'
-import { classicChrome, classicTheme } from './theme'
 
-export type AppThemeId = 'gold-bubble' | 'classic'
+/**
+ * Every theme id. There is one theme today; add an id and its variant below
+ * to offer another, and the theme picker appears on its own.
+ */
+export type AppThemeId = 'gold-bubble'
 
 /** Theme applied when a device has no stored (or an unknown) selection. */
 export const DEFAULT_APP_THEME: AppThemeId = 'gold-bubble'
@@ -37,8 +39,6 @@ const GOLD_BUBBLE_CHROME: GameThemePalette['chrome'] = {
   ambientOverlayGlow: 'none',
   ambientHighlight: 'none',
   ambientSpectrum: 'none',
-  heroBackground: 'none',
-  heroBorder: 'var(--joy-palette-neutral-700)',
   installCardBackground: '#241d0e',
   installCardBorder: '#3f3a2c',
   tabBarBackground: '#17181d',
@@ -149,11 +149,6 @@ export const appThemeVariants: Record<AppThemeId, AppThemeVariant> = {
     label: 'Gold Bubble',
     theme: goldBubbleTheme,
     chromeCssVars: buildChromeCssVars(GOLD_BUBBLE_CHROME),
-  },
-  classic: {
-    label: 'Classic',
-    theme: classicTheme,
-    chromeCssVars: buildChromeCssVars(classicChrome),
   },
 }
 

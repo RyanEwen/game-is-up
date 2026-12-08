@@ -8,9 +8,8 @@
  */
 // React in scope: the root test runner compiles .tsx with the classic JSX transform.
 import React, { Component, type ErrorInfo, type ReactNode } from 'react'
-import { Box, Button, CssBaseline, Sheet, Typography } from '@mui/joy'
-import { CssVarsProvider } from '@mui/joy/styles'
-import { appThemeVariants, DEFAULT_APP_THEME } from '../theme/themes'
+import { Box, Button, Sheet, Typography } from '@mui/joy'
+import { DefaultThemeProvider } from './DefaultThemeProvider'
 
 interface Props {
   children: ReactNode
@@ -37,11 +36,7 @@ export class ErrorBoundary extends Component<Props, State> {
     }
 
     return (
-      <CssVarsProvider
-        theme={appThemeVariants[DEFAULT_APP_THEME].theme}
-        defaultMode="dark"
-      >
-        <CssBaseline />
+      <DefaultThemeProvider>
         <Box
           role="alert"
           sx={{
@@ -71,7 +66,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <Button onClick={() => window.location.reload()}>Reload</Button>
           </Sheet>
         </Box>
-      </CssVarsProvider>
+      </DefaultThemeProvider>
     )
   }
 }

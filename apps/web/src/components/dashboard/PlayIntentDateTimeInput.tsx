@@ -25,12 +25,6 @@ const playIntentPickerThemes: Record<
   AppThemeId,
   ReturnType<typeof createTheme>
 > = {
-  classic: createPickerTheme({
-    primary: { main: '#33d7a6', light: '#57f4c1', dark: '#14886a' },
-    background: { default: '#070b14', paper: '#121a28' },
-    text: { primary: '#ffffff', secondary: '#d1dbe5' },
-    divider: '#3b4d66',
-  }),
   'gold-bubble': createPickerTheme({
     primary: { main: '#f7b733', light: '#ecd9a4', dark: '#c88f1a' },
     background: { default: '#101117', paper: '#1e1f28' },

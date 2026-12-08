@@ -10,6 +10,10 @@
  * shared `resolvePlayIntentUpdatedFields` helper.
  */
 import { buildCurrentPlayIntentInvitationPayload } from './play-intent-invitation-payload.js'
+import {
+  loadPlayIntentCallCards,
+  playIntentCallCardKey,
+} from './play-intent-call-card.js'
 import { withPlayIntentInvitationDelivery } from './play-intent-invitation-delivery.js'
 import type {
   ActivePlayIntent,
@@ -1620,6 +1624,11 @@ export async function backfillPlayIntentNotificationsForUserLibraryChange(
                   userId,
                 ) ?? [])
               : undefined,
+          callCard: (
+            await loadPlayIntentCallCards([
+              { playIntentId: draft.playIntentId, viewerUserId: userId },
+            ])
+          ).get(playIntentCallCardKey(draft.playIntentId, userId)),
         },
       })
       const [dmResult] = await sendDiscordDirectMessages([
@@ -1628,6 +1637,7 @@ export async function backfillPlayIntentNotificationsForUserLibraryChange(
           content: preview.content,
           embeds: preview.embeds,
           components: preview.components,
+          callCard: preview.callCard,
         },
       ])
 
@@ -2831,6 +2841,7 @@ export async function upsertCurrentPlayIntent(
               content: target.content,
               embeds: target.embeds,
               components: target.components,
+              callCard: target.callCard,
             })
 
             if (editResult.status === 'edited') {
@@ -2869,6 +2880,7 @@ export async function upsertCurrentPlayIntent(
               content: target.content,
               embeds: target.embeds,
               components: target.components,
+              callCard: target.callCard,
             },
           ])
 

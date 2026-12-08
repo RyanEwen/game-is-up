@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { PrismaClient } from '../generated/prisma/client.js'
 import type { ModalSubmitInteraction } from 'discord.js'
+import type { CardMessage } from './discord-card.js'
+import { cardsOf } from '../test-utils/discord-card-view.js'
 
 const prisma = {
   userIdentity: {
@@ -26,8 +28,13 @@ function modalInteraction(value: string) {
     user: { id: 'discord-player-1' },
     fields: { getTextInputValue: () => value },
     deferReply: async () => undefined,
-    editReply: async (message: string) => {
-      replies.push(message)
+    // Replies are notice cards; keep their text for the assertions.
+    editReply: async (message: CardMessage) => {
+      replies.push(
+        cardsOf(message)
+          .map((card) => card.text)
+          .join('\n'),
+      )
     },
   } as unknown as ModalSubmitInteraction
   return { interaction, replies }

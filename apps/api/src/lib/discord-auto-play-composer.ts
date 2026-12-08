@@ -7,14 +7,20 @@ import { MessageFlags, type ButtonInteraction } from 'discord.js'
 import {
   resolveLinkedComposerUser,
   loadDraftForUser,
+  buildComposerImageContext,
   renderComposerView,
+  renderComposerViewWithArt,
   firstCtpComposerStep,
 } from './discord-ctp-composer.js'
 import {
   composerDraftId,
   isAutoPlayComposerPromptAvailable,
 } from './discord-ctp-composer-policy.js'
-import { buildDebugDmPreview } from './discord-dm-preview.js'
+import { describeCallCard } from './call-card-model.js'
+import { asEphemeralCardReply } from './discord-card.js'
+import { buildComposerCallCardModel } from './discord-ctp-composer-image.js'
+import { buildDebugComposerCallCardUrl } from './debug-call-cards.js'
+import { buildDebugMessagePreview } from './discord-dm-preview.js'
 import { discordActionStates } from './discord-action-state.js'
 import { prisma } from './prisma.js'
 
@@ -67,16 +73,18 @@ export async function launchAutoPlayCtpComposer(
         expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
       },
     }))
-  await interaction.followUp({
-    ...(await renderComposerView(
-      draft,
-      user,
-      existingDraft
-        ? { severity: 'info', message: 'Resumed your detected-game draft.' }
-        : null,
-    )),
-    flags: MessageFlags.Ephemeral,
-  })
+  // Spreading a card view under a plain Ephemeral flag would drop the V2 flag.
+  await interaction.followUp(
+    asEphemeralCardReply(
+      await renderComposerViewWithArt(
+        draft,
+        user,
+        existingDraft
+          ? { severity: 'info', message: 'Resumed your detected-game draft.' }
+          : null,
+      ),
+    ),
+  )
 }
 
 /** Serialize the saved automatic composer for the admin's read-only DM inspection. */
@@ -96,6 +104,32 @@ export async function getAutoPlayComposerDebugPreview(promptId: string) {
   if (pending) {
     return pending
   }
-  const view = await renderComposerView(draft, draft.user)
-  return buildDebugDmPreview(view.content, view.components, view.embeds)
+  // Lay the step out as the bot sends it (image, no text summary), with the
+  // image served by the admin-only renderer instead of an attachment.
+  const model = await buildComposerCallCardModel(
+    await buildComposerImageContext(draft, draft.user),
+  )
+  const view = await renderComposerView(draft, draft.user, null, {
+    png: Buffer.alloc(0),
+    description: describeCallCard(model),
+  })
+  const preview = buildDebugMessagePreview(view)
+  const imageUrl = buildDebugComposerCallCardUrl(draft.id)
+
+  return {
+    ...preview,
+    cards: preview.cards?.map((card) => ({
+      ...card,
+      blocks: card.blocks.map((block) =>
+        block.kind === 'gallery'
+          ? {
+              ...block,
+              imageUrls: block.imageUrls.map((url) =>
+                url.startsWith('attachment://') ? imageUrl : url,
+              ),
+            }
+          : block,
+      ),
+    })),
+  }
 }

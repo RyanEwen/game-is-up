@@ -58,11 +58,19 @@ import {
 } from './discord-ctp-composer.js'
 import { recordDiscordPresence } from './discord-activity.js'
 import { env } from './env.js'
+import { refreshGamesUpPosts } from './games-up-post-refresh.js'
 import { prisma } from './prisma.js'
 import {
   handleGameInviteOptOutInteraction,
   isGameInviteOptOutCustomId,
 } from './discord-game-invite-opt-outs.js'
+import {
+  buildDiscordInviteOptOutRow,
+  handleDiscordInviteOptOutInteraction,
+  isDiscordInviteOptOutCustomId,
+  releaseDiscordInviteCooldown,
+  screenDiscordInviteRecipients,
+} from './discord-invite-opt-outs.js'
 import {
   handleCreatorPlayIntentSummaryInteraction,
   handleScheduledPlayIntentCheckInInteraction,
@@ -257,6 +265,7 @@ function buildDiscordInviteComponents(inviteUrl: string) {
         .setStyle(ButtonStyle.Link)
         .setURL(inviteUrl),
     ),
+    buildDiscordInviteOptOutRow(),
   ]
 }
 
@@ -1008,7 +1017,19 @@ export async function sendDiscordGuildInvites(options: {
     kind: 'direct',
     fallbackUrl: inviteUrl,
   })
-  const inviteTargets = [...new Set(memberIds)]
+  const uniqueMemberIds = [...new Set(memberIds)]
+
+  // Opted-out and recently invited people are skipped here, so every invite path honours them.
+  const { allowed: allowedMemberIds, screened } =
+    await screenDiscordInviteRecipients(
+      uniqueMemberIds.filter((memberId) => memberById.has(memberId)),
+    )
+  const allowedMemberIdSet = new Set(allowedMemberIds)
+  const screenedReasonById = new Map(
+    screened.map((entry) => [entry.memberId, entry.reason]),
+  )
+
+  const inviteTargets = uniqueMemberIds
     .map((memberId) => {
       const knownMember = memberById.get(memberId)
 
@@ -1019,6 +1040,20 @@ export async function sendDiscordGuildInvites(options: {
           displayName: 'Unknown user',
           status: 'failed',
           error: 'This Discord user was not found in the selected server.',
+        })
+
+        return null
+      }
+
+      if (!allowedMemberIdSet.has(memberId)) {
+        results.push({
+          memberId,
+          username: knownMember.username,
+          displayName: knownMember.displayName,
+          status: 'failed',
+          error:
+            screenedReasonById.get(memberId) ??
+            "This person can't be invited right now.",
         })
 
         return null
@@ -1055,15 +1090,30 @@ export async function sendDiscordGuildInvites(options: {
       } => entry != null,
     )
 
-  const dmResults = await sendDiscordDirectMessages(
-    inviteTargets.map((entry) => entry.payload),
-  )
+  let dmResults: Awaited<ReturnType<typeof sendDiscordDirectMessages>>
+
+  try {
+    dmResults = await sendDiscordDirectMessages(
+      inviteTargets.map((entry) => entry.payload),
+    )
+  } catch (error) {
+    // Nothing was confirmed sent, so give back every claim rather than block them for a week.
+    for (const memberId of allowedMemberIds) {
+      releaseDiscordInviteCooldown(memberId)
+    }
+    throw error
+  }
   const dmResultByUserId = new Map(
     dmResults.map((result) => [result.discordUserId, result]),
   )
 
   for (const target of inviteTargets) {
     const dmResult = dmResultByUserId.get(target.memberId)
+
+    // An undelivered invite must not block the next try for a week.
+    if (dmResult?.status !== 'sent') {
+      releaseDiscordInviteCooldown(target.memberId)
+    }
 
     results.push({
       memberId: target.memberId,
@@ -1190,6 +1240,9 @@ export async function startDiscordPresenceBot() {
     logger.info(
       `Discord presence bot connected as ${discordPresenceBotState.userTag ?? 'unknown-user'} across ${discordPresenceBotState.guildIds.length} guild(s).`,
     )
+    // Bring existing Game's Up posts up to the current layout. Gateway
+    // (production) only: this client never runs in local REST mode.
+    void refreshGamesUpPosts(client)
   })
 
   client.on('presenceUpdate', (_oldPresence, newPresence) => {
@@ -1243,6 +1296,14 @@ export async function startDiscordPresenceBot() {
       void handleAccountHubInteraction(interaction).catch((error) => {
         logger.error('Discord account hub interaction failed', { error })
       })
+      return
+    }
+
+    if (
+      interaction.isButton() &&
+      isDiscordInviteOptOutCustomId(interaction.customId)
+    ) {
+      void handleDiscordInviteOptOutInteraction(interaction)
       return
     }
 

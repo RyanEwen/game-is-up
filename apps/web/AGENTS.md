@@ -11,6 +11,15 @@ UI conventions (look, theming, dialogs, empty states, icons, PWA install) are in
 - When changing the Game's Up PWA icon assets or icon references, keep `apps/web/vite.config.ts` and `apps/web/index.html` aligned and bump the shared icon version query string so installed clients are forced to fetch the updated icon URLs.
 - Keep the admin DM preview surfaces aligned with live Discord output. If the API adds or changes DM copy, embeds, buttons, or preview fields, update the web debug surfaces in the same change so the read-only previews continue to render supported message states correctly.
 
+## Guides
+
+The player guide (`src/pages/GettingStartedPage.tsx`, `/getting-started`) and the admin guide (`src/pages/ServerSetupGuidePage.tsx`, `/server-setup`) describe the app and the bot with drawings, not screenshots, so nothing breaks when they go stale; they just quietly lie. Treat them as part of any user-visible change:
+
+- A change to a dashboard page's layout, headings, filters, buttons or wording updates its drawing in `src/components/guide/AppMock.tsx`. The drawn tab bar reads `dashboardTabLabels`, so tab order and names follow on their own.
+- A change to a bot surface (a panel, the Game's Up post, an invite, the composer, a reply) updates its drawing in `src/components/guide/GuideMockups.tsx`, and a call card change updates the samples in `apps/api/src/lib/guide-call-cards.ts`.
+- A new, removed or reordered setup step updates the guide's steps, the Quick Start checklist in `src/pages/OverviewView.tsx` and the anchors in `src/lib/guideLinks.ts` together, in the order set out in the root `AGENTS.md`.
+- Before finishing, check the guide text near each changed drawing still describes it, and look at the guide in the browser (it needs no sign-in).
+
 ## Shared Helpers
 
 - Build API URLs through `buildApiUrl` and `buildAbsoluteApiUrl` in `apps/web/src/lib/apiUrl.ts`. Do not concatenate base URLs inline.

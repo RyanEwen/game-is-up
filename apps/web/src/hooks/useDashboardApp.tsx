@@ -998,6 +998,15 @@ export function useDashboardApp() {
     layoutProps: {
       toastNotices,
       isSignedIn,
+      // The top bar's account menu: the session as soon as it is known, so
+      // it shows who is signed in without waiting for the rest of the load.
+      account: {
+        session: knownSession,
+        isSessionChecking,
+        discordEnabled: Boolean(discordProvider?.enabled),
+        onSignIn: handleDiscordLogin,
+        onSignOut: handleLogout,
+      },
       showDebugView,
       onboarding:
         inviteAttributionOnboarding || showSignedInOnboarding ? (
@@ -1037,6 +1046,7 @@ export function useDashboardApp() {
       isSignedIn,
       availableDiscoveryServers,
       addedFriendCount,
+      hasLibraryEntries,
       hasSyncedDiscordServers: Boolean(state.discordServers?.servers.length),
       discordServerRefreshPending,
       serverPreferencePendingId,

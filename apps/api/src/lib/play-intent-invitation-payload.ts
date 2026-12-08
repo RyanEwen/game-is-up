@@ -13,6 +13,10 @@ import {
   loadRecipientMissingGames,
 } from './play-intent-players.js'
 import type { DeliverableInvitationNotification } from './play-intent-invitation-delivery.js'
+import {
+  loadPlayIntentCallCards,
+  playIntentCallCardKey,
+} from './play-intent-call-card.js'
 
 /** Uses the call and answer reloaded under the delivery lock, and respects runtime bot ownership. */
 export async function buildCurrentPlayIntentInvitationPayload(
@@ -32,7 +36,7 @@ export async function buildCurrentPlayIntentInvitationPayload(
     getDiscordMembershipServerIds(intent.userId),
     getDiscordMembershipServerIds(friendUserId),
   ])
-  const [interested, playersByPlayIntentId, missingGamesByUserId] =
+  const [interested, playersByPlayIntentId, missingGamesByUserId, callCards] =
     await Promise.all([
       getInterestedUsersByPlayIntentId([playIntentId]),
       // A freshly delivered invite names people plainly, like its interested list always did.
@@ -46,6 +50,7 @@ export async function buildCurrentPlayIntentInvitationPayload(
         })),
         [friendUserId],
       ),
+      loadPlayIntentCallCards([{ playIntentId, viewerUserId: friendUserId }]),
     ])
   const interestedUserLabels = (interested.get(playIntentId) ?? []).map(
     (user) => user.displayName,
@@ -87,6 +92,9 @@ export async function buildCurrentPlayIntentInvitationPayload(
       targetDiscordServers: intent.targetDiscordServers,
       targetFriends: intent.targetFriends,
       note: intent.note,
+      callCard: callCards.get(
+        playIntentCallCardKey(playIntentId, friendUserId),
+      ),
     },
   })
   return {

@@ -12,6 +12,7 @@ import {
   runningLateModalPrefix,
 } from './play-intent-running-late-modal.js'
 import { logger } from './logger.js'
+import { buildDiscordNoticeMessage } from './discord-notices.js'
 
 /** Identifies this flow's modal submissions without intercepting other Discord forms. */
 export function isRunningLateModalCustomId(customId: string) {
@@ -33,7 +34,11 @@ export async function handleRunningLateModalSubmit(
 
     if (!estimate.success) {
       await interaction.editReply(
-        'Enter a whole number of minutes between 1 and 1440, or leave it blank if unsure.',
+        buildDiscordNoticeMessage({
+          severity: 'error',
+          message:
+            'Enter a whole number of minutes between 1 and 1440, or leave it blank if unsure.',
+        }),
       )
       return
     }
@@ -58,7 +63,10 @@ export async function handleRunningLateModalSubmit(
 
     if (!identity || !notification?.playIntentId) {
       await interaction.editReply(
-        'This prompt is not available for your account anymore.',
+        buildDiscordNoticeMessage({
+          severity: 'error',
+          message: 'This prompt is not available for your account anymore.',
+        }),
       )
       return
     }
@@ -68,16 +76,25 @@ export async function handleRunningLateModalSubmit(
       playIntentId: notification.playIntentId,
       runningLateMinutes: estimate.data,
     })
-    await interaction.editReply(result.message)
+    await interaction.editReply(
+      buildDiscordNoticeMessage({
+        severity: 'success',
+        message: result.message,
+      }),
+    )
   } catch (error) {
     if (!(error instanceof PlayIntentNotificationResponseError)) {
       logger.error('Discord running-late modal submission failed', { error })
     }
 
     await interaction.editReply(
-      error instanceof PlayIntentNotificationResponseError
-        ? error.message
-        : 'Unable to update your delay right now. Please try again.',
+      buildDiscordNoticeMessage({
+        severity: 'error',
+        message:
+          error instanceof PlayIntentNotificationResponseError
+            ? error.message
+            : 'Unable to update your delay right now. Please try again.',
+      }),
     )
   }
 }

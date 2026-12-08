@@ -23,9 +23,12 @@ import { Link } from 'react-router-dom'
 import { DashboardApiIssueCard } from '../components/dashboard/DashboardApiIssueCard'
 import { DiscordServerPicker } from '../components/dashboard/DiscordServerPicker'
 import { DashboardModalActionBar } from '../components/dashboard/DashboardModalActionBar'
+import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded'
 import DnsRoundedIcon from '@mui/icons-material/DnsRounded'
+import RadioButtonUncheckedRoundedIcon from '@mui/icons-material/RadioButtonUncheckedRounded'
 import SmartToyRoundedIcon from '@mui/icons-material/SmartToyRounded'
 import { EmptyState } from '@dynamic-solutions-canada/web-app-kit'
+import { DashboardPageSections } from '../components/dashboard/DashboardPageSections'
 import { SectionNav } from '../components/dashboard/SectionNav'
 import { sectionScrollMarginTop } from '../components/dashboard/SectionNav.constants'
 import {
@@ -33,6 +36,12 @@ import {
   nestedInsetSurfaceSx,
 } from '../components/dashboard/dashboardUtils'
 import { useDashboardContext } from '../contexts/useDashboardContext'
+import {
+  gettingStartedAnchors,
+  gettingStartedStepUrl,
+  type GettingStartedAnchor,
+} from '../lib/guideLinks'
+import { productLinks } from '../lib/productLinks'
 import type { Notice } from '../components/dashboard/types'
 
 type DiscoveryServer = DiscordServerPreferencesResponse['servers'][number]
@@ -215,106 +224,161 @@ function AccountCard({
   )
 }
 
+/**
+ * One Quick Start checklist item: a tick once it is done, what to do, a link
+ * to the tab where you do it, and a link to the guide step that shows how.
+ */
 function QuickStartStepCard({
   title,
   body,
+  done,
   tabLabel,
   to,
   scrollToId,
+  guideAnchor,
 }: {
   title: string
   body: string
+  /** Undefined for steps with nothing to check, such as browsing Discovery. */
+  done?: boolean
   tabLabel?: string
   to?: string
   scrollToId?: string
+  guideAnchor: GettingStartedAnchor
 }) {
+  const linkSx = {
+    color: 'primary.200',
+    textDecoration: 'none',
+    '&:hover': { color: 'primary.100', textDecoration: 'underline' },
+  }
+
   return (
-    <Card variant="soft" sx={{ p: 3 }}>
-      <Stack spacing={0.75} alignItems="flex-start">
-        <Typography level="title-sm">{title}</Typography>
-        <Typography level="body-sm" sx={{ color: 'neutral.400' }}>
-          {body}
-        </Typography>
-        {tabLabel && to ? (
-          <Typography
-            component={Link}
-            to={to}
-            level="body-xs"
-            sx={{
-              color: 'primary.200',
-              textDecoration: 'none',
-              '&:hover': { color: 'primary.100', textDecoration: 'underline' },
-            }}
-          >
-            Open {tabLabel}
+    <Card variant="soft" sx={{ p: 2.5, opacity: done ? 0.75 : 1 }}>
+      <Stack direction="row" spacing={1.5} alignItems="flex-start">
+        <Box
+          component="span"
+          sx={{
+            display: 'inline-flex',
+            fontSize: 24,
+            mt: '2px',
+            color: done ? 'success.400' : 'neutral.500',
+          }}
+        >
+          {done ? (
+            <CheckCircleRoundedIcon fontSize="inherit" aria-label="Done" />
+          ) : (
+            <RadioButtonUncheckedRoundedIcon
+              fontSize="inherit"
+              aria-label={done === false ? 'To do' : undefined}
+              aria-hidden={done === undefined}
+            />
+          )}
+        </Box>
+        <Stack spacing={0.75} alignItems="flex-start" sx={{ minWidth: 0 }}>
+          <Typography level="title-sm">{title}</Typography>
+          <Typography level="body-sm" sx={{ color: 'neutral.400' }}>
+            {body}
           </Typography>
-        ) : null}
-        {tabLabel && scrollToId ? (
-          <Typography
-            component="button"
-            type="button"
-            onClick={() =>
-              document
-                .getElementById(scrollToId)
-                ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-            }
-            level="body-xs"
-            sx={{
-              color: 'primary.200',
-              border: 'none',
-              background: 'none',
-              p: 0,
-              textDecoration: 'none',
-              cursor: 'pointer',
-              '&:hover': { color: 'primary.100', textDecoration: 'underline' },
-            }}
-          >
-            {tabLabel}
-          </Typography>
-        ) : null}
+          <Stack direction="row" spacing={2}>
+            {tabLabel && to ? (
+              <Typography component={Link} to={to} level="body-xs" sx={linkSx}>
+                Open {tabLabel}
+              </Typography>
+            ) : null}
+            {tabLabel && scrollToId ? (
+              <Typography
+                component="button"
+                type="button"
+                onClick={() =>
+                  document
+                    .getElementById(scrollToId)
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }
+                level="body-xs"
+                sx={{
+                  ...linkSx,
+                  border: 'none',
+                  background: 'none',
+                  p: 0,
+                  cursor: 'pointer',
+                }}
+              >
+                {tabLabel}
+              </Typography>
+            ) : null}
+            <Typography
+              component="a"
+              href={gettingStartedStepUrl(guideAnchor)}
+              target="_blank"
+              rel="noreferrer"
+              level="body-xs"
+              sx={linkSx}
+            >
+              See how
+            </Typography>
+          </Stack>
+        </Stack>
       </Stack>
     </Card>
   )
 }
 
-function QuickStartCard() {
+/** What the checklist can tick off from the signed-in dashboard's data. */
+type QuickStartProgress = {
+  isSignedIn: boolean
+  hasSelectedServers: boolean
+  hasFriends: boolean
+  hasLibraryEntries: boolean
+}
+
+function QuickStartCard({ progress }: { progress: QuickStartProgress }) {
   return (
     <Stack spacing={1}>
       <QuickStartStepCard
         title="1. Sign in"
         body="Sign in using your Discord account."
+        done={progress.isSignedIn}
         tabLabel="Sign in above"
         scrollToId="account"
+        guideAnchor={gettingStartedAnchors.signIn}
       />
       <QuickStartStepCard
         title="2. Form your network"
         body="Select the Discord servers where your friends and other players are active. If one isn't shown, invite the bot there first."
+        done={progress.hasSelectedServers}
         tabLabel="Network"
         to={dashboardTabPaths.network}
+        guideAnchor={gettingStartedAnchors.network}
       />
       <QuickStartStepCard
-        title="3. Add friends"
-        body="Add the friends you want to keep track of most from your network."
-        tabLabel="Friends"
-        to={dashboardTabPaths.friends}
-      />
-      <QuickStartStepCard
-        title="4. Build your library"
+        title="3. Build your library"
         body="Add games to your library so that you can be matched with other players in your network."
+        done={progress.hasLibraryEntries}
         tabLabel="Library"
         to={dashboardTabPaths.library}
+        guideAnchor={gettingStartedAnchors.library}
+      />
+      <QuickStartStepCard
+        title="4. Add friends"
+        body="Add the friends you want to keep track of most from your network."
+        done={progress.hasFriends}
+        tabLabel="Friends"
+        to={dashboardTabPaths.friends}
+        guideAnchor={gettingStartedAnchors.friends}
       />
       <QuickStartStepCard
         title="5. Discover shared games"
-        body="Browse Discovery to find the people in your network who play the same games you do and see where your libraries overlap."
-        tabLabel="Discovery"
+        body="Browse Discover to find the people in your network who play the same games you do and see where your libraries overlap."
+        tabLabel="Discover"
         to={dashboardTabPaths.discovery}
+        guideAnchor={gettingStartedAnchors.discover}
       />
       <QuickStartStepCard
         title="6. Send a call to play"
         body="Choose what you want to play and let matching friends or other players in your network know you want to play, then invite them to join."
         tabLabel="Play"
         to={dashboardTabPaths.play}
+        guideAnchor={gettingStartedAnchors.send}
       />
     </Stack>
   )
@@ -945,8 +1009,17 @@ function OverviewViewContent({
   onLogout,
   onDiscordLogin,
   installPrompt,
+  isSignedIn,
+  availableDiscoveryServers,
+  addedFriendCount,
+  hasLibraryEntries,
 }: {
   error: string | null
+  /** Quick Start ticks: signed in, servers picked, friends and games added. */
+  isSignedIn: boolean
+  availableDiscoveryServers: DiscoveryServer[]
+  addedFriendCount: number
+  hasLibraryEntries: boolean
   /** The session as soon as it is known, before the rest of the first load. */
   accountSession: AuthSessionResponse | null
   /** True until the session request has said whether the visitor is signed in. */
@@ -965,35 +1038,37 @@ function OverviewViewContent({
   }
 
   return (
-    <Stack spacing={3}>
-      <SectionNav
-        aria-label="Overview sections"
-        mb={0}
-        sections={[
-          { id: 'account', label: 'Account', desktopLabel: 'Your Account' },
-          {
-            id: 'what-is-games-up',
-            label: 'About',
-            desktopLabel: "What Is Game's Up?",
-          },
-          {
-            id: 'quick-start',
-            label: 'Quick start',
-            desktopLabel: 'Quick Start Guide',
-            ariaLabel: 'Quick start',
-          },
-          ...(installPrompt
-            ? [
-                {
-                  id: 'install-app',
-                  label: 'Install',
-                  desktopLabel: 'Install App',
-                  ariaLabel: 'Install app',
-                },
-              ]
-            : []),
-        ]}
-      />
+    <DashboardPageSections
+      nav={
+        <SectionNav
+          aria-label="Overview sections"
+          sections={[
+            { id: 'account', label: 'Account', desktopLabel: 'Your Account' },
+            {
+              id: 'what-is-games-up',
+              label: 'About',
+              desktopLabel: "What Is Game's Up?",
+            },
+            {
+              id: 'quick-start',
+              label: 'Quick start',
+              desktopLabel: 'Quick Start Guide',
+              ariaLabel: 'Quick start',
+            },
+            ...(installPrompt
+              ? [
+                  {
+                    id: 'install-app',
+                    label: 'Install',
+                    desktopLabel: 'Install App',
+                    ariaLabel: 'Install app',
+                  },
+                ]
+              : []),
+          ]}
+        />
+      }
+    >
       <Box id="account" sx={{ scrollMarginTop: sectionScrollMarginTop }}>
         <Stack spacing={1.5}>
           <Typography level="h2">Your Account</Typography>
@@ -1017,8 +1092,42 @@ function OverviewViewContent({
       </Box>
       <Box id="quick-start" sx={{ scrollMarginTop: sectionScrollMarginTop }}>
         <Stack spacing={1.5}>
-          <Typography level="h2">Quick start</Typography>
-          <QuickStartCard />
+          {/* The guide link sits beside the heading, wrapping below it when
+              the row is too narrow for both. */}
+          <Stack
+            direction="row"
+            sx={{
+              flexWrap: 'wrap',
+              justifyContent: 'space-between',
+              alignItems: 'baseline',
+              columnGap: 2,
+              rowGap: 0.5,
+            }}
+          >
+            <Typography level="h2">Quick start</Typography>
+            <Typography level="body-sm">
+              New to Game&apos;s Up?{' '}
+              <Typography
+                component="a"
+                href={productLinks.gettingStartedGuide}
+                target="_blank"
+                rel="noreferrer"
+                sx={{ color: 'primary.200' }}
+              >
+                Read the full guide with pictures
+              </Typography>
+            </Typography>
+          </Stack>
+          <QuickStartCard
+            progress={{
+              isSignedIn,
+              hasSelectedServers: availableDiscoveryServers.some(
+                (server) => server.selected,
+              ),
+              hasFriends: addedFriendCount > 0,
+              hasLibraryEntries,
+            }}
+          />
         </Stack>
       </Box>
       {installPrompt ? (
@@ -1029,7 +1138,7 @@ function OverviewViewContent({
           </Stack>
         </Box>
       ) : null}
-    </Stack>
+    </DashboardPageSections>
   )
 }
 

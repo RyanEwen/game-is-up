@@ -7,6 +7,7 @@ import {
   type MessageActionRowComponentBuilder,
 } from 'discord.js'
 
+import { buildCardMessage, cardAccentColors } from './discord-card.js'
 import { playIntentFriendInvitePrefix } from './play-intent-interaction-ids.js'
 export { playIntentFriendInvitePrefix } from './play-intent-interaction-ids.js'
 
@@ -59,11 +60,20 @@ export function buildPlayIntentFriendInvitePicker(
       ),
     )
   }
-  return {
-    content:
-      friends.length > 0
-        ? 'Choose one of your friends to invite to this call to play.'
-        : 'No eligible friends to invite. Friends must have a matching playable game and not already be invited.',
-    components: rows,
-  }
+  return buildCardMessage([
+    {
+      accentColor: cardAccentColors.brand,
+      title: 'Invite a friend',
+      blocks: [
+        {
+          kind: 'text',
+          text:
+            friends.length > 0
+              ? 'Choose one of your friends to invite to this call to play.'
+              : 'No eligible friends to invite. Friends must have a matching playable game and not already be invited.',
+        },
+        { kind: 'controls', rows },
+      ],
+    },
+  ])
 }

@@ -1,14 +1,5 @@
 import { useState } from 'react'
-import {
-  Box,
-  Button,
-  Card,
-  Option,
-  Select,
-  Stack,
-  Switch,
-  Typography,
-} from '@mui/joy'
+import { Box, Button, Card, Option, Stack, Switch, Typography } from '@mui/joy'
 import { useNavigate } from 'react-router-dom'
 import type {
   ActivePlayIntent,
@@ -30,10 +21,10 @@ import { DashboardModal } from '../components/dashboard/DashboardModal'
 import { PlayIntentCard } from '../components/dashboard/PlayIntentCard'
 import { GameInviteSettingsCard } from '../components/dashboard/GameInviteSettingsCard'
 import { PlayIntentComposerCard } from '../components/dashboard/PlayIntentComposerCard'
+import { DashboardPageSections } from '../components/dashboard/DashboardPageSections'
 import { SectionNav } from '../components/dashboard/SectionNav'
 import { sectionScrollMarginTop } from '../components/dashboard/SectionNav.constants'
 import {
-  buildHeaderFilterSelectSx,
   headerActionFilterButtonSx,
   headerActionFilterStackSx,
   headerFilterControlMatchActionWidthSx,
@@ -46,6 +37,7 @@ import type {
   PlayIntentVoiceMode,
 } from '../components/dashboard/types'
 import { useNow } from '../hooks/useNow'
+import { HeaderFilterSelect } from '../components/dashboard/HeaderFilterSelect'
 
 type PlayIntentAudienceFilter = 'applicable' | 'all'
 type EndedPlayIntentWindowFilter = '1d' | '1w' | '1m'
@@ -105,25 +97,18 @@ function PlayIntentFilterControl({
           : headerFilterControlSx
       }
     >
-      <Typography
-        level="body-sm"
-        sx={{ color: 'neutral.400', whiteSpace: 'nowrap' }}
-      >
-        Show
-      </Typography>
-      <Select
-        size="sm"
+      <HeaderFilterSelect
+        label="Show"
         value={value}
         onChange={(_event, nextValue) => {
           if (nextValue) {
             onChange(nextValue)
           }
         }}
-        sx={buildHeaderFilterSelectSx(170)}
       >
         <Option value="applicable">Only for you</Option>
         <Option value="all">All</Option>
-      </Select>
+      </HeaderFilterSelect>
     </Box>
   )
 }
@@ -137,26 +122,19 @@ function EndedPlayIntentWindowFilterControl({
 }) {
   return (
     <Box sx={headerFilterControlSx}>
-      <Typography
-        level="body-sm"
-        sx={{ color: 'neutral.400', whiteSpace: 'nowrap' }}
-      >
-        Max Age
-      </Typography>
-      <Select
-        size="sm"
+      <HeaderFilterSelect
+        label="Max Age"
         value={value}
         onChange={(_event, nextValue) => {
           if (nextValue) {
             onChange(nextValue)
           }
         }}
-        sx={buildHeaderFilterSelectSx(150)}
       >
         <Option value="1d">1 day</Option>
         <Option value="1w">1 week</Option>
         <Option value="1m">1 month</Option>
-      </Select>
+      </HeaderFilterSelect>
     </Box>
   )
 }
@@ -460,9 +438,9 @@ function PlayViewContent({
   ]
 
   return (
-    <Stack spacing={3}>
-      <SectionNav aria-label="Play sections" mb={0} sections={playSections} />
-
+    <DashboardPageSections
+      nav={<SectionNav aria-label="Play sections" sections={playSections} />}
+    >
       {isSignedIn ? (
         <DashboardModal
           open={isPlayIntentComposerOpen}
@@ -554,7 +532,7 @@ function PlayViewContent({
             alignItems={{ xs: 'stretch', sm: 'center' }}
           >
             <Box>
-              <Typography level="h3">Active calls to play</Typography>
+              <Typography level="h2">Active calls to play</Typography>
               <Typography
                 level="body-sm"
                 sx={{ color: 'neutral.400', mt: 0.5 }}
@@ -618,7 +596,7 @@ function PlayViewContent({
           alignItems={{ xs: 'stretch', sm: 'center' }}
         >
           <Box>
-            <Typography level="h3">Ended calls to play</Typography>
+            <Typography level="h2">Ended calls to play</Typography>
             <Typography level="body-sm" sx={{ color: 'neutral.400', mt: 0.5 }}>
               Ended calls from the last{' '}
               {endedPlayIntentWindowLabels[endedWindowFilter].toLowerCase()}{' '}
@@ -688,7 +666,7 @@ function PlayViewContent({
           <Stack spacing={2}>
             <Stack spacing={0.5}>
               <Box>
-                <Typography level="h3">Settings</Typography>
+                <Typography level="h2">Settings</Typography>
                 <Typography
                   level="body-sm"
                   sx={{ color: 'neutral.400', mt: 0.5 }}
@@ -714,7 +692,7 @@ function PlayViewContent({
           </Stack>
         </Box>
       ) : null}
-    </Stack>
+    </DashboardPageSections>
   )
 }
 

@@ -1,13 +1,5 @@
 import { Box } from '@mui/joy'
-import { useEffect, useRef, useState } from 'react'
-
-// Tab bar pill bottom = sticky-top + margin(4) + border(1) + padding + tab-minHeight + padding + border(1)
-// xs: 12 + 4 + 1 + 6 + 44 + 6 + 1 = 74px
-// md: 16 + 4 + 1 + 8 + 52 + 8 + 1 = 90px
-const sectionNavTop = {
-  xs: 'calc(var(--app-top-inset, 0px) + 73px)',
-  md: 'calc(var(--app-top-inset, 0px) + 89px)',
-} as const
+import { dashboardContentTopGap, topBarBottom } from './SectionNav.constants'
 
 function scrollToSection(id: string) {
   document
@@ -27,43 +19,32 @@ export type SectionNavEntry = {
 export function SectionNav({
   sections,
   mb = 3,
+  attachToTopBar = true,
   'aria-label': ariaLabel = 'Page sections',
 }: {
   sections: SectionNavEntry[]
   mb?: number
+  /**
+   * Join the top bar from the start (the nav must then be the page's first
+   * element). Pages with a heading above the nav pass false; it still pins to
+   * the bar when scrolled.
+   */
+  attachToTopBar?: boolean
   'aria-label'?: string
 }) {
-  const navRef = useRef<HTMLDivElement>(null)
-  const [isStuck, setIsStuck] = useState(false)
-
-  useEffect(() => {
-    const nav = navRef.current
-    if (!nav) return
-    const check = () => {
-      const rect = nav.getBoundingClientRect()
-      const stickyTop = parseFloat(getComputedStyle(nav).top) || 0
-      setIsStuck(rect.top <= stickyTop + 1)
-    }
-    window.addEventListener('scroll', check, { passive: true })
-    window.addEventListener('resize', check, { passive: true })
-    check()
-    return () => {
-      window.removeEventListener('scroll', check)
-      window.removeEventListener('resize', check)
-    }
-  }, [])
-
-  const topRadius = isStuck ? 0 : 'var(--joy-radius-xl, 16px)'
+  const topRadius = attachToTopBar ? 0 : 'var(--joy-radius-xl, 16px)'
 
   return (
+    // Always attached to the top bar: pulled up over the content gap so it
+    // joins the bar before scrolling, and pinned to the bar's measured bottom.
     <Box
-      ref={navRef}
       component="nav"
       aria-label={ariaLabel}
       sx={{
         position: 'sticky',
-        top: sectionNavTop,
+        top: topBarBottom,
         zIndex: 19,
+        mt: attachToTopBar ? -dashboardContentTopGap : 0,
         mb,
         display: 'flex',
         justifyContent: 'center',
@@ -96,8 +77,6 @@ export function SectionNav({
           borderTopRightRadius: topRadius,
           borderBottomLeftRadius: 'var(--joy-radius-xl, 16px)',
           borderBottomRightRadius: 'var(--joy-radius-xl, 16px)',
-          transition:
-            'border-top-left-radius 120ms ease, border-top-right-radius 120ms ease',
           backgroundColor: 'var(--gu-section-nav-background)',
           backdropFilter: 'var(--gu-section-nav-backdrop-filter)',
           WebkitBackdropFilter: 'var(--gu-section-nav-backdrop-filter)',

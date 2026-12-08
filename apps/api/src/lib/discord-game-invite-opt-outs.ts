@@ -7,7 +7,6 @@
  */
 import {
   ActionRowBuilder,
-  MessageFlags,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
   type MessageActionRowComponentBuilder,
@@ -17,10 +16,13 @@ import { AuthProvider } from '../generated/prisma/client.js'
 import { addGameInviteOptOut } from './game-invite-opt-outs.js'
 import { gameInviteOptOutPrefix } from './play-intent-interaction-ids.js'
 import { logger } from './logger.js'
+import { buildDiscordNoticeReply } from './discord-notices.js'
 import { prisma } from './prisma.js'
 
 /** Discord's limit on options in one dropdown, and on an option label. */
 const maximumOptions = 25
+/** Discord's limit on a select menu placeholder. */
+const maximumPlaceholderLength = 150
 const maximumLabelLength = 100
 
 /** Whether this interaction belongs to the opt-out dropdown. */
@@ -42,13 +44,22 @@ export function buildGameInviteOptOutRow(
   return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(`${gameInviteOptOutPrefix}${playIntentId}`)
-      .setPlaceholder("Never invite me to a game I don't have...")
+      // Name the game when there is one, so the control says exactly what it stops.
+      .setPlaceholder(
+        (options.length === 1
+          ? `Stop invites for ${options[0]!.title} (you don't have it)...`
+          : "Stop invites for games you don't have..."
+        ).slice(0, maximumPlaceholderLength),
+      )
       .setMinValues(1)
       .setMaxValues(options.length)
       .addOptions(
         options.map((game) =>
           new StringSelectMenuOptionBuilder()
             .setLabel(game.title.slice(0, maximumLabelLength))
+            .setDescription(
+              'Not in your library. Stop invites until you add it.',
+            )
             .setValue(game.gameId),
         ),
       ),
@@ -85,10 +96,12 @@ export async function handleGameInviteOptOutInteraction(
     ])
 
     if (!identity || !call) {
-      await interaction.reply({
-        content: 'That call to play is no longer available.',
-        flags: MessageFlags.Ephemeral,
-      })
+      await interaction.reply(
+        buildDiscordNoticeReply({
+          severity: 'error',
+          message: 'That call to play is no longer available.',
+        }),
+      )
       return
     }
 
@@ -104,22 +117,27 @@ export async function handleGameInviteOptOutInteraction(
     }
 
     const titles = chosenGameIds.map((gameId) => callGames.get(gameId))
-    await interaction.reply({
-      content:
+    await interaction.reply(
+      buildDiscordNoticeReply(
         titles.length > 0
-          ? `You won't be invited to ${titles.join(', ')} while it isn't in your library. You can undo this in the app's Play settings.`
-          : 'Nothing changed.',
-      flags: MessageFlags.Ephemeral,
-    })
+          ? {
+              severity: 'success',
+              message: `You won't be invited to ${titles.join(', ')} while it isn't in your library. You can undo this in the app's Play settings.`,
+            }
+          : { severity: 'info', message: 'Nothing changed.' },
+      ),
+    )
   } catch (error) {
     logger.error('Discord game invite opt-out failed', { error, playIntentId })
 
     if (!interaction.replied && !interaction.deferred) {
       await interaction
-        .reply({
-          content: "Couldn't save that right now. Try again from the app.",
-          flags: MessageFlags.Ephemeral,
-        })
+        .reply(
+          buildDiscordNoticeReply({
+            severity: 'error',
+            message: "Couldn't save that right now. Try again from the app.",
+          }),
+        )
         .catch(() => undefined)
     }
   }

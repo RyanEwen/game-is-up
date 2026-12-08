@@ -1,4 +1,4 @@
-import { Box, Option, Select, Stack, Typography } from '@mui/joy'
+import { Box, Option, Stack, Typography } from '@mui/joy'
 import { useState } from 'react'
 import type {
   DiscordServerPreference,
@@ -17,10 +17,10 @@ import { GameCard, GameCardSkeleton } from '../components/dashboard/GameCard'
 import { LibraryEditorCard } from '../components/dashboard/LibraryEditorCard'
 import { LibraryTrendingRow } from '../components/dashboard/LibraryTrendingRow'
 import { PersonCard } from '../components/dashboard/PersonCard'
+import { DashboardPageSections } from '../components/dashboard/DashboardPageSections'
 import { SectionNav } from '../components/dashboard/SectionNav'
 import { sectionScrollMarginTop } from '../components/dashboard/SectionNav.constants'
 import {
-  buildHeaderFilterSelectSx,
   discoveryGameGridSx,
   headerFilterControlSx,
 } from '../components/dashboard/dashboardUtils'
@@ -29,13 +29,14 @@ import type {
   DashboardLibraryQuickAddGame,
   FriendTarget,
 } from '../components/dashboard/types'
+import { HeaderFilterSelect } from '../components/dashboard/HeaderFilterSelect'
+import { headerFilterSelectSx } from '../components/dashboard/headerFilterLabel'
 
 const showsDemoDiscoveryCopy = import.meta.env.DEV
 
 type SectionId = 'matching-games' | 'other-games' | 'network-members'
 
 function DiscoverySection({
-  isFirst = false,
   sectionId,
   title,
   description,
@@ -43,7 +44,6 @@ function DiscoverySection({
   helperText,
   sortControl,
 }: {
-  isFirst?: boolean
   sectionId: SectionId
   title: string
   description: string
@@ -55,7 +55,7 @@ function DiscoverySection({
     <Stack
       id={sectionId}
       spacing={2}
-      sx={{ mt: isFirst ? 0 : 3, scrollMarginTop: sectionScrollMarginTop }}
+      sx={{ scrollMarginTop: sectionScrollMarginTop }}
     >
       <Stack
         direction={{ xs: 'column', sm: 'row' }}
@@ -188,65 +188,40 @@ function DiscoveryViewContent({
 
   const gameSortControl = (
     <Box sx={headerFilterControlSx}>
-      <Typography
-        level="body-sm"
-        sx={{ color: 'neutral.400', whiteSpace: 'nowrap' }}
-      >
-        Sort by
-      </Typography>
-      <Select
-        size="sm"
+      <HeaderFilterSelect
+        label="Sort by"
         value={gameSort}
         onChange={(_e, val) => {
           if (val) setGameSort(val)
         }}
-        sx={buildHeaderFilterSelectSx(140)}
       >
         <Option value="players">Number of players</Option>
         <Option value="name">Name</Option>
-      </Select>
+      </HeaderFilterSelect>
     </Box>
   )
 
   const memberSortControl = (
     <Box sx={headerFilterControlSx}>
-      <Typography
-        level="body-sm"
-        sx={{ color: 'neutral.400', whiteSpace: 'nowrap' }}
-      >
-        Sort by
-      </Typography>
-      <Select
-        size="sm"
+      <HeaderFilterSelect
+        label="Sort by"
         value={memberSort}
         onChange={(_e, val) => {
           if (val) setMemberSort(val)
         }}
-        sx={buildHeaderFilterSelectSx(140)}
       >
         <Option value="games">Number of games</Option>
         <Option value="name">Name</Option>
-      </Select>
+      </HeaderFilterSelect>
     </Box>
   )
 
   const memberFilterControl =
     selectedDiscoveryServers.length > 1 ? (
       <Box sx={headerFilterControlSx}>
-        <Typography
-          level="body-sm"
-          sx={{ color: 'neutral.400', whiteSpace: 'nowrap' }}
-        >
-          Filter
-        </Typography>
-        <Box
-          sx={{
-            flex: { xs: '1 1 0', sm: '0 0 auto' },
-            minWidth: { xs: 0, sm: 240 },
-            maxWidth: '100%',
-          }}
-        >
+        <Box sx={headerFilterSelectSx}>
           <DiscordServerPicker
+            label="Filter"
             options={selectedDiscoveryServers}
             value={memberServerFilterId}
             placeholder="Entire network"
@@ -278,36 +253,38 @@ function DiscoveryViewContent({
     ) : undefined
 
   return (
-    <Stack spacing={0}>
-      <SectionNav
-        aria-label="Discovery sections"
-        sections={[
-          {
-            id: 'matching-games',
-            label: 'Matching',
-            desktopLabel: 'Matching Games',
-            ariaLabel: 'Matching games',
-            count: sortedOverlapGames.length,
-          },
-          {
-            id: 'other-games',
-            label: 'Other',
-            desktopLabel: 'Other Games',
-            ariaLabel: 'Other games',
-            count: sortedBrowseGames.length,
-          },
-          {
-            id: 'network-members',
-            label: 'Members',
-            desktopLabel: 'Network Members',
-            ariaLabel: 'Network members',
-            count: sortedNetworkPeople.length,
-          },
-        ]}
-      />
-
+    <DashboardPageSections
+      nav={
+        <SectionNav
+          aria-label="Discovery sections"
+          sections={[
+            {
+              id: 'matching-games',
+              label: 'Matching',
+              desktopLabel: 'Matching Games',
+              ariaLabel: 'Matching games',
+              count: sortedOverlapGames.length,
+            },
+            {
+              id: 'other-games',
+              label: 'Other',
+              desktopLabel: 'Other Games',
+              ariaLabel: 'Other games',
+              count: sortedBrowseGames.length,
+            },
+            {
+              id: 'network-members',
+              label: 'Members',
+              desktopLabel: 'Network Members',
+              ariaLabel: 'Network members',
+              count: sortedNetworkPeople.length,
+            },
+          ]}
+        />
+      }
+    >
       {trendingGames.length > 0 ? (
-        <Box sx={{ mt: 1, mb: 2 }}>
+        <Box>
           <LibraryTrendingRow
             trendingGames={trendingGames}
             addingLibraryGameId={addingLibraryGameId}
@@ -317,7 +294,6 @@ function DiscoveryViewContent({
       ) : null}
 
       <DiscoverySection
-        isFirst
         sectionId="matching-games"
         title="Matching games"
         description="Games you have in common with people in your network."
@@ -490,7 +466,7 @@ function DiscoveryViewContent({
           />
         )}
       </DiscoverySection>
-    </Stack>
+    </DashboardPageSections>
   )
 }
 

@@ -1,24 +1,13 @@
 import { useEffect, useMemo } from 'react'
-import {
-  Box,
-  Button,
-  Card,
-  Chip,
-  CssBaseline,
-  Sheet,
-  Stack,
-  Typography,
-} from '@mui/joy'
-import { CssVarsProvider } from '@mui/joy/styles'
+import { Box, Button, Card, Chip, Sheet, Stack, Typography } from '@mui/joy'
 import {
   authSessionResponseSchema,
   type AuthSessionResponse,
 } from '@game-is-up/shared'
 import { useQuery } from '@tanstack/react-query'
-import { useChromeCssVars } from '../hooks/useChromeCssVars'
 import { apiRequest } from '../lib/apiQuery'
 import { queryKeys } from '../lib/queryKeys'
-import { appThemeVariants, DEFAULT_APP_THEME } from '../theme/themes'
+import { DefaultThemeProvider } from '../components/DefaultThemeProvider'
 
 type InviteLandingDetails = {
   serverName: string | null
@@ -169,14 +158,8 @@ export function InviteLandingView() {
   const isAuthenticated = Boolean(session?.authenticated)
 
   // Invite landing is a brand surface: it always renders the app default theme.
-  useChromeCssVars(appThemeVariants[DEFAULT_APP_THEME].chromeCssVars)
-
   return (
-    <CssVarsProvider
-      theme={appThemeVariants[DEFAULT_APP_THEME].theme}
-      defaultMode="dark"
-    >
-      <CssBaseline />
+    <DefaultThemeProvider>
       <Box
         sx={{
           minHeight: '100vh',
@@ -335,6 +318,6 @@ export function InviteLandingView() {
           </Sheet>
         </Stack>
       </Box>
-    </CssVarsProvider>
+    </DefaultThemeProvider>
   )
 }

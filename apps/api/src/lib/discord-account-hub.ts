@@ -32,7 +32,7 @@ import {
   handleFriendsListsPanel,
 } from './discord-friends-lists-panel.js'
 import { FriendsListValidationError } from './friends-lists.js'
-import { buildDiscordNoticeEmbeds } from './discord-notices.js'
+import { buildDiscordNoticeReply } from './discord-notices.js'
 import { RecordChangedError } from './mutation-conflict.js'
 import { FriendValidationError } from './friends.js'
 import { logger } from './logger.js'
@@ -98,14 +98,13 @@ export async function handleAccountHubInteraction(
 ) {
   const route = parsePanelId(interaction.customId, interaction.user.id)
   if (!route) {
-    await interaction.reply({
-      embeds: buildDiscordNoticeEmbeds({
+    await interaction.reply(
+      buildDiscordNoticeReply({
         severity: 'error',
         message:
           "This private panel belongs to someone else, or the control is out of date. Open your own panel from the Game's Up hub.",
       }),
-      flags: MessageFlags.Ephemeral,
-    })
+    )
     return
   }
   const publicLaunch = route.owner === 'open'
@@ -114,13 +113,12 @@ export async function handleAccountHubInteraction(
     (!interaction.isButton() ||
       interaction.message.flags.has(MessageFlags.Ephemeral))
   ) {
-    await interaction.reply({
-      embeds: buildDiscordNoticeEmbeds({
+    await interaction.reply(
+      buildDiscordNoticeReply({
         severity: 'error',
         message: "Open this action from the public Game's Up hub.",
       }),
-      flags: MessageFlags.Ephemeral,
-    })
+    )
     return
   }
   if (
@@ -128,13 +126,12 @@ export async function handleAccountHubInteraction(
     interaction.message &&
     !interaction.message.flags.has(MessageFlags.Ephemeral)
   ) {
-    await interaction.reply({
-      embeds: buildDiscordNoticeEmbeds({
+    await interaction.reply(
+      buildDiscordNoticeReply({
         severity: 'error',
         message: "Open your private panel from the Game's Up hub to continue.",
       }),
-      flags: MessageFlags.Ephemeral,
-    })
+    )
     return
   }
   const opensModal =

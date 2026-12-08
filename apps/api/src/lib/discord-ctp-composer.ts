@@ -22,9 +22,9 @@ import {
 } from './discord-action-lifecycle.js'
 import {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
-  EmbedBuilder,
   MessageFlags,
   ModalBuilder,
   PermissionFlagsBits,
@@ -71,11 +71,32 @@ import {
   buildDiscordServerPreferences,
   buildSelectedDiscordVoiceChannels,
 } from './discord-servers.js'
-import { buildAccountHubPostPayload } from './discord-account-hub-post.js'
 import {
-  buildDiscordNoticeEmbeds,
+  buildAccountHubPostPayload,
+  buildAccountHubPostWithArt,
+} from './discord-account-hub-post.js'
+import {
+  asEphemeralCardReply,
+  buildCardMessage,
+  cardAccentColors,
+  cardLines,
+  type Card,
+  type CardBlock,
+  type CardMessage,
+} from './discord-card.js'
+import {
+  buildDiscordNoticeCard,
+  buildDiscordNoticeMessage,
+  buildDiscordNoticeReply,
   type DiscordNotice,
 } from './discord-notices.js'
+import { toClientGameCoverUrl } from './game-media.js'
+import { renderCallCardImage, type CallCardImage } from './call-card-render.js'
+import {
+  loadPlayIntentCallCards,
+  playIntentCallCardKey,
+} from './play-intent-call-card.js'
+import { renderComposerCallCard } from './discord-ctp-composer-image.js'
 import { env } from './env.js'
 import {
   getPlayableLibraryEntries,
@@ -98,11 +119,11 @@ import {
 import { logger } from './logger.js'
 
 const composerCustomIdPrefix = 'guild-ctp:'
+/** One stable name, so each composer update replaces the previous step's image. */
+const composerImageFileName = 'call-to-play.png'
 const composerDraftTtlMs = 24 * 60 * 60 * 1000
 const maximumTargetFriendCount = 25
 const selectPageSize = 25
-const composerEmbedColor = 0x33d7a6
-const launchPostEmbedColor = 0x22c55e
 const maximumDurationMinutes = 24 * 60
 
 /**
@@ -185,11 +206,8 @@ type ComposerUser = {
   timezoneId: string
 }
 
-type ComposerView = {
-  content: string
-  embeds: EmbedBuilder[]
-  components: ActionRowBuilder<MessageActionRowComponentBuilder>[]
-}
+/** Every composer screen is a stack of Game's Up cards (Components V2). */
+type ComposerView = CardMessage
 
 export function isCtpComposerCustomId(customId: string) {
   return customId.startsWith(composerCustomIdPrefix)
@@ -541,38 +559,72 @@ function buildVoiceSummary(draft: DiscordCtpComposerDraft) {
   return 'None'
 }
 
+/** The draft's chosen games in title order, with covers for the card's art. */
+async function loadDraftGames(draft: DiscordCtpComposerDraft) {
+  if (draft.gameIds.length === 0) {
+    return []
+  }
+
+  const games = await prisma.game.findMany({
+    where: {
+      id: {
+        in: draft.gameIds,
+      },
+    },
+    select: {
+      title: true,
+      coverUrl: true,
+    },
+  })
+
+  return games.sort((left, right) => left.title.localeCompare(right.title))
+}
+
+type DraftGame = Awaited<ReturnType<typeof loadDraftGames>>[number]
+
+/** Cover art for the chosen games; games without a cover are left out. */
+function buildDraftGameGallery(games: readonly DraftGame[]): CardBlock[] {
+  const imageUrls = games.flatMap((game) => {
+    const url = toClientGameCoverUrl(game.coverUrl)
+    return url ? [url] : []
+  })
+
+  return imageUrls.length > 0 ? [{ kind: 'gallery', imageUrls }] : []
+}
+
+/** One bold-labelled line per setting, matching the review the web composer shows. */
 async function buildDraftSummaryLines(
   draft: DiscordCtpComposerDraft,
   user: ComposerUser,
+  games: readonly DraftGame[],
 ) {
-  const games =
-    draft.gameIds.length > 0
-      ? await prisma.game.findMany({
-          where: {
-            id: {
-              in: draft.gameIds,
-            },
-          },
-          select: {
-            title: true,
-          },
-        })
-      : []
-  const gameTitles = games
-    .map((game) => game.title)
-    .sort((left, right) => left.localeCompare(right))
+  const gameTitles = games.map((game) => game.title)
 
   // A note may span lines; the summary keeps one line per setting.
   const noteSummary = draft.note.trim().replace(/\s*\n\s*/g, ' / ')
 
   return [
-    `When: ${formatWhenSummary(draft, user.timezoneId)}`,
-    `Title: ${draft.title.trim().length > 0 ? draft.title.trim() : '(default)'}`,
-    `Note: ${noteSummary.length > 0 ? noteSummary : '(none)'}`,
-    `Games: ${gameTitles.length > 0 ? gameTitles.join(', ') : 'none chosen yet'}`,
-    `Audience: ${await buildAudienceSummary(draft)}`,
-    `Voice: ${buildVoiceSummary(draft)}`,
-    `Participant invitations: ${draft.allowParticipantInvites ? 'Allowed' : 'Disabled'}`,
+    `**When:** ${formatWhenSummary(draft, user.timezoneId)}`,
+    `**Title:** ${draft.title.trim().length > 0 ? draft.title.trim() : '(default)'}`,
+    `**Note:** ${noteSummary.length > 0 ? noteSummary : '(none)'}`,
+    `**Games:** ${gameTitles.length > 0 ? gameTitles.join(', ') : 'none chosen yet'}`,
+    `**Audience:** ${await buildAudienceSummary(draft)}`,
+    `**Voice:** ${buildVoiceSummary(draft)}`,
+    `**Friend invites:** ${draft.allowParticipantInvites ? 'Allowed' : 'Disabled'}`,
+  ]
+}
+
+/** The summary section shared by every step and the posted view: art, then settings. */
+async function buildDraftSummaryBlocks(
+  draft: DiscordCtpComposerDraft,
+  user: ComposerUser,
+): Promise<CardBlock[]> {
+  const games = await loadDraftGames(draft)
+  const lines = await buildDraftSummaryLines(draft, user, games)
+
+  return [
+    ...buildDraftGameGallery(games),
+    { kind: 'text', text: lines.join('\n') },
   ]
 }
 
@@ -739,38 +791,90 @@ function describeComposerStep(draft: DiscordCtpComposerDraft) {
   return stepDescriptions[step]
 }
 
-function buildComposerEmbed(
-  draft: DiscordCtpComposerDraft,
-  summaryLines: string[],
-  extraGuidance: string | null = null,
+/**
+ * The step breadcrumb, e.g. "When > **Games** > Audience > Voice > Review",
+ * so people can see where they are and how far is left.
+ */
+function buildStepTrail(
+  draft: Pick<DiscordCtpComposerDraft, 'autoPlayPromptId' | 'step'>,
 ) {
-  const order = getDraftStepOrder(draft)
-  const step = getDraftStep(draft)
-  const embed = new EmbedBuilder()
-    .setColor(composerEmbedColor)
-    .setTitle(
-      `Post a call to play - ${stepLabels[step]} (step ${order.indexOf(step) + 1} of ${order.length})`,
-    )
-    .setDescription(
-      [describeComposerStep(draft), extraGuidance]
-        .filter((line): line is string => Boolean(line))
-        .join('\n\n'),
-    )
-    .addFields({
-      name: 'Your call to play so far',
-      value: summaryLines.join('\n'),
-    })
+  const current = getDraftStep(draft)
 
-  return embed
+  return getDraftStepOrder(draft)
+    .map((step) =>
+      step === current ? `**${stepLabels[step]}**` : stepLabels[step],
+    )
+    .join('  >  ')
 }
 
-/** Render a draft with the same selections and navigation in every bot entry flow. */
+/** The main composer card: step, guidance, the call so far, then the controls. */
+function buildComposerCard(
+  draft: DiscordCtpComposerDraft,
+  summaryBlocks: readonly CardBlock[],
+  components: readonly ActionRowBuilder<MessageActionRowComponentBuilder>[],
+  extraGuidance: string | null = null,
+  image: CallCardImage | null = null,
+): Card {
+  const order = getDraftStepOrder(draft)
+  const step = getDraftStep(draft)
+  const guidance: CardBlock = {
+    kind: 'text',
+    text: cardLines(
+      describeComposerStep(draft),
+      extraGuidance && `\n${extraGuidance}`,
+    ),
+  }
+
+  // The image already shows the step tracker and the call so far.
+  if (image) {
+    return {
+      accentColor: cardAccentColors.brand,
+      title: `Post a call to play: ${stepLabels[step]}`,
+      blocks: [
+        guidance,
+        {
+          kind: 'image',
+          url: `attachment://${composerImageFileName}`,
+          description: image.description,
+        },
+        { kind: 'controls', rows: components },
+      ],
+    }
+  }
+
+  return {
+    accentColor: cardAccentColors.brand,
+    title: `Post a call to play: ${stepLabels[step]}`,
+    blocks: [
+      {
+        kind: 'footnote',
+        text: `Step ${order.indexOf(step) + 1} of ${order.length}  |  ${buildStepTrail(draft)}`,
+      },
+      guidance,
+      { kind: 'divider' },
+      { kind: 'text', text: '**Your call to play so far**' },
+      ...summaryBlocks,
+      { kind: 'divider' },
+      { kind: 'controls', rows: components },
+    ],
+  }
+}
+
+/**
+ * Render a draft with the same selections and navigation in every bot entry
+ * flow. Pure apart from database reads: tests and admin previews use it
+ * directly, and delivery goes through `renderComposerViewWithArt`.
+ *
+ * @param image The step's call card image; without it the card shows a text
+ *   summary with cover art instead.
+ */
 export async function renderComposerView(
   draft: DiscordCtpComposerDraft,
   user: ComposerUser,
   notice: DiscordNotice | null = null,
+  image: CallCardImage | null = null,
 ): Promise<ComposerView> {
-  const summaryLines = await buildDraftSummaryLines(draft, user)
+  const summaryBlocks = await buildDraftSummaryBlocks(draft, user)
   const components: ActionRowBuilder<MessageActionRowComponentBuilder>[] = []
   const stepActions: ButtonBuilder[] = []
   const step = getDraftStep(draft)
@@ -1131,16 +1235,55 @@ export async function renderComposerView(
   ]
     .filter(Boolean)
     .join('\n\n')
-  return {
-    content: '',
-    embeds: [
-      ...buildDiscordNoticeEmbeds(
+  return buildCardMessage(
+    [
+      buildDiscordNoticeCard(
         errors ? { severity: 'error', message: errors } : null,
       ),
-      ...buildDiscordNoticeEmbeds(notice?.severity !== 'error' ? notice : null),
-      buildComposerEmbed(draft, summaryLines, extraGuidance),
+      buildDiscordNoticeCard(notice?.severity !== 'error' ? notice : null),
+      buildComposerCard(draft, summaryBlocks, components, extraGuidance, image),
     ],
-    components,
+    {
+      files: image
+        ? [
+            new AttachmentBuilder(image.png, {
+              name: composerImageFileName,
+              description: image.description,
+            }),
+          ]
+        : [],
+    },
+  )
+}
+
+/**
+ * Render a draft for delivery: the step's call card image when it renders in
+ * time, otherwise the text summary. Every place that sends or updates the
+ * composer uses this.
+ */
+export async function renderComposerViewWithArt(
+  draft: DiscordCtpComposerDraft,
+  user: ComposerUser,
+  notice: DiscordNotice | null = null,
+): Promise<ComposerView> {
+  const image = await renderComposerCallCard(
+    await buildComposerImageContext(draft, user),
+  )
+
+  return renderComposerView(draft, user, notice, image)
+}
+
+/** What the composer's call card needs to know about the draft's place in the wizard. */
+export async function buildComposerImageContext(
+  draft: DiscordCtpComposerDraft,
+  user: ComposerUser,
+) {
+  return {
+    draft,
+    user,
+    stepLabels: getDraftStepOrder(draft).map((step) => stepLabels[step]),
+    currentStepLabel: stepLabels[getDraftStep(draft)],
+    audienceSummary: await buildAudienceSummary(draft),
   }
 }
 
@@ -1165,50 +1308,90 @@ function buildClosedView(
     row.addComponents(buildOpenInAppButton(options.appUrl, 'App'))
   }
 
-  return {
-    content: '',
-    embeds: [
-      ...buildDiscordNoticeEmbeds(options.notice ?? null),
-      new EmbedBuilder()
-        .setColor(composerEmbedColor)
-        .setTitle(title)
-        .setDescription(body),
-    ],
-    components: row.components.length > 0 ? [row] : [],
-  }
+  return buildCardMessage([
+    buildDiscordNoticeCard(options.notice ?? null),
+    {
+      accentColor: cardAccentColors.brand,
+      title,
+      blocks: [
+        { kind: 'text', text: body },
+        { kind: 'controls', rows: row.components.length > 0 ? [row] : [] },
+      ],
+    },
+  ])
 }
 
+/**
+ * The confirmation after posting. Shows the posted call's card (with live
+ * answers, in the creator's timezone) when it renders, otherwise the text
+ * summary with cover art.
+ */
 async function buildPostedView(
   draft: DiscordCtpComposerDraft,
   user: ComposerUser,
   notifiedFriendCount: number,
+  playIntentId: string | null,
 ): Promise<ComposerView> {
-  const summaryLines = await buildDraftSummaryLines(draft, user)
+  // The call is already posted: a failed card load must not turn the
+  // confirmation into an error, so it falls back to the text summary.
+  const model = playIntentId
+    ? await loadPlayIntentCallCards([{ playIntentId, viewerUserId: user.id }])
+        .then((cards) =>
+          cards.get(playIntentCallCardKey(playIntentId, user.id)),
+        )
+        .catch((error: unknown) => {
+          logger.warn('Posted call card unavailable', { error })
+          return undefined
+        })
+    : undefined
+  const image = model ? await renderCallCardImage(model) : null
+  const summaryBlocks: CardBlock[] = image
+    ? [
+        {
+          kind: 'image',
+          url: `attachment://${composerImageFileName}`,
+          description: image.description,
+        },
+      ]
+    : await buildDraftSummaryBlocks(draft, user)
 
-  return {
-    content: '',
-    embeds: [
-      new EmbedBuilder()
-        .setColor(launchPostEmbedColor)
-        .setTitle(
+  return buildCardMessage(
+    [
+      {
+        accentColor: cardAccentColors.success,
+        title:
           draft.startMode === DiscordCtpComposerStartMode.SCHEDULED
             ? 'Call to play scheduled'
             : 'Call to play posted',
-        )
-        .setDescription(
-          `${notifiedFriendCount} ${notifiedFriendCount === 1 ? 'person was' : 'people were'} notified. Responses show up in the app and in your Game's Up DMs.`,
-        )
-        .addFields({
-          name: 'Summary',
-          value: summaryLines.join('\n'),
-        }),
+        blocks: [
+          {
+            kind: 'text',
+            text: `${notifiedFriendCount} ${notifiedFriendCount === 1 ? 'person was' : 'people were'} notified. Responses show up in the app and in your Game's Up DMs.`,
+          },
+          { kind: 'divider' },
+          ...summaryBlocks,
+          {
+            kind: 'controls',
+            rows: [
+              new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+                buildOpenInAppButton(buildPlayUrl(), 'App'),
+              ),
+            ],
+          },
+        ],
+      },
     ],
-    components: [
-      new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
-        buildOpenInAppButton(buildPlayUrl(), 'App'),
-      ),
-    ],
-  }
+    {
+      files: image
+        ? [
+            new AttachmentBuilder(image.png, {
+              name: composerImageFileName,
+              description: image.description,
+            }),
+          ]
+        : [],
+    },
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -1305,12 +1488,19 @@ function buildUnlinkedView(interaction: ComposerEntryInteraction) {
     kind: serverId ? 'server' : 'direct',
   })
 
-  return {
-    content:
-      "Connect your Discord account to Game's Up first, then come back and try again.",
-    embeds: [],
-    components: [buildInviteButtonRow(inviteUrl)],
-  }
+  return buildCardMessage([
+    {
+      accentColor: cardAccentColors.brand,
+      title: "Connect to Game's Up first",
+      blocks: [
+        {
+          kind: 'text',
+          text: "Sign in to Game's Up with your Discord account, then come back and send out your call to play.",
+        },
+        { kind: 'controls', rows: [buildInviteButtonRow(inviteUrl)] },
+      ],
+    },
+  ])
 }
 
 /**
@@ -1326,8 +1516,12 @@ export async function launchCtpComposer(
   const canUpdateInPlace =
     interaction.isButton() &&
     interaction.message.flags.has(MessageFlags.Ephemeral)
+  // Acknowledge before any database work or image render, which can take
+  // longer than the three seconds Discord allows for a first response.
   if (!canUpdateInPlace) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral })
+  } else if (interaction.isButton()) {
+    await acknowledgeDiscordAction(interaction)
   }
 
   try {
@@ -1349,7 +1543,7 @@ export async function launchCtpComposer(
     const draft =
       existingDraft ??
       (await createDraft(user, interaction.user.id, options.sourceServerId))
-    const view = await renderComposerView(
+    const view = await renderComposerViewWithArt(
       draft,
       user,
       existingDraft
@@ -1436,7 +1630,7 @@ export async function handleCtpComposerButtonInteraction(
     ) {
       await updateDiscordActionMessage(
         interaction,
-        await renderComposerView(draft, user, {
+        await renderComposerViewWithArt(draft, user, {
           severity: 'info',
           message:
             'The detected game and immediate start are fixed for this prompt.',
@@ -1542,7 +1736,7 @@ export async function handleCtpComposerButtonInteraction(
 
     await updateDiscordActionMessage(
       interaction,
-      await renderComposerView(updatedDraft, user, notice),
+      await renderComposerViewWithArt(updatedDraft, user, notice),
     )
   } catch (error) {
     logger.error('Discord CTP composer button interaction failed', { error })
@@ -1596,7 +1790,7 @@ export async function handleCtpComposerSelectInteraction(
     ) {
       await updateDiscordActionMessage(
         interaction,
-        await renderComposerView(draft, user, {
+        await renderComposerViewWithArt(draft, user, {
           severity: 'info',
           message:
             'The detected game and immediate start are fixed for this prompt.',
@@ -1735,7 +1929,7 @@ export async function handleCtpComposerSelectInteraction(
 
     await updateDiscordActionMessage(
       interaction,
-      await renderComposerView(updatedDraft, user, notice),
+      await renderComposerViewWithArt(updatedDraft, user, notice),
     )
   } catch (error) {
     logger.error('Discord CTP composer select interaction failed', { error })
@@ -1758,13 +1952,12 @@ export async function handleCtpComposerModalSubmit(
     )
 
     if (!interaction.isFromMessage()) {
-      await interaction.reply({
-        embeds: buildDiscordNoticeEmbeds({
+      await interaction.reply(
+        buildDiscordNoticeReply({
           severity: 'error',
           message: 'This composer session has ended.',
         }),
-        flags: MessageFlags.Ephemeral,
-      })
+      )
       return
     }
 
@@ -1782,7 +1975,7 @@ export async function handleCtpComposerModalSubmit(
     ) {
       await updateDiscordActionMessage(
         interaction,
-        await renderComposerView(draft, user, {
+        await renderComposerViewWithArt(draft, user, {
           severity: 'info',
           message:
             'The detected game and immediate start are fixed for this prompt.',
@@ -1901,7 +2094,7 @@ export async function handleCtpComposerModalSubmit(
 
     await updateDiscordActionMessage(
       interaction,
-      await renderComposerView(updatedDraft, user, notice),
+      await renderComposerViewWithArt(updatedDraft, user, notice),
     )
   } catch (error) {
     logger.error('Discord CTP composer modal submission failed', { error })
@@ -1927,7 +2120,7 @@ async function postDraft(
         : await updateDraft(draft.id, { step: DiscordCtpComposerStep.REVIEW })
     await updateDiscordActionMessage(
       interaction,
-      await renderComposerView(reviewDraft, user, {
+      await renderComposerViewWithArt(reviewDraft, user, {
         severity: 'error',
         message: 'This call to play cannot be posted yet.',
       }),
@@ -2038,7 +2231,12 @@ async function postDraft(
 
     await updateDiscordActionMessage(
       interaction,
-      await buildPostedView(draft, user, response.notifiedFriendCount),
+      await buildPostedView(
+        draft,
+        user,
+        response.notifiedFriendCount,
+        response.activeIntent?.id ?? null,
+      ),
     )
   } catch (error) {
     const message =
@@ -2056,7 +2254,7 @@ async function postDraft(
         : await updateDraft(draft.id, { step: DiscordCtpComposerStep.REVIEW })
     await updateDiscordActionMessage(
       interaction,
-      await renderComposerView(reviewDraft, user, {
+      await renderComposerViewWithArt(reviewDraft, user, {
         severity: 'error',
         message,
       }),
@@ -2087,7 +2285,7 @@ async function respondWithComposerFailure(
     if (interaction.deferred || interaction.replied) {
       await interaction.editReply(view)
     } else {
-      await interaction.reply({ ...view, flags: MessageFlags.Ephemeral })
+      await interaction.reply(asEphemeralCardReply(view))
     }
   } catch {
     // The interaction token may have expired; nothing else to do.
@@ -2178,30 +2376,36 @@ export async function handleSetupCtpPostCommand(
   const guild = interaction.guild
 
   if (!serverId || !guild) {
-    await interaction.reply({
-      content: 'This command only works in a server.',
-      flags: MessageFlags.Ephemeral,
-    })
+    await interaction.reply(
+      buildDiscordNoticeReply({
+        severity: 'error',
+        message: 'This command only works in a server.',
+      }),
+    )
     return
   }
 
   if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
-    await interaction.reply({
-      content:
-        'You need the Manage Server permission to set up the call-to-play post.',
-      flags: MessageFlags.Ephemeral,
-    })
+    await interaction.reply(
+      buildDiscordNoticeReply({
+        severity: 'error',
+        message:
+          'You need the Manage Server permission to set up the call-to-play post.',
+      }),
+    )
     return
   }
 
   const channel = interaction.channel
 
   if (!channel || !channel.isTextBased() || channel.isDMBased()) {
-    await interaction.reply({
-      content:
-        'Run this in the text channel where the call-to-play button should live.',
-      flags: MessageFlags.Ephemeral,
-    })
+    await interaction.reply(
+      buildDiscordNoticeReply({
+        severity: 'error',
+        message:
+          'Run this in the text channel where the call-to-play button should live.',
+      }),
+    )
     return
   }
 
@@ -2213,9 +2417,12 @@ export async function handleSetupCtpPostCommand(
     targetChannel.isThread() &&
     (targetChannel.archived || targetChannel.locked)
   ) {
-    await interaction.editReply({
-      content: `This thread is ${targetChannel.archived ? 'archived' : 'locked'}, so I cannot post here. Reopen it or run the command in another channel.`,
-    })
+    await interaction.editReply(
+      buildDiscordNoticeMessage({
+        severity: 'error',
+        message: `This thread is ${targetChannel.archived ? 'archived' : 'locked'}, so I cannot post here. Reopen it or run the command in another channel.`,
+      }),
+    )
     return
   }
 
@@ -2243,9 +2450,12 @@ export async function handleSetupCtpPostCommand(
     : []
 
   if (missingPermissionLabels.length > 0) {
-    await interaction.editReply({
-      content: `The Game's Up bot is missing the following permission${missingPermissionLabels.length === 1 ? '' : 's'} here: ${missingPermissionLabels.join(', ')}. Grant ${missingPermissionLabels.length === 1 ? 'it' : 'them'} on this channel${targetChannel.isThread() ? ' (or its parent channel)' : ''}, then try again.`,
-    })
+    await interaction.editReply(
+      buildDiscordNoticeMessage({
+        severity: 'error',
+        message: `The Game's Up bot is missing the following permission${missingPermissionLabels.length === 1 ? '' : 's'} here: ${missingPermissionLabels.join(', ')}. Grant ${missingPermissionLabels.length === 1 ? 'it' : 'them'} on this channel${targetChannel.isThread() ? ' (or its parent channel)' : ''}, then try again.`,
+      }),
+    )
     return
   }
 
@@ -2267,12 +2477,23 @@ export async function handleSetupCtpPostCommand(
   let message
 
   try {
-    message = await targetChannel.send(buildAccountHubPostPayload())
+    // The picture needs Attach Files; without it, post the text version
+    // rather than failing the whole setup.
+    const canAttachFiles =
+      channelPermissions?.has(PermissionFlagsBits.AttachFiles) ?? true
+    message = await targetChannel.send(
+      canAttachFiles
+        ? await buildAccountHubPostWithArt()
+        : buildAccountHubPostPayload(),
+    )
   } catch (error) {
     logger.error('Failed to post the call-to-play launch message', { error })
-    await interaction.editReply({
-      content: `I could not post in this channel${error instanceof Error && error.message ? ` (Discord said: ${error.message})` : ''}. Make sure the Game's Up bot can send messages and embeds here, then try again.`,
-    })
+    await interaction.editReply(
+      buildDiscordNoticeMessage({
+        severity: 'error',
+        message: `I could not post in this channel${error instanceof Error && error.message ? ` (Discord said: ${error.message})` : ''}. Make sure the Game's Up bot can send messages and embeds here, then try again.`,
+      }),
+    )
     return
   }
 
@@ -2314,16 +2535,19 @@ export async function handleSetupCtpPostCommand(
       ? await applyLaunchChannelLock(targetChannel, lockChannel)
       : null
 
-  await interaction.editReply({
-    content: [
-      `Done. The Game's Up hub now lives in this channel${server.ctpComposerMessageId ? ' (the previous post was removed)' : ''}.`,
-      lockNote,
-      targetChannel.isThread()
-        ? 'Heads up: threads auto-archive after inactivity, which hides this post - a regular text channel keeps the button visible.'
-        : null,
-      'Re-run /setup-ctp-post any time to refresh or move it.',
-    ]
-      .filter((part): part is string => Boolean(part))
-      .join(' '),
-  })
+  await interaction.editReply(
+    buildDiscordNoticeMessage({
+      severity: 'success',
+      message: [
+        `Done. The Game's Up post now lives in this channel${server.ctpComposerMessageId ? ' (the previous post was removed)' : ''}.`,
+        lockNote,
+        targetChannel.isThread()
+          ? 'Heads up: threads auto-archive after inactivity, which hides this post - a regular text channel keeps the button visible.'
+          : null,
+        'Re-run /setup-ctp-post any time to refresh or move it.',
+      ]
+        .filter((part): part is string => Boolean(part))
+        .join(' '),
+    }),
+  )
 }

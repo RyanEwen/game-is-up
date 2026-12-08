@@ -17,6 +17,11 @@ import {
 import { env } from './env.js'
 import { getApiOrigin } from './origin.js'
 
+/** The member guide in the web app (apps/web/src/pages/GettingStartedPage.tsx). */
+export function buildGettingStartedGuideUrl() {
+  return new URL('/getting-started', env.CLIENT_ORIGIN).toString()
+}
+
 export function buildPlayUrl() {
   try {
     return new URL('/play', env.CLIENT_ORIGIN).toString()

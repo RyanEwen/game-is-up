@@ -12,6 +12,7 @@ import {
   eventsRouter,
   friendsRouter,
   friendsListsRouter,
+  guideRouter,
   healthRouter,
   libraryRouter,
   mediaRouter,
@@ -100,6 +101,7 @@ app.use('/api/friends', friendsRouter)
 app.use('/api/friends-lists', friendsListsRouter)
 app.use('/api/library', libraryRouter)
 app.use('/api/media', mediaRouter)
+app.use('/api/guide', guideRouter)
 app.use('/api/play-intents', playIntentRouter)
 app.use('/api/profile', profileRouter)
 

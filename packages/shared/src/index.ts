@@ -988,7 +988,38 @@ export const debugDmPreviewSelectMenuSchema = z.object({
   ),
 })
 
+/**
+ * One block of a Components V2 card, mirroring the bot's card layout so admin
+ * previews show what Discord renders. Controls stay in place inside the card.
+ */
+export const debugDmPreviewCardBlockSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('text'), content: z.string() }),
+  z.object({
+    kind: z.literal('section'),
+    content: z.string(),
+    thumbnailUrl: z.string().min(1).nullable(),
+    button: debugDmPreviewButtonSchema.nullable(),
+  }),
+  z.object({ kind: z.literal('gallery'), imageUrls: z.array(z.string()) }),
+  z.object({ kind: z.literal('divider'), visible: z.boolean() }),
+  z.object({
+    kind: z.literal('buttons'),
+    buttons: z.array(debugDmPreviewButtonSchema),
+  }),
+  z.object({ kind: z.literal('select'), menu: debugDmPreviewSelectMenuSchema }),
+])
+
+/** A Components V2 card (Discord "container") with its accent colour. */
+export const debugDmPreviewCardSchema = z.object({
+  accentColor: z.number().int().nonnegative().nullable(),
+  blocks: z.array(debugDmPreviewCardBlockSchema),
+})
+
 export const debugDmPreviewSchema = z.object({
+  /** Present for Components V2 messages, which have no content or embeds. */
+  cards: z.array(debugDmPreviewCardSchema).optional(),
+  /** Images attached to the message itself (call cards), shown under its text. */
+  imageUrls: z.array(z.string().min(1)).optional(),
   selectMenus: z.array(debugDmPreviewSelectMenuSchema).optional(),
   pending: z.boolean().optional(),
   content: z.string(),
@@ -1444,6 +1475,10 @@ export type DebugDmPreviewButtonStyle = z.infer<
 >
 export type DebugDmPreviewButton = z.infer<typeof debugDmPreviewButtonSchema>
 export type DebugDmPreview = z.infer<typeof debugDmPreviewSchema>
+export type DebugDmPreviewCard = z.infer<typeof debugDmPreviewCardSchema>
+export type DebugDmPreviewCardBlock = z.infer<
+  typeof debugDmPreviewCardBlockSchema
+>
 export type DebugAutoPlayPrompt = z.infer<typeof debugAutoPlayPromptSchema>
 export type DebugInviteAttribution = z.infer<
   typeof debugInviteAttributionSchema

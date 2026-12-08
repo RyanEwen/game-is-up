@@ -18,6 +18,7 @@ import {
 
 import { buildPlayIntentFriendInvitePicker } from './play-intent-friend-invite-picker.js'
 import { logger } from './logger.js'
+import { buildDiscordNoticeMessage } from './discord-notices.js'
 export { playIntentFriendInvitePrefix } from './play-intent-friend-invite-picker.js'
 
 /** Opens a paged picker in a separate response, preserving the original call invitation. */
@@ -66,10 +67,13 @@ export async function handlePlayIntentFriendInviteInteraction(
               identity.userId,
               interaction.values[0]!,
             )
-            await updateDiscordActionMessage(interaction, {
-              content: result.message,
-              components: [],
-            })
+            await updateDiscordActionMessage(
+              interaction,
+              buildDiscordNoticeMessage({
+                severity: 'success',
+                message: result.message,
+              }),
+            )
             return
           }
           const friends = await getPlayIntentInvitableFriends(
@@ -93,13 +97,13 @@ export async function handlePlayIntentFriendInviteInteraction(
               error,
             })
           }
-          const payload = {
-            content:
+          const payload = buildDiscordNoticeMessage({
+            severity: 'error',
+            message:
               error instanceof PlayIntentNotificationResponseError
                 ? error.message
                 : 'Unable to invite a friend. Please try again.',
-            components: [],
-          }
+          })
           if (interaction.customId.endsWith(':open')) {
             await interaction.editReply(payload)
           } else {

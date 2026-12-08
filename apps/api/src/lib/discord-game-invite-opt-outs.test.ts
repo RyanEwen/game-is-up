@@ -10,7 +10,9 @@ import {
   NotificationType,
   type PrismaClient,
 } from '../generated/prisma/client.js'
-import type { StringSelectMenuInteraction } from 'discord.js'
+import { MessageFlags, type StringSelectMenuInteraction } from 'discord.js'
+import type { CardMessage } from './discord-card.js'
+import { cardsOf } from '../test-utils/discord-card-view.js'
 
 const callId = '11111111-1111-4111-8111-111111111111'
 const halo = '22222222-2222-4222-8222-222222222222'
@@ -39,20 +41,21 @@ const { buildPlayIntentNotificationComponents } =
   await import('./play-intent-notification-responses.js')
 
 test("only the call's own games are opted out, and the answer is private", async () => {
-  const replies: Array<{ content: string }> = []
+  const replies: CardMessage[] = []
   await handleGameInviteOptOutInteraction({
     customId: `game-invite-opt-out:${callId}`,
     values: [halo, elsewhere],
     user: { id: 'discord-1' },
     replied: false,
     deferred: false,
-    reply: async (reply: { content: string }) => {
+    reply: async (reply: CardMessage) => {
       replies.push(reply)
     },
   } as unknown as StringSelectMenuInteraction)
 
   assert.deepEqual(savedOptOuts, [{ userId: 'user-1', gameId: halo }])
-  assert.match(replies[0]?.content ?? '', /won't be invited to Halo/)
+  assert.match(cardsOf(replies[0]!)[0]?.text ?? '', /won't be invited to Halo/)
+  assert.ok(Number(replies[0]?.flags) & MessageFlags.Ephemeral)
 })
 
 test('an invite with every optional row stays within five rows', () => {

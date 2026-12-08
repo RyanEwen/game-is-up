@@ -10,6 +10,12 @@ import {
   type PrismaClient,
 } from '../generated/prisma/client.js'
 import type { ButtonInteraction, ModalSubmitInteraction } from 'discord.js'
+import {
+  actionRowsOf,
+  cardsOf,
+  controlIdsOf,
+  controlsOf,
+} from '../test-utils/discord-card-view.js'
 
 // Match the service-test convention: install a plain client stub before
 // loading the composer so these checks cannot reach a database or Discord.
@@ -74,12 +80,10 @@ const user = {
 
 /** Find the draft's Post control without depending on its position in the row. */
 function postControl(view: Awaited<ReturnType<typeof renderComposerView>>) {
-  const control = view.components
-    .flatMap((row) => row.components.map((component) => component.toJSON()))
-    .find(
-      (component) =>
-        'custom_id' in component && component.custom_id.endsWith(':post'),
-    )
+  const control = controlsOf(view).find(
+    (component) =>
+      'custom_id' in component && component.custom_id.endsWith(':post'),
+  )
 
   assert.ok(control)
   return control
@@ -89,21 +93,17 @@ test('an unselected server audience shows a visible blocker and disables Post', 
   const view = await renderComposerView(draft, user)
 
   assert.match(
-    view.embeds[0]!.data.description ?? '',
+    cardsOf(view)[0]!.text,
     /Choose at least one Discord server \(Audience\)/,
   )
   assert.equal(postControl(view).disabled, true)
   assert.ok(
-    view.components
-      .flatMap((row) => row.components)
-      .some((component) => {
-        const data = component.toJSON()
-        return (
-          'custom_id' in data &&
-          data.custom_id.endsWith(':goto:DETAILS') &&
-          !data.disabled
-        )
-      }),
+    controlsOf(view).some(
+      (data) =>
+        'custom_id' in data &&
+        data.custom_id.endsWith(':goto:DETAILS') &&
+        !data.disabled,
+    ),
   )
 })
 
@@ -126,9 +126,9 @@ test('a posting rejection remains visible above the embed', async () => {
     { severity: 'error', message: notice },
   )
 
-  assert.equal(view.embeds[0]!.data.description, notice)
-  assert.equal(view.embeds[0]!.data.color, 0xef4444)
-  assert.match(view.embeds[1]!.data.title ?? '', /Post a call/)
+  assert.match(cardsOf(view)[0]!.text, new RegExp(notice))
+  assert.equal(cardsOf(view)[0]!.color, 0xef4444)
+  assert.match(cardsOf(view)[1]!.title ?? '', /Post a call/)
   assert.equal(postControl(view).disabled, false)
 })
 
@@ -150,11 +150,11 @@ test('an old enabled Post button returns the exact blocker without creating a ca
 
   assert.equal(updates.length, 1)
   assert.match(
-    updates[0]!.embeds[0]!.data.description ?? '',
+    cardsOf(updates[0]!)[0]!.text,
     /This call to play cannot be posted yet/,
   )
   assert.match(
-    updates[0]!.embeds[0]!.data.description ?? '',
+    cardsOf(updates[0]!)[0]!.text,
     /Choose at least one Discord server \(Audience\)/,
   )
   assert.equal(postControl(updates[0]!).disabled, true)
@@ -175,7 +175,7 @@ test('title and note, and Friend invites share navigation rows below dropdowns',
         },
         user,
       )
-      const rows = view.components.map((row) => row.toJSON().components)
+      const rows = actionRowsOf(view)
       const last = rows.at(-1)!
       const actions = last.map((control) =>
         'custom_id' in control ? control.custom_id : '',
@@ -212,10 +212,9 @@ test('the wizard opens on When, and a detected-game draft skips the Games step',
     { ...draft, step: DiscordCtpComposerStep.TIMING },
     user,
   )
-  assert.match(String(manual.embeds.at(-1)!.data.title), /When \(step 1 of 5\)/)
-  const manualNext = manual.components
-    .flatMap((row) => row.toJSON().components)
-    .map((control) => ('custom_id' in control ? control.custom_id : ''))
+  assert.match(String(cardsOf(manual).at(-1)!.title), /: When$/)
+  assert.match(cardsOf(manual).at(-1)!.text, /Step 1 of 5/)
+  const manualNext = controlIdsOf(manual)
   assert.ok(manualNext.some((id) => id.endsWith(':goto:BASICS')))
 
   const automatic = await renderComposerView(
@@ -226,13 +225,12 @@ test('the wizard opens on When, and a detected-game draft skips the Games step',
     },
     user,
   )
+  assert.match(cardsOf(automatic).at(-1)!.text, /Step 1 of 4/)
   assert.match(
-    String(automatic.embeds.at(-1)!.data.title),
-    /When \(step 1 of 4\)/,
+    cardsOf(automatic).at(-1)!.text,
+    /Step 1 of 4 {2}\| {2}\*\*When\*\* {2}> {2}Audience/,
   )
-  const automaticNext = automatic.components
-    .flatMap((row) => row.toJSON().components)
-    .map((control) => ('custom_id' in control ? control.custom_id : ''))
+  const automaticNext = controlIdsOf(automatic)
   assert.ok(automaticNext.some((id) => id.endsWith(':goto:AUDIENCE')))
 })
 
@@ -242,7 +240,7 @@ test('informational composer notices are not red, and validation failures stay a
     user,
     { severity: 'info', message: 'Resumed your saved draft.' },
   )
-  assert.notEqual(info.embeds[0]!.data.color, 0xef4444)
+  assert.notEqual(cardsOf(info)[0]!.color, 0xef4444)
   const views: Awaited<ReturnType<typeof renderComposerView>>[] = []
   await handleCtpComposerModalSubmit({
     customId: `guild-ctp:${draft.id}:modal:duration`,
@@ -255,9 +253,9 @@ test('informational composer notices are not red, and validation failures stay a
       views.push(view)
     },
   } as unknown as ModalSubmitInteraction)
-  assert.equal(views[0]!.embeds[0]!.data.color, 0xef4444)
-  assert.match(views[0]!.embeds[0]!.data.description ?? '', /between/)
-  assert.match(views[0]!.embeds.at(-1)!.data.title ?? '', /Post a call to play/)
+  assert.equal(cardsOf(views[0]!)[0]!.color, 0xef4444)
+  assert.match(cardsOf(views[0]!)[0]!.text, /between/)
+  assert.match(cardsOf(views[0]!).at(-1)!.title ?? '', /Post a call to play/)
   assert.equal(postControl(views[0]!).disabled, true)
 })
 
@@ -319,10 +317,36 @@ test('composer database failures resolve the original private message with a red
       },
     } as unknown as ButtonInteraction)
     assert.equal(views.length, 1)
-    assert.equal(views[0]!.embeds[0]!.data.color, 0xef4444)
+    assert.equal(cardsOf(views[0]!)[0]!.color, 0xef4444)
     assert.match(JSON.stringify(views[0]!.components), /guild-ctp:open/)
   } finally {
     lookup.mock.restore()
     log.mock.restore()
   }
+})
+
+test('with a call card image the step shows the image instead of the text summary', async () => {
+  const view = await renderComposerView(
+    { ...draft, targetDiscordServerIds: ['server'] },
+    user,
+    null,
+    {
+      png: Buffer.from('png'),
+      description: 'Your call to play, step: Review.',
+    },
+  )
+  const text = cardsOf(view).at(-1)!.text
+
+  assert.doesNotMatch(text, /Your call to play so far/)
+  assert.equal(view.files.length, 1)
+  assert.match(
+    JSON.stringify(view.components),
+    /attachment:\/\/call-to-play\.png/,
+  )
+  assert.match(
+    JSON.stringify(view.components),
+    /Your call to play, step: Review\./,
+  )
+  // Controls keep the draft id even though they sit beside an image.
+  assert.ok(controlIdsOf(view).some((id) => id.includes(draft.id)))
 })
