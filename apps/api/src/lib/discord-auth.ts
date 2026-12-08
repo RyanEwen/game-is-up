@@ -59,6 +59,7 @@ export type UpsertDiscordUserResult = {
     timezoneId: string
     usualAvailability: string | null
     discordAutoPromptPlayIntent: boolean
+    invitesWithoutGame: boolean
     isAdmin: boolean
     visibility: import('../generated/prisma/client.js').ProfileVisibility
     lastSeenAt: Date

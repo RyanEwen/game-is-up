@@ -129,6 +129,9 @@ model User {
   timezoneId                         String                              @default("Etc/UTC") @map("timezoneLabel")
   usualAvailability                  String?
   discordAutoPromptPlayIntent        Boolean                             @default(true)
+  /// Whether someone can pick this user by name (or by friends list) for a call to play for a game
+  /// the user does not own. On by default; GameInviteOptOut turns it off per game.
+  invitesWithoutGame                 Boolean                             @default(true)
   isAdmin                            Boolean                             @default(false)
   visibility                         ProfileVisibility                   @default(FRIENDS_ONLY)
   lastSeenAt                         DateTime                            @default(now())
@@ -141,6 +144,7 @@ model User {
   gameInterests                      UserGameInterest[]
   platformAliases                    UserPlatformAlias[]
   gameAliases                        UserGameAlias[]
+  gameInviteOptOuts                  GameInviteOptOut[]
   friendsGiven                       Friend[]                            @relation("friends_given")
   friendsReceived                    Friend[]                            @relation("friends_received")
   blocksGiven                        Block[]                             @relation("blocks_given")
@@ -264,6 +268,7 @@ model Game {
   discordActivityDaily        DiscordGameActivityDaily[]
   interests                   UserGameInterest[]
   userAliases                 UserGameAlias[]
+  inviteOptOuts               GameInviteOptOut[]
   playIntentGames             PlayIntentGame[]
   notifications               Notification[]
   autoPlayPrompts             DiscordAutoPlayPrompt[]
@@ -716,6 +721,19 @@ model UserPlatformAlias {
 
   @@unique([userId, platform])
   @@index([userId])
+}
+
+/// A game this user never wants to be invited to while they do not own it. Only consulted for
+/// people picked by name, from a friends list or by a participant; owning the game always wins.
+model GameInviteOptOut {
+  userId    String
+  gameId    String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  game      Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@id([userId, gameId])
+  @@index([gameId])
 }
 
 model UserGameAlias {

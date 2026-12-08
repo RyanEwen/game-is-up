@@ -578,9 +578,9 @@ export function useDashboardPlay({
   const friendRecipientsForCurrentSelection = friendDiscoveryPeople.filter(
     (person) => personHasGameOverlap(person, currentPlayIntentGameIdSet),
   )
-  const targetedRecipientsForCurrentSelection = targetedDiscoveryPeople.filter(
-    (person) => personHasGameOverlap(person, currentPlayIntentGameIdSet),
-  )
+  // People picked one by one are invited even without a selected game, unless they have opted
+  // out; the server decides that, and this page cannot see anyone's opt-outs.
+  const targetedRecipientsForCurrentSelection = targetedDiscoveryPeople
   const currentRecipients =
     playIntentNotifyScope === 'network'
       ? networkRecipientsForCurrentSelection
@@ -590,7 +590,11 @@ export function useDashboardPlay({
             playIntentNotifyScope === 'friends-list'
           ? targetedRecipientsForCurrentSelection
           : []
-  const currentRecipientCount = currentRecipients.length
+  // A friends list's members are all invited, even ones missing from the loaded discovery data.
+  const currentRecipientCount =
+    playIntentNotifyScope === 'friends-list'
+      ? (selectedFriendsList?.members.length ?? 0)
+      : currentRecipients.length
   const currentAudienceLabel =
     playIntentNotifyScope === 'network'
       ? 'your friends list or network'
@@ -607,8 +611,8 @@ export function useDashboardPlay({
     currentRecipientCount > 0 &&
     unmatchedTargetedDiscoveryPeople.length > 0
       ? unmatchedTargetedDiscoveryPeople.length === 1
-        ? `${unmatchedTargetedDiscoveryPeople[0]!.displayName} will not receive this call to play because none of the selected games match their library.`
-        : `${unmatchedTargetedDiscoveryPeople.length} selected friends will not receive this call to play because none of the selected games match their libraries.`
+        ? `${unmatchedTargetedDiscoveryPeople[0]!.displayName} doesn't have any of the selected games, but will still be invited unless they've turned off invites for them.`
+        : `${unmatchedTargetedDiscoveryPeople.length} selected friends don't have any of the selected games, but will still be invited unless they've turned off invites for them.`
       : null
   const playIntentFilteredAudienceMessage = !canPostPlayIntent
     ? 'You must have at least one game in your library before you can post a call to play.'
@@ -629,10 +633,9 @@ export function useDashboardPlay({
                 ? null
                 : currentRecipientCount > 0
                   ? null
-                  : (playIntentNotifyScope === 'specific-friends' ||
-                        playIntentNotifyScope === 'friends-list') &&
-                      friendRecipientsForCurrentSelection.length > 0
-                    ? 'None of the friends you selected are a match for the selected games. Choose different games, friends or widen the audience.'
+                  : playIntentNotifyScope === 'specific-friends' ||
+                      playIntentNotifyScope === 'friends-list'
+                    ? 'None of the friends you selected can receive this call to play. Choose different friends or widen the audience.'
                     : playIntentNotifyScope === 'friends-only' &&
                         networkRecipientsForCurrentSelection.length > 0
                       ? 'None of your friends are a match right now for the selected games. Choose different games, friends, or widen the audience.'

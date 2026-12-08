@@ -22,6 +22,7 @@ import type {
 } from '@game-is-up/shared'
 import {
   maximumPlayIntentGameSelectionCount,
+  normalizePlayIntentNote,
   resolvePlayIntentUpdatedFields,
   shouldInvalidatePlayIntentAudienceResponse,
 } from '@game-is-up/shared'
@@ -53,6 +54,10 @@ import {
 } from './discord-bot-runtime.js'
 import { deletePlayIntentDirectMessages } from './discord-dm-cleanup.js'
 import { toClientGameCoverUrl, toClientAvatarUrl } from './game-media.js'
+import {
+  loadPlayIntentPlayersByPlayIntentId,
+  loadRecipientMissingGames,
+} from './play-intent-players.js'
 import { getInterestedUsersByPlayIntentId } from './play-intent-interested-users.js'
 import {
   serializeDiscordSpaceSummary,
@@ -316,44 +321,6 @@ function summarizeTitles(titles: string[]) {
   return 'one of the following games'
 }
 
-function buildPlayIntentGameEmbeds(
-  games: Array<{ title: string; coverUrl: string | null }>,
-) {
-  const gamesWithCover = games
-    .map((game) => ({
-      title: game.title,
-      coverUrl: toClientGameCoverUrl(game.coverUrl),
-    }))
-    .filter((game): game is { title: string; coverUrl: string } =>
-      Boolean(game.coverUrl),
-    )
-
-  if (gamesWithCover.length === 0) {
-    return []
-  }
-
-  if (gamesWithCover.length === 1) {
-    const firstGame = gamesWithCover[0]!
-    return [
-      {
-        title: `Game: ${firstGame.title}`,
-        image: { url: firstGame.coverUrl },
-      },
-    ]
-  }
-
-  const firstGame = gamesWithCover[0]!
-  const bulletList = gamesWithCover.map((game) => `• ${game.title}`).join('\n')
-
-  return [
-    {
-      title: `${gamesWithCover.length} games`,
-      description: bulletList,
-      image: { url: firstGame.coverUrl },
-    },
-  ]
-}
-
 const defaultPlayIntentTitle = 'Call to play'
 
 function normalizePlayIntentTitle(title: string | null | undefined) {
@@ -419,10 +386,6 @@ export function buildPlayIntentNotificationCopy(
     title: updatedReason ? `Updated: ${title}` : title,
     body,
   }
-}
-
-function normalizePlayIntentNote(note: string | null | undefined) {
-  return note?.trim() ?? ''
 }
 
 type RecipientActiveIntentOverlapCandidate = {
@@ -771,6 +734,64 @@ function serializeActivePlayIntent(
   }
 }
 
+/**
+ * Which of `recipientUserIds` qualify on games: everyone who owns (has a non-completed library
+ * entry for) at least one of `gameIds`, plus, when `allowWithoutGame`, everyone else who still
+ * accepts invites for games they do not own (`User.invitesWithoutGame`) and has not opted out
+ * (`GameInviteOptOut`) of every one of `gameIds`. Opting out of some of the games leaves the
+ * person invited for the rest. Returns ids in no particular order.
+ */
+async function resolveGameEligibleRecipientUserIds(options: {
+  database: Prisma.TransactionClient
+  recipientUserIds: string[]
+  gameIds: string[]
+  allowWithoutGame: boolean
+}) {
+  const { database, recipientUserIds, gameIds } = options
+  const owners = await database.userGameInterest.findMany({
+    where: {
+      userId: { in: recipientUserIds },
+      gameId: { in: gameIds },
+      intentType: { not: GameIntentType.COMPLETED },
+    },
+    distinct: ['userId'],
+    select: { userId: true },
+  })
+  const ownerUserIds = new Set(owners.map((entry) => entry.userId))
+
+  if (!options.allowWithoutGame) {
+    return [...ownerUserIds]
+  }
+
+  const nonOwnerUserIds = recipientUserIds.filter(
+    (recipientUserId) => !ownerUserIds.has(recipientUserId),
+  )
+
+  if (nonOwnerUserIds.length === 0) {
+    return [...ownerUserIds]
+  }
+
+  const acceptingNonOwners = await database.user.findMany({
+    where: {
+      id: { in: nonOwnerUserIds },
+      invitesWithoutGame: true,
+    },
+    select: {
+      id: true,
+      gameInviteOptOuts: {
+        where: { gameId: { in: gameIds } },
+        select: { gameId: true },
+      },
+    },
+  })
+  const uniqueGameCount = new Set(gameIds).size
+  const invitedNonOwnerUserIds = acceptingNonOwners
+    .filter((user) => user.gameInviteOptOuts.length < uniqueGameCount)
+    .map((user) => user.id)
+
+  return [...ownerUserIds, ...invitedNonOwnerUserIds]
+}
+
 /** Resolves game and schedule eligibility for an explicitly selected or discovered audience. */
 export async function getEligiblePlayIntentRecipientUserIds(
   userId: string,
@@ -841,26 +862,16 @@ export async function getEligiblePlayIntentRecipientUserIds(
     return []
   }
 
-  const overlappingRecipients = await database.userGameInterest.findMany({
-    where: {
-      userId: {
-        in: recipientUserIdsWithSelf,
-      },
-      gameId: {
-        in: overlappingGameIds,
-      },
-      intentType: {
-        not: GameIntentType.COMPLETED,
-      },
+  const overlappingRecipientUserIds = await resolveGameEligibleRecipientUserIds(
+    {
+      database,
+      recipientUserIds: recipientUserIdsWithSelf,
+      gameIds: overlappingGameIds,
+      // Only people picked one by one (by name, from a friends list, or by a participant, which
+      // also uses this scope) can be invited to a game they do not own.
+      allowWithoutGame:
+        scope === 'specific-friends' || scope === 'friends-list',
     },
-    distinct: ['userId'],
-    select: {
-      userId: true,
-    },
-  })
-
-  const overlappingRecipientUserIds = overlappingRecipients.map(
-    (entry) => entry.userId,
   )
 
   if (overlappingRecipientUserIds.length === 0) {
@@ -1055,7 +1066,23 @@ type RetroactiveNotificationDraft = {
   voiceChannelId: string | null
   voiceChannelName: string | null
   interestedUserLabels: string[]
-  gameEmbeds: ReturnType<typeof buildPlayIntentGameEmbeds>
+  /** The call's games, for working out which the recipient does not own. */
+  games: Array<{ gameId: string; title: string }>
+  /** The call details the invite shows; players and missing games are added at send time. */
+  intentDetails: {
+    headline: string
+    selectionMode: PrismaPlayIntentSelectionMode
+    selectedGameTitles: string[]
+    scope: PlayIntentScope
+    targetDiscordServers: Array<{ server: { name: string } }>
+    targetFriends: Array<{
+      friendUser: {
+        displayName: string
+        identities: Array<{ providerUserId: string }>
+      }
+    }>
+    note: string
+  }
 }
 
 async function loadRetroactivePlayIntentCandidates(options: {
@@ -1106,6 +1133,8 @@ async function loadRetroactivePlayIntentCandidates(options: {
       userId: true,
       selectionMode: true,
       scope: true,
+      headline: true,
+      note: true,
       windowStartsAt: true,
       windowEndsAt: true,
       voiceChannelId: true,
@@ -1116,7 +1145,6 @@ async function loadRetroactivePlayIntentCandidates(options: {
           game: {
             select: {
               title: true,
-              coverUrl: true,
             },
           },
         },
@@ -1140,11 +1168,21 @@ async function loadRetroactivePlayIntentCandidates(options: {
       targetFriends: {
         select: {
           friendUserId: true,
+          friendUser: {
+            select: {
+              displayName: true,
+              identities: {
+                where: { provider: AuthProvider.DISCORD },
+                select: { providerUserId: true },
+              },
+            },
+          },
         },
       },
       targetDiscordServers: {
         select: {
           serverId: true,
+          server: { select: { name: true } },
         },
       },
       notifications: {
@@ -1182,7 +1220,6 @@ function buildRetroactiveNotificationDraft(options: {
     .map((game) => ({
       gameId: game.gameId,
       title: game.game.title,
-      coverUrl: game.game.coverUrl,
     }))
     .sort((left, right) => left.title.localeCompare(right.title))
   const selectedTitles = selectedGames.map((game) => game.title)
@@ -1224,10 +1261,19 @@ function buildRetroactiveNotificationDraft(options: {
     voiceChannelId: options.intent.voiceChannelId,
     voiceChannelName: options.intent.voiceChannelName,
     interestedUserLabels: options.interestedUserLabels,
-    gameEmbeds:
-      notificationType === NotificationType.FRIEND_PLAYING
-        ? buildPlayIntentGameEmbeds(selectedGames)
-        : [],
+    games: selectedGames.map((game) => ({
+      gameId: game.gameId,
+      title: game.title,
+    })),
+    intentDetails: {
+      headline: options.intent.headline,
+      selectionMode: options.intent.selectionMode,
+      selectedGameTitles: selectedTitles,
+      scope: options.intent.scope,
+      targetDiscordServers: options.intent.targetDiscordServers,
+      targetFriends: options.intent.targetFriends,
+      note: options.intent.note,
+    },
   } satisfies RetroactiveNotificationDraft
 }
 
@@ -1562,12 +1608,25 @@ export async function backfillPlayIntentNotificationsForUserLibraryChange(
             ? draft.interestedUserLabels.length
             : undefined,
         interestedUserLabels: draft.interestedUserLabels,
+        intentDetails: {
+          ...draft.intentDetails,
+          players:
+            (
+              await loadPlayIntentPlayersByPlayIntentId([draft.playIntentId])
+            ).get(draft.playIntentId) ?? [],
+          recipientMissingGames:
+            draft.notificationType === NotificationType.FRIEND_PLAYING
+              ? ((await loadRecipientMissingGames(draft.games, [userId])).get(
+                  userId,
+                ) ?? [])
+              : undefined,
+        },
       })
       const [dmResult] = await sendDiscordDirectMessages([
         {
           discordUserId: recipientDiscordIdentity.providerUserId,
           content: preview.content,
-          embeds: [...(preview.embeds ?? []), ...draft.gameEmbeds],
+          embeds: preview.embeds,
           components: preview.components,
         },
       ])
@@ -2030,7 +2089,7 @@ export async function upsertCurrentPlayIntent(
   }
 
   const headline = normalizePlayIntentTitle(payload.title)
-  const note = payload.note?.trim() ?? ''
+  const note = normalizePlayIntentNote(payload.note)
   const [existingIntent, priorRecipientNotifications] = editingPlayIntentId
     ? await Promise.all([
         prisma.playIntent.findUnique({

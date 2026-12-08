@@ -1,17 +1,25 @@
 /**
- * `/api/profile` — the viewer's own profile fields.
+ * `/api/profile` - the viewer's own profile fields.
  *
- * Currently exposes a `GET /me` and a partial-update `PATCH /me` for fields
- * that the web profile page can edit (timezone id, default availability copy,
- * Discord auto-prompt opt-in). Any update publishes a dashboard invalidation
- * so other tabs pick up the change.
+ * `PUT /me` is a partial update of the fields the web app edits (timezone id, default
+ * availability copy, Discord auto-prompt opt-in, invites for games the viewer does not own): a
+ * field left out of the request keeps its value. `/me/invite-opt-outs` lists, adds and removes
+ * the games the viewer never wants invites for while not owning them. Any change publishes a
+ * dashboard invalidation so other tabs pick it up.
  */
 
 import { Router } from 'express'
+import { z } from 'zod'
 import {
+  gameInviteOptOutsResponseSchema,
   updateUserProfileRequestSchema,
   userProfileResponseSchema,
 } from '@game-is-up/shared'
+import {
+  addGameInviteOptOut,
+  listGameInviteOptOuts,
+  removeGameInviteOptOut,
+} from '../lib/game-invite-opt-outs.js'
 import { publishDashboardInvalidation } from '../lib/dashboard-events.js'
 import { prisma } from '../lib/prisma.js'
 import { requireSignedInUserId } from '../lib/route-auth.js'
@@ -29,9 +37,11 @@ profileRouter.put('/me', async (request, response, next) => {
 
   try {
     const payload = updateUserProfileRequestSchema.parse(request.body)
-    const usualAvailability = payload.usualAvailability?.trim()
-      ? payload.usualAvailability.trim()
-      : null
+    // Only a field the request names changes; an empty availability clears it.
+    const usualAvailability =
+      payload.usualAvailability === undefined
+        ? undefined
+        : payload.usualAvailability.trim() || null
     const timezoneId =
       payload.timezoneId == null
         ? undefined
@@ -54,11 +64,15 @@ profileRouter.put('/me', async (request, response, next) => {
         timezoneId: true,
         usualAvailability: true,
         discordAutoPromptPlayIntent: true,
+        invitesWithoutGame: true,
       },
       data: {
-        usualAvailability,
+        ...(usualAvailability !== undefined ? { usualAvailability } : {}),
         ...(payload.discordAutoPromptPlayIntent != null
           ? { discordAutoPromptPlayIntent: payload.discordAutoPromptPlayIntent }
+          : {}),
+        ...(payload.invitesWithoutGame != null
+          ? { invitesWithoutGame: payload.invitesWithoutGame }
           : {}),
         ...(timezoneId ? { timezoneId } : {}),
       },
@@ -74,3 +88,79 @@ profileRouter.put('/me', async (request, response, next) => {
     next(error)
   }
 })
+
+const gameIdParamsSchema = z.object({ gameId: z.uuid() })
+
+/** Answer with the viewer's current opt-outs and tell their other tabs. */
+async function respondWithGameInviteOptOuts(
+  userId: string,
+  response: import('express').Response,
+) {
+  publishDashboardInvalidation({ domains: ['profile'], userIds: [userId] })
+  response.json(
+    gameInviteOptOutsResponseSchema.parse({
+      games: await listGameInviteOptOuts(userId),
+    }),
+  )
+}
+
+profileRouter.get('/me/invite-opt-outs', async (request, response, next) => {
+  const userId = requireSignedInUserId(request, response)
+
+  if (!userId) {
+    return
+  }
+
+  try {
+    response.json(
+      gameInviteOptOutsResponseSchema.parse({
+        games: await listGameInviteOptOuts(userId),
+      }),
+    )
+  } catch (error) {
+    next(error)
+  }
+})
+
+profileRouter.put(
+  '/me/invite-opt-outs/:gameId',
+  async (request, response, next) => {
+    const userId = requireSignedInUserId(request, response)
+
+    if (!userId) {
+      return
+    }
+
+    try {
+      const { gameId } = gameIdParamsSchema.parse(request.params)
+
+      if (!(await addGameInviteOptOut(userId, gameId))) {
+        sendError(response, 404, 'That game was not found.')
+        return
+      }
+
+      await respondWithGameInviteOptOuts(userId, response)
+    } catch (error) {
+      next(error)
+    }
+  },
+)
+
+profileRouter.delete(
+  '/me/invite-opt-outs/:gameId',
+  async (request, response, next) => {
+    const userId = requireSignedInUserId(request, response)
+
+    if (!userId) {
+      return
+    }
+
+    try {
+      const { gameId } = gameIdParamsSchema.parse(request.params)
+      await removeGameInviteOptOut(userId, gameId)
+      await respondWithGameInviteOptOuts(userId, response)
+    } catch (error) {
+      next(error)
+    }
+  },
+)

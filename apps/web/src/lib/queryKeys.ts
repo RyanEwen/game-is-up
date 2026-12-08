@@ -29,4 +29,5 @@ export const queryKeys = {
     ['discord-servers', serverId, 'members'] as const,
   discordVoiceChannels: () => ['discord-servers', 'voice-channels'] as const,
   debugAdmin: () => ['debug', 'admin'] as const,
+  gameInviteOptOuts: () => ['profile', 'invite-opt-outs'] as const,
 } as const

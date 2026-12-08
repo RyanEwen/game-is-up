@@ -9,3 +9,6 @@ export const creatorPlayIntentSummaryPrefix = 'creator-play-intent-summary'
 export const autoPlayPromptPrefix = 'auto-play'
 
 export const playIntentFriendInvitePrefix = 'ctp-friend-invite:'
+
+/** The invite dropdown that stops invites for games the recipient does not own. */
+export const gameInviteOptOutPrefix = 'game-invite-opt-out:'

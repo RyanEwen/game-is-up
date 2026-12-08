@@ -16,6 +16,7 @@ import type {
   DiscordVoiceChannel,
   DiscoveryPerson,
   FriendsList,
+  GameInviteOptOut,
   LibraryEntry,
   PlayIntentNotifyScope,
   PlayIntentPreview,
@@ -24,9 +25,10 @@ import { DashboardApiIssueCard } from '../components/dashboard/DashboardApiIssue
 import CampaignRoundedIcon from '@mui/icons-material/CampaignRounded'
 import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded'
 import { EmptyState } from '@dynamic-solutions-canada/web-app-kit'
-import { SignedOutEmptyState } from '../components/dashboard/SignedOutEmptyState'
+import { SignInRequiredState } from '../components/dashboard/SignInRequiredState'
 import { DashboardModal } from '../components/dashboard/DashboardModal'
 import { PlayIntentCard } from '../components/dashboard/PlayIntentCard'
+import { GameInviteSettingsCard } from '../components/dashboard/GameInviteSettingsCard'
 import { PlayIntentComposerCard } from '../components/dashboard/PlayIntentComposerCard'
 import { SectionNav } from '../components/dashboard/SectionNav'
 import { sectionScrollMarginTop } from '../components/dashboard/SectionNav.constants'
@@ -202,6 +204,7 @@ function DiscordAutomationCard({
 function PlayViewContent({
   error,
   isSignedIn,
+  isSessionChecking,
   currentUserId,
   discordAutoPromptPlayIntent,
   discordAutoPromptPlayIntentSaving,
@@ -260,6 +263,14 @@ function PlayViewContent({
   playIntentSaving,
   onSavePlayIntent,
   onClearPlayIntent,
+  friendsListMutationPending,
+  onSaveFriendsList,
+  invitesWithoutGame,
+  invitesWithoutGameSaving,
+  onToggleInvitesWithoutGame,
+  gameInviteOptOuts,
+  gameInviteOptOutPendingGameId,
+  onSetGameInviteOptOut,
   playIntentDiscordSpaceDeletePendingIntentId,
   onDeletePlayIntentDiscordSpace,
   playIntentPreviews,
@@ -268,6 +279,8 @@ function PlayViewContent({
 }: {
   error: string | null
   isSignedIn: boolean
+  /** True until the session request has said whether the visitor is signed in. */
+  isSessionChecking: boolean
   currentUserId: string | null
   discordAutoPromptPlayIntent: boolean
   discordAutoPromptPlayIntentSaving: boolean
@@ -330,6 +343,17 @@ function PlayViewContent({
   playIntentSaving: boolean
   onSavePlayIntent: () => Promise<void>
   onClearPlayIntent: () => Promise<void>
+  friendsListMutationPending: boolean
+  onSaveFriendsList: (input: {
+    name: string
+    friendUserIds: string[]
+  }) => Promise<boolean>
+  invitesWithoutGame: boolean
+  invitesWithoutGameSaving: boolean
+  onToggleInvitesWithoutGame: (nextEnabled: boolean) => Promise<void>
+  gameInviteOptOuts: GameInviteOptOut[]
+  gameInviteOptOutPendingGameId: string | null
+  onSetGameInviteOptOut: (gameId: string, optOut: boolean) => Promise<void>
   playIntentDiscordSpaceDeletePendingIntentId: string | null
   onDeletePlayIntentDiscordSpace: (playIntentId: string) => Promise<void>
   playIntentPreviews: PlayIntentPreview[]
@@ -350,7 +374,8 @@ function PlayViewContent({
 
   if (!isSignedIn) {
     return (
-      <SignedOutEmptyState
+      <SignInRequiredState
+        isSessionChecking={isSessionChecking}
         title="Sign in to plan calls to play"
         description="Play becomes personalized after Discord sign-in. Once you are signed in, you can create your own calls to play, see which visible calls apply to you by default, and respond to other players."
       />
@@ -512,6 +537,8 @@ function PlayViewContent({
             onSavePlayIntent={onSavePlayIntent}
             onCancel={closePlayIntentComposer}
             onClearPlayIntent={onClearPlayIntent}
+            friendsListSaving={friendsListMutationPending}
+            onSaveFriendsList={onSaveFriendsList}
           />
         </DashboardModal>
       ) : null}
@@ -675,6 +702,14 @@ function PlayViewContent({
               enabled={discordAutoPromptPlayIntent}
               saving={discordAutoPromptPlayIntentSaving}
               onToggle={onToggleDiscordAutoPromptPlayIntent}
+            />
+            <GameInviteSettingsCard
+              enabled={invitesWithoutGame}
+              saving={invitesWithoutGameSaving}
+              onToggle={onToggleInvitesWithoutGame}
+              optOutGames={gameInviteOptOuts}
+              pendingGameId={gameInviteOptOutPendingGameId}
+              onRemoveOptOut={(gameId) => onSetGameInviteOptOut(gameId, false)}
             />
           </Stack>
         </Box>

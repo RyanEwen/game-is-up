@@ -39,6 +39,10 @@ import {
 } from './play-intent-updates-log.js'
 import { buildDiscordChannelUrl } from './discord-channel-urls.js'
 import { prisma } from './prisma.js'
+import {
+  loadPlayIntentPlayersByPlayIntentId,
+  loadRecipientMissingGames,
+} from './play-intent-players.js'
 
 type DebugDmPreviewPayload = ReturnType<typeof buildDebugDmPreview>
 
@@ -112,6 +116,8 @@ function toCreatorSummaryNotificationsAtTime(
     runningLateMinutes?: number | null
     deliveredAt: Date | null
     createdAt: Date
+    /** The recipient, so the summary's Players section can name them. */
+    user?: { displayName: string } | null
   }>,
   currentTime: Date,
 ) {
@@ -149,6 +155,7 @@ function toCreatorSummaryNotificationsAtTime(
           ? notification.deliveredAt
           : null,
       createdAt: notification.createdAt,
+      user: notification.user ?? undefined,
     }))
 }
 
@@ -1346,6 +1353,41 @@ export async function buildDebugAdminSnapshot() {
     }
   }
 
+  // Previews show the same Players section, missing-game line and opt-out dropdown as live
+  // invites: per call, which games each previewed recipient does not own.
+  const playersByPlayIntentId =
+    await loadPlayIntentPlayersByPlayIntentId(previewPlayIntentIds)
+  const missingGamesByRecipientKey = new Map<
+    string,
+    Array<{ gameId: string; title: string }>
+  >()
+
+  for (const playIntent of previewPlayIntentMap.values()) {
+    const recipientUserIds = recentNotifications
+      .filter(
+        (notification) =>
+          notification.playIntentId === playIntent.id &&
+          notification.type === NotificationType.FRIEND_PLAYING,
+      )
+      .map((notification) => notification.user.id)
+
+    if (recipientUserIds.length === 0) {
+      continue
+    }
+
+    const missingByUserId = await loadRecipientMissingGames(
+      playIntent.games.map((entry) => ({
+        gameId: entry.game.id,
+        title: entry.game.title,
+      })),
+      recipientUserIds,
+    )
+
+    for (const [userId, games] of missingByUserId) {
+      missingGamesByRecipientKey.set(`${playIntent.id}:${userId}`, games)
+    }
+  }
+
   const recentNotificationRows = await Promise.all(
     recentNotifications.map(async (notification) => {
       const playIntent = notification.playIntentId
@@ -1429,6 +1471,10 @@ export async function buildDebugAdminSnapshot() {
                       : undefined,
                   intentDetails: playIntent
                     ? {
+                        players: playersByPlayIntentId.get(playIntent.id) ?? [],
+                        recipientMissingGames: missingGamesByRecipientKey.get(
+                          `${playIntent.id}:${notification.user.id}`,
+                        ),
                         headline: playIntent.headline,
                         selectionMode: playIntent.selectionMode,
                         selectedGameTitles: playIntent.games.map(
@@ -1484,6 +1530,10 @@ export async function buildDebugAdminSnapshot() {
                       : undefined,
                   intentDetails: playIntent
                     ? {
+                        players: playersByPlayIntentId.get(playIntent.id) ?? [],
+                        recipientMissingGames: missingGamesByRecipientKey.get(
+                          `${playIntent.id}:${notification.user.id}`,
+                        ),
                         headline: playIntent.headline,
                         selectionMode: playIntent.selectionMode,
                         selectedGameTitles: playIntent.games.map(
@@ -1538,6 +1588,10 @@ export async function buildDebugAdminSnapshot() {
                   : null,
                 intentDetails: playIntent
                   ? {
+                      players: playersByPlayIntentId.get(playIntent.id) ?? [],
+                      recipientMissingGames: missingGamesByRecipientKey.get(
+                        `${playIntent.id}:${notification.user.id}`,
+                      ),
                       headline: playIntent.headline,
                       selectionMode: playIntent.selectionMode,
                       selectedGameTitles: playIntent.games.map(

@@ -41,7 +41,7 @@ import {
   EmptyState,
   useResetOnChange,
 } from '@dynamic-solutions-canada/web-app-kit'
-import { SignedOutEmptyState } from '../components/dashboard/SignedOutEmptyState'
+import { SignInRequiredState } from '../components/dashboard/SignInRequiredState'
 import { LibraryEditorCard } from '../components/dashboard/LibraryEditorCard'
 import { LibraryEntryCard } from '../components/dashboard/LibraryEntryCard'
 import { LibrarySuggestionsRow } from '../components/dashboard/LibrarySuggestionsRow'
@@ -1287,6 +1287,7 @@ function SteamImportRow({
 function LibraryViewContent({
   error,
   isSignedIn,
+  isSessionChecking,
   steamImportEnabled,
   steamConnected,
   steamLinkPending,
@@ -1348,6 +1349,8 @@ function LibraryViewContent({
 }: {
   error: string | null
   isSignedIn: boolean
+  /** True until the session request has said whether the visitor is signed in. */
+  isSessionChecking: boolean
   steamImportEnabled: boolean
   steamConnected: boolean
   steamLinkPending: boolean
@@ -1422,7 +1425,8 @@ function LibraryViewContent({
 
   if (!isSignedIn) {
     return (
-      <SignedOutEmptyState
+      <SignInRequiredState
+        isSessionChecking={isSessionChecking}
         title="Sign in to build your library"
         description="Library management becomes available after Discord sign-in. Once you are signed in, this tab is where you add games manually, import from Steam, and manage schedule defaults."
       />

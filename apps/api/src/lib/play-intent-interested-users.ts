@@ -146,6 +146,16 @@ async function getResponseUsersByPlayIntentId(
   return responseUsersByPlayIntentId
 }
 
+/**
+ * Every recipient of each call with their latest answer (null while unanswered), one entry per
+ * person, sorted by display name.
+ */
+export async function getRecipientResponsesByPlayIntentId(
+  playIntentIds: string[],
+) {
+  return getResponseUsersByPlayIntentId(playIntentIds)
+}
+
 export async function getInterestedUsersByPlayIntentId(
   playIntentIds: string[],
 ) {

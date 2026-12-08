@@ -2,8 +2,13 @@
  * Discord auto-play prompts driven by presence observations.
  *
  * When the gateway-owning bot sees a linked user start a game we may DM them a
- * prompt to open the full call-to-play composer. This module owns prompt
- * creation, per-user cooldown enforcement, the prompt button-response flow
+ * prompt to open the full call-to-play composer. The prompt waits until the
+ * game has been running for `autoPlayPromptDelayMs`, so it does not arrive
+ * while the game is still loading and get missed; a game closed before then is
+ * never prompted. A timer set when the game is first seen sends it on time, and
+ * the periodic sweep is the backstop for a timer lost to a restart. Observations older than `autoPlayPromptMaximumAgeMs` are not
+ * prompted, so a bot outage cannot release a backlog of stale prompts. This
+ * module owns prompt creation, per-user cooldown enforcement, the prompt button-response flow
  * (which hands off to the shared composer),
  * and the closed-state retention pattern (the original prompt DM stays as the
  * anchor; the closure reason is sent as a reply rather than replacing it).
@@ -54,6 +59,7 @@ import { env } from './env.js'
 import { hasInterestedPlayIntentBlockingAutoPrompt } from './play-intent-interested-users.js'
 import { autoPlayPromptPrefix } from './play-intent-interaction-ids.js'
 import { prisma } from './prisma.js'
+import { logger } from './logger.js'
 import {
   getPlayIntentRecipientUserIds,
   minimumPlayIntentDurationMinutes,
@@ -791,6 +797,78 @@ async function lockAutoPlayPromptWindow(
   await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`discord-auto-play:${userId}:${gameId}`}))`
 }
 
+/** How long a game must have been running before its prompt is sent. */
+export const autoPlayPromptDelayMs = 30 * 1000
+/** Observations first seen longer ago than this are never prompted. */
+const autoPlayPromptMaximumAgeMs = 30 * 60 * 1000
+/** The most prompts one sweep considers, so a burst drains over several sweeps. */
+const autoPlayPromptSweepCap = 50
+
+/**
+ * Send this observation's prompt once the delay has passed. Best effort: a restart drops the
+ * timer, and the periodic sweep then sends the prompt instead.
+ */
+export function scheduleDiscordAutoPlayPromptForObservation(
+  observationId: string,
+) {
+  const timer = setTimeout(() => {
+    void maybeSendDiscordAutoPlayPromptForObservation(observationId).catch(
+      (error: unknown) => {
+        logger.error('Failed to send a scheduled auto-play prompt', {
+          error,
+          observationId,
+        })
+      },
+    )
+  }, autoPlayPromptDelayMs)
+
+  timer.unref()
+}
+
+/**
+ * Send the prompts that are now due: active game observations first seen between
+ * `autoPlayPromptMaximumAgeMs` and `autoPlayPromptDelayMs` ago that have no prompt row yet (sent
+ * or skipped). Runs from the periodic cleanup sweep; each observation still goes through every
+ * check in `maybeSendDiscordAutoPlayPromptForObservation`, whose unique observation id keeps a
+ * prompt from being created twice.
+ */
+export async function sweepDueDiscordAutoPlayPrompts(
+  referenceTime = new Date(),
+) {
+  const dueObservations = await prisma.discordActivityObservation.findMany({
+    where: {
+      isActive: true,
+      gameId: {
+        not: null,
+      },
+      autoPlayPrompt: null,
+      firstObservedAt: {
+        lte: new Date(referenceTime.getTime() - autoPlayPromptDelayMs),
+        gt: new Date(referenceTime.getTime() - autoPlayPromptMaximumAgeMs),
+      },
+    },
+    orderBy: {
+      firstObservedAt: 'asc',
+    },
+    take: autoPlayPromptSweepCap,
+    select: {
+      id: true,
+    },
+  })
+
+  for (const observation of dueObservations) {
+    // One failure must not hold up the other due prompts or the rest of the cleanup sweep.
+    try {
+      await maybeSendDiscordAutoPlayPromptForObservation(observation.id)
+    } catch (error) {
+      logger.error('Failed to send a due auto-play prompt', {
+        error,
+        observationId: observation.id,
+      })
+    }
+  }
+}
+
 export async function maybeSendDiscordAutoPlayPromptForObservation(
   observationId: string,
 ) {
@@ -815,6 +893,7 @@ export async function maybeSendDiscordAutoPlayPromptForObservation(
       userId: true,
       gameId: true,
       sourceServerId: true,
+      isActive: true,
       game: {
         select: {
           id: true,
@@ -830,7 +909,8 @@ export async function maybeSendDiscordAutoPlayPromptForObservation(
     },
   })
 
-  if (!observation?.gameId || !observation.game) {
+  // A game closed before its delay passed is not prompted, and gets no prompt row.
+  if (!observation?.gameId || !observation.game || !observation.isActive) {
     return
   }
 
@@ -975,6 +1055,17 @@ export async function maybeSendDiscordAutoPlayPromptForObservation(
 
   const prompt = await prisma.$transaction(async (transaction) => {
     await lockAutoPlayPromptWindow(transaction, observation.userId, gameId)
+
+    // The delay timer and the backstop sweep can both reach here for one observation; the
+    // second one, now holding the lock, finds the first one's row and stops.
+    const alreadyHandled = await transaction.discordAutoPlayPrompt.findUnique({
+      where: { observationId },
+      select: { id: true },
+    })
+
+    if (alreadyHandled) {
+      return null
+    }
 
     const cooldownCutoff = getAutoPlayPromptCooldownCutoff(new Date())
     const recentPrompt = await transaction.discordAutoPlayPrompt.findFirst({

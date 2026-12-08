@@ -6,7 +6,6 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react'
-import { Box, Typography } from '@mui/joy'
 import {
   Navigate,
   Route,
@@ -14,6 +13,7 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router-dom'
+import { PageLoadingPlaceholder } from './components/PageLoadingPlaceholder'
 import { DashboardLayout } from './components/dashboard/DashboardLayout'
 import { GameDetailsDialog } from './components/dashboard/GameDetailsDialog'
 import {
@@ -198,15 +198,7 @@ function DashboardAppShell() {
 
 function RouteSuspense({ children }: { children: ReactNode }) {
   return (
-    <Suspense
-      fallback={
-        <Box sx={{ py: 4 }}>
-          <Typography level="body-sm" sx={{ color: 'neutral.400' }}>
-            Loading view...
-          </Typography>
-        </Box>
-      }
-    >
+    <Suspense fallback={<PageLoadingPlaceholder label="Loading view" />}>
       {children}
     </Suspense>
   )

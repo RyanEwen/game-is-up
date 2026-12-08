@@ -12,7 +12,7 @@ import { DashboardModal } from '../components/dashboard/DashboardModal'
 import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded'
 import SportsEsportsRoundedIcon from '@mui/icons-material/SportsEsportsRounded'
 import { EmptyState } from '@dynamic-solutions-canada/web-app-kit'
-import { SignedOutEmptyState } from '../components/dashboard/SignedOutEmptyState'
+import { SignInRequiredState } from '../components/dashboard/SignInRequiredState'
 import { GameCard, GameCardSkeleton } from '../components/dashboard/GameCard'
 import { LibraryEditorCard } from '../components/dashboard/LibraryEditorCard'
 import { LibraryTrendingRow } from '../components/dashboard/LibraryTrendingRow'
@@ -111,6 +111,7 @@ function DiscoveryViewContent({
   selectedDiscoveryServers,
   noDiscoveryServersSelected,
   isSignedIn,
+  isSessionChecking,
   libraryGameIds,
   libraryEntryIdsByGameId,
   addingLibraryGameId,
@@ -132,6 +133,8 @@ function DiscoveryViewContent({
   selectedDiscoveryServers: DiscordServerPreference[]
   noDiscoveryServersSelected: boolean
   isSignedIn: boolean
+  /** True until the session request has said whether the visitor is signed in. */
+  isSessionChecking: boolean
   libraryGameIds: ReadonlySet<string>
   libraryEntryIdsByGameId: ReadonlyMap<string, string>
   addingLibraryGameId: string | null
@@ -162,7 +165,8 @@ function DiscoveryViewContent({
 
   if (!isSignedIn) {
     return (
-      <SignedOutEmptyState
+      <SignInRequiredState
+        isSessionChecking={isSessionChecking}
         title="Sign in to discover your network"
         description="Discovery becomes personalized after Discord sign-in. Once you are signed in, you can compare your library with friends and other people in your network."
       />

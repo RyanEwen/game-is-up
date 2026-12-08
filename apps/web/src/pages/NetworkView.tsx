@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Card, Stack, Typography } from '@mui/joy'
+import { PageLoadingPlaceholder } from '../components/PageLoadingPlaceholder'
 import { DashboardApiIssueCard } from '../components/dashboard/DashboardApiIssueCard'
 import { DashboardModal } from '../components/dashboard/DashboardModal'
 import { DiscordSignInCard } from '../components/dashboard/DiscordSignInCard'
@@ -11,6 +12,7 @@ export function NetworkView() {
   const {
     error,
     isSignedIn,
+    isSessionChecking,
     discordEnabled,
     discordBotInstallUrl,
     availableDiscoveryServers,
@@ -62,6 +64,8 @@ export function NetworkView() {
             onToggleDiscordServer={onToggleDiscordServer}
             onOpenInviteServer={handleOpenInviteServer}
           />
+        ) : isSessionChecking ? (
+          <PageLoadingPlaceholder />
         ) : (
           <Stack spacing={1.5}>
             <Card variant="soft" sx={{ p: 3 }}>

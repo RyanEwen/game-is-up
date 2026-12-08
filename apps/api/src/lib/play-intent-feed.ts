@@ -356,7 +356,11 @@ export async function buildPlayIntentFeed(
           isInDiscoveryAudience,
           isTargetedFriend,
           isTargetedServer,
-        }) && matchesViewerLibrary
+        }) &&
+        // Someone invited directly (picked by name, from a friends list, or by a participant)
+        // may not own the game; the invite itself makes the call apply to them.
+        (matchesViewerLibrary ||
+          recipientNotificationStateByPlayIntentId.has(intent.id))
 
       const interestedUsers = interestedUsersByPlayIntentId.get(intent.id) ?? []
 

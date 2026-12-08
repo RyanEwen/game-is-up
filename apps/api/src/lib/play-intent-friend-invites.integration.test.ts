@@ -47,6 +47,8 @@ test('participant invitation authorization, concurrency, access, and edit persis
         data: {
           handle: `${prefix}-${name}`,
           displayName: name,
+          // This friend has turned off invites for games they do not own.
+          invitesWithoutGame: name !== 'no-game',
         },
       }),
     ),
@@ -160,7 +162,9 @@ test('participant invitation authorization, concurrency, access, and edit persis
         orderBy: { createdAt: 'desc' },
       }),
     })
-    assert.match(JSON.stringify(creatorPreview), /Waiting: 0/)
+    // The Players section counts the participant as interested and nobody as waiting.
+    assert.match(JSON.stringify(creatorPreview), /1 interested/)
+    assert.doesNotMatch(JSON.stringify(creatorPreview), /waiting/)
 
     assert.equal(
       (await buildPlayIntentDetail(participant.id, call.id))
@@ -349,6 +353,20 @@ test('participant invitation authorization, concurrency, access, and edit persis
       inviteFriendToPlayIntent(call.id, participant.id, noGame.id),
       /not eligible/,
     )
+    // With the setting on (the default), a friend without the game can be invited.
+    await prisma.user.update({
+      where: { id: noGame.id },
+      data: { invitesWithoutGame: true },
+    })
+    assert.ok(
+      (await getPlayIntentInvitableFriends(call.id, participant.id)).some(
+        (user) => user.id === noGame.id,
+      ),
+    )
+    await prisma.user.update({
+      where: { id: noGame.id },
+      data: { invitesWithoutGame: false },
+    })
     await assert.rejects(
       inviteFriendToPlayIntent(call.id, participant.id, muted.id),
       /not eligible/,

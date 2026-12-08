@@ -1,4 +1,8 @@
 /** Builds local Discord previews, including interested-player delay estimates and their revisions. */
+import {
+  buildPlayIntentPlayersFieldValue,
+  type PlayIntentPlayer,
+} from './play-intent-players.js'
 import { formatRunningLateLabel } from './running-late.js'
 import {
   buildAutoPlayInactiveObservationClosedReason,
@@ -286,19 +290,36 @@ function buildSimulatorCreatorSummaryHeading(
   return `🎮 Your Call to Play for ${buildSimulatorTimingLabel(draft, state)}`
 }
 
-function buildSimulatorAudienceFieldValue(audienceName: string) {
-  return `Friends and your selected network\nIncludes @${audienceName}`
-}
+/** Who the simulated call went to; it reaches the simulated audience member through the network. */
+const simulatorAudienceLabel = 'Friends and your selected network'
 
-function buildInterestFieldValue(
-  audienceName: string,
-  audienceResponse: SimulatedAudienceResponse,
+/**
+ * The Players section for the simulated call: its one audience member with their simulated
+ * answer, rendered by the same shared builder as the live bot.
+ */
+function buildSimulatorPlayersFieldValue(
+  draft: SimulatedScenarioDraft,
+  state: SimulatedLifecycleState,
 ) {
-  if (audienceResponse !== 'interested') {
-    return 'No one is showing interest yet.'
-  }
+  const status: PlayIntentPlayer['status'] =
+    state.audienceResponse === 'interested'
+      ? state.audienceRunningLate
+        ? 'running-late'
+        : 'interested'
+      : state.audienceResponse === 'pass'
+        ? 'cant-make-it'
+        : 'waiting'
 
-  return `1 person is showing interest:\n@${audienceName}`
+  return buildPlayIntentPlayersFieldValue(
+    [
+      {
+        label: `@${draft.audienceName}`,
+        status,
+        runningLateMinutes: state.audienceRunningLateMinutes ?? null,
+      },
+    ],
+    { listEveryone: false, audienceLabel: simulatorAudienceLabel },
+  )
 }
 
 function buildSimulatorAudienceActionButtons(
@@ -492,16 +513,6 @@ export function buildSimulatorCreatorSummaryPreview(
         : state.stage === 'ended'
           ? 'Ended'
           : 'Scheduled'
-  const isRunningLate =
-    state.audienceResponse === 'interested' && state.audienceRunningLate
-  const onTimeInterestedCount =
-    state.audienceResponse === 'interested' && !state.audienceRunningLate
-      ? 1
-      : 0
-  const runningLateCount = isRunningLate ? 1 : 0
-  const passedCount = state.audienceResponse === 'pass' ? 1 : 0
-  const waitingCount =
-    state.stage === 'ended' || state.audienceResponse != null ? 0 : 1
 
   return {
     content: buildSimulatorCreatorSummaryHeading(draft, state),
@@ -522,9 +533,9 @@ export function buildSimulatorCreatorSummaryPreview(
                 : 0x3b82f6,
         fields: [
           {
-            name: 'Status',
-            value: statusLabel,
-            inline: true,
+            name: 'When',
+            value: `${buildSimulatorTimingLabel(draft, state)} · ${statusLabel}`,
+            inline: false,
           },
           {
             name: 'Games',
@@ -532,51 +543,14 @@ export function buildSimulatorCreatorSummaryPreview(
             inline: false,
           },
           {
-            name: 'Audience',
-            value: buildSimulatorAudienceFieldValue(draft.audienceName),
-            inline: false,
-          },
-          {
-            name: 'Window',
-            value: buildSimulatorTimingLabel(draft, state),
-            inline: true,
-          },
-          {
-            name: 'Responses',
-            value: [
-              `Interested: ${onTimeInterestedCount}`,
-              runningLateCount > 0 ? `Running late: ${runningLateCount}` : null,
-              `Can't make it: ${passedCount}`,
-              `Waiting: ${waitingCount}`,
-            ]
-              .filter((line): line is string => line != null)
-              .join('\n'),
-            inline: true,
-          },
-          {
-            name: 'Interested Players',
-            value:
-              onTimeInterestedCount > 0
-                ? `@${draft.audienceName}`
-                : 'No one yet.',
-            inline: false,
-          },
-          ...(isRunningLate
-            ? [
-                {
-                  name: 'Running Late',
-                  value:
-                    state.audienceRunningLateMinutes == null
-                      ? `@${draft.audienceName}`
-                      : `@${draft.audienceName} (${formatRunningLateLabel(state.audienceRunningLateMinutes).toLowerCase()})`,
-                  inline: false,
-                },
-              ]
-            : []),
-          {
             name: 'Note',
             value:
               draft.note.trim().length > 0 ? draft.note.trim() : 'No note.',
+            inline: false,
+          },
+          {
+            name: 'Players',
+            value: buildSimulatorPlayersFieldValue(draft, state),
             inline: false,
           },
           {
@@ -627,32 +601,24 @@ export function buildSimulatorAudienceInvitePreview(
             inline: false,
           },
           {
-            name: 'Games',
-            value: draft.gameTitle,
-            inline: false,
-          },
-          {
             name: 'Timing',
             value: buildSimulatorTimingLabel(draft, state),
             inline: false,
           },
           {
-            name: 'Audience',
-            value: buildSimulatorAudienceFieldValue(draft.audienceName),
-            inline: false,
-          },
-          {
-            name: 'Interest',
-            value: buildInterestFieldValue(
-              draft.audienceName,
-              state.audienceResponse,
-            ),
+            name: 'Games',
+            value: draft.gameTitle,
             inline: false,
           },
           {
             name: 'Note',
             value:
               draft.note.trim().length > 0 ? draft.note.trim() : 'No note.',
+            inline: false,
+          },
+          {
+            name: 'Players',
+            value: buildSimulatorPlayersFieldValue(draft, state),
             inline: false,
           },
         ],
@@ -1240,9 +1206,13 @@ function buildSimulatorAutoPlayCreatedSummaryPreview(
         color: state.status === 'created-ended' ? 0xef4444 : 0x22c55e,
         fields: [
           {
-            name: 'Status',
-            value: state.status === 'created-ended' ? 'Ended' : 'Live now',
-            inline: true,
+            name: 'When',
+            value: `${
+              state.durationMinutes != null
+                ? `Next ${formatSimulatorDurationLabel(state.durationMinutes)}.`
+                : 'Starting now.'
+            } · ${state.status === 'created-ended' ? 'Ended' : 'Live now'}`,
+            inline: false,
           },
           {
             name: 'Games',
@@ -1250,29 +1220,25 @@ function buildSimulatorAutoPlayCreatedSummaryPreview(
             inline: false,
           },
           {
-            name: 'Audience',
-            value:
-              state.notifyScope === 'friends-only'
-                ? `Friends only\n${draft.friendRecipientCount} recipients`
-                : `Your network + friends\n${draft.networkRecipientCount} recipients`,
+            name: 'Note',
+            value: 'Picked up from Discord auto-play.',
             inline: false,
           },
           {
-            name: 'Window',
-            value:
-              state.durationMinutes != null
-                ? `Next ${formatSimulatorDurationLabel(state.durationMinutes)}.`
-                : 'Starting now.',
-            inline: true,
-          },
-          {
-            name: 'Responses',
-            value: `Interested: 0\nPassed: 0\nWaiting: ${deliveredCount}`,
-            inline: true,
-          },
-          {
-            name: 'Note',
-            value: 'Picked up from Discord auto-play.',
+            name: 'Players',
+            value: buildPlayIntentPlayersFieldValue(
+              Array.from({ length: deliveredCount }, (_, index) => ({
+                label: `Recipient ${index + 1}`,
+                status: 'waiting' as const,
+              })),
+              {
+                listEveryone: false,
+                audienceLabel:
+                  state.notifyScope === 'friends-only'
+                    ? 'Friends only'
+                    : 'Your network + friends',
+              },
+            ),
             inline: false,
           },
         ],

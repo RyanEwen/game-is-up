@@ -29,6 +29,7 @@ const fieldDecorations: Record<
   'interested players': { emoji: '🙋', displayLabel: 'Interested Players' },
   'confirmed interested': { emoji: '🙋', displayLabel: 'Interested Players' },
   responses: { emoji: '🧾', displayLabel: 'Responses' },
+  players: { emoji: '👥', displayLabel: 'Players' },
   reach: { emoji: '📬', displayLabel: 'Reach' },
   'next step': { emoji: '🧭', displayLabel: 'Next Step' },
 }

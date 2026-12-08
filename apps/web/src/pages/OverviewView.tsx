@@ -8,6 +8,7 @@ import {
   DialogTitle,
   Input,
   Sheet,
+  Skeleton,
   Stack,
   Switch,
   Typography,
@@ -115,18 +116,44 @@ function buildInviteMemberDetail(member: InviteMember) {
   return details.join(' • ')
 }
 
+/**
+ * The signed-in user with a sign-out button, the sign-in prompt when signed out, or skeleton lines
+ * while the session is still being checked, so a signed-in user never sees the sign-in prompt.
+ */
 function AccountCard({
   session,
+  isSessionChecking,
   discordEnabled,
   onLogout,
   onDiscordLogin,
 }: {
   session: AuthSessionResponse | null
+  isSessionChecking: boolean
   discordEnabled: boolean
   onLogout: () => Promise<void>
   onDiscordLogin: () => Promise<void>
 }) {
   const signedInUser = session?.authenticated ? session.user : null
+
+  if (!signedInUser && isSessionChecking) {
+    return (
+      <Card
+        variant="soft"
+        sx={{ p: 3 }}
+        role="status"
+        aria-busy="true"
+        aria-label="Checking sign-in"
+      >
+        <Stack direction="row" spacing={1.5} alignItems="center">
+          <Skeleton variant="circular" width={48} height={48} />
+          <Stack spacing={0.25} sx={{ flex: 1 }}>
+            <Skeleton variant="text" level="title-md" width="40%" />
+            <Skeleton variant="text" level="body-sm" width="25%" />
+          </Stack>
+        </Stack>
+      </Card>
+    )
+  }
 
   return (
     <Card variant="soft" sx={{ p: 3 }}>
@@ -912,14 +939,18 @@ export function InviteUsersCard({
 
 function OverviewViewContent({
   error,
-  session,
+  accountSession,
+  isSessionChecking,
   discordEnabled,
   onLogout,
   onDiscordLogin,
   installPrompt,
 }: {
   error: string | null
-  session: AuthSessionResponse | null
+  /** The session as soon as it is known, before the rest of the first load. */
+  accountSession: AuthSessionResponse | null
+  /** True until the session request has said whether the visitor is signed in. */
+  isSessionChecking: boolean
   discordEnabled: boolean
   onLogout: () => Promise<void>
   onDiscordLogin: () => Promise<void>
@@ -967,7 +998,8 @@ function OverviewViewContent({
         <Stack spacing={1.5}>
           <Typography level="h2">Your Account</Typography>
           <AccountCard
-            session={session}
+            session={accountSession}
+            isSessionChecking={isSessionChecking}
             discordEnabled={discordEnabled}
             onLogout={onLogout}
             onDiscordLogin={onDiscordLogin}

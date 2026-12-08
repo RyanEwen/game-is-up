@@ -29,7 +29,7 @@ import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlin
 import FilterListOffRoundedIcon from '@mui/icons-material/FilterListOffRounded'
 import TimelineRoundedIcon from '@mui/icons-material/TimelineRounded'
 import { EmptyState } from '@dynamic-solutions-canada/web-app-kit'
-import { SignedOutEmptyState } from '../components/dashboard/SignedOutEmptyState'
+import { SignInRequiredState } from '../components/dashboard/SignInRequiredState'
 import { SectionNav } from '../components/dashboard/SectionNav'
 import { sectionScrollMarginTop } from '../components/dashboard/SectionNav.constants'
 import { useDashboardContext } from '../contexts/useDashboardContext'
@@ -1860,12 +1860,15 @@ function NotificationLogCard({
 function DebugViewContent({
   error,
   isSignedIn,
+  isSessionChecking,
   debugAdmin,
   debugLoading,
   onRefreshDebug,
 }: {
   error: string | null
   isSignedIn: boolean
+  /** True until the session request has said whether the visitor is signed in. */
+  isSessionChecking: boolean
   debugAdmin: DebugAdminResponse | null
   debugLoading: boolean
   onRefreshDebug: () => Promise<void>
@@ -1887,7 +1890,8 @@ function DebugViewContent({
 
   if (!isSignedIn) {
     return (
-      <SignedOutEmptyState
+      <SignInRequiredState
+        isSessionChecking={isSessionChecking}
         title="Sign in to inspect debug data"
         description="The debug view is only populated for authenticated sessions so it can reuse the same backend access checks as the rest of the dashboard."
       />

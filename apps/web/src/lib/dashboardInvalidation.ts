@@ -77,7 +77,8 @@ export function invalidationKeysForDomains(
 
 /**
  * Query families outside the dashboard set that a domain also makes stale, matched by prefix:
- * an open call-to-play detail page (and its invite list) follows play-intent changes.
+ * an open call-to-play detail page (and its invite list) follows play-intent changes, and the
+ * viewer's game invite opt-outs follow profile changes.
  */
 export function invalidationPrefixesForDomains(
   domains: readonly string[],
@@ -87,5 +88,11 @@ export function invalidationPrefixesForDomains(
     (domain) =>
       domain === 'play-intents' || domain === 'auth' || !known.has(domain),
   )
-  return refreshesPlayIntents ? [['play-intents', 'detail']] : []
+  const refreshesProfile = domains.some(
+    (domain) => domain === 'profile' || domain === 'auth' || !known.has(domain),
+  )
+  return [
+    ...(refreshesPlayIntents ? [['play-intents', 'detail']] : []),
+    ...(refreshesProfile ? [queryKeys.gameInviteOptOuts()] : []),
+  ]
 }

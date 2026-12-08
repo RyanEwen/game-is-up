@@ -1,0 +1,73 @@
+/**
+ * A group of selectable toggle buttons laid out as equal-width cells: one per row on phones, an
+ * even grid from the `sm` breakpoint up, so a set of choices never mixes button widths or rows of
+ * one, two and three. Long labels wrap inside their cell. Each button reports its state with
+ * `aria-pressed`; whether a group is single- or multi-select is the caller's `onSelect` policy.
+ */
+import type { ReactNode } from 'react'
+import { Box, Button } from '@mui/joy'
+
+/** One choice in the grid. */
+export type ChoiceButtonGridOption<TValue extends string> = {
+  value: TValue
+  label: ReactNode
+  /** Shown before the label, for example an avatar or icon. */
+  startDecorator?: ReactNode
+  disabled?: boolean
+}
+
+export function ChoiceButtonGrid<TValue extends string>({
+  options,
+  isSelected,
+  onSelect,
+  minColumnWidth = 200,
+  ariaLabel,
+}: {
+  options: ReadonlyArray<ChoiceButtonGridOption<TValue>>
+  isSelected: (value: TValue) => boolean
+  onSelect: (value: TValue) => void
+  /** The narrowest a cell may get on wider screens, in pixels; short labels can pass less. */
+  minColumnWidth?: number
+  /** Names the group for assistive tech. */
+  ariaLabel?: string
+}) {
+  return (
+    <Box
+      role="group"
+      aria-label={ariaLabel}
+      sx={{
+        display: 'grid',
+        gap: 1,
+        gridTemplateColumns: {
+          xs: '1fr',
+          sm: `repeat(auto-fill, minmax(${minColumnWidth}px, 1fr))`,
+        },
+      }}
+    >
+      {options.map((option) => {
+        const selected = isSelected(option.value)
+
+        return (
+          <Button
+            key={option.value}
+            size="sm"
+            variant={selected ? 'solid' : 'soft'}
+            color={selected ? 'primary' : 'neutral'}
+            aria-pressed={selected}
+            disabled={option.disabled}
+            startDecorator={option.startDecorator}
+            onClick={() => onSelect(option.value)}
+            sx={{
+              minHeight: 40,
+              whiteSpace: 'normal',
+              textAlign: 'center',
+              lineHeight: 1.3,
+            }}
+          >
+            {option.label}
+          </Button>
+        )
+      })}
+    </Box>
+  )
+}

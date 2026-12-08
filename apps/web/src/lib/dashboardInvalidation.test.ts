@@ -50,11 +50,16 @@ test('overlapping domains list each key once', () => {
   assert.equal(new Set(keys).size, keys.length)
 })
 
-test('call-to-play detail pages refresh on play-intent, auth and unknown domains only', () => {
-  const detail = [['play-intents', 'detail']]
-  assert.deepEqual(invalidationPrefixesForDomains(['play-intents']), detail)
-  assert.deepEqual(invalidationPrefixesForDomains(['auth']), detail)
-  assert.deepEqual(invalidationPrefixesForDomains(['something-new']), detail)
+test('detail pages follow play-intent changes and invite opt-outs follow profile changes', () => {
+  const detail = ['play-intents', 'detail']
+  const optOuts = ['profile', 'invite-opt-outs']
+  assert.deepEqual(invalidationPrefixesForDomains(['play-intents']), [detail])
+  assert.deepEqual(invalidationPrefixesForDomains(['profile']), [optOuts])
+  assert.deepEqual(invalidationPrefixesForDomains(['auth']), [detail, optOuts])
+  assert.deepEqual(invalidationPrefixesForDomains(['something-new']), [
+    detail,
+    optOuts,
+  ])
   assert.deepEqual(invalidationPrefixesForDomains(['library']), [])
   assert.deepEqual(invalidationPrefixesForDomains([]), [])
 })

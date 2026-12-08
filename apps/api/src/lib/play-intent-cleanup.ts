@@ -1,5 +1,8 @@
 import { sweepOldDiscordDirectMessages } from './discord-dm-cleanup.js'
-import { refreshTrackedDiscordAutoPlayPromptDirectMessages } from './discord-auto-play-prompts.js'
+import {
+  refreshTrackedDiscordAutoPlayPromptDirectMessages,
+  sweepDueDiscordAutoPlayPrompts,
+} from './discord-auto-play-prompts.js'
 import { publishPlayIntentInvalidation } from './dashboard-events.js'
 import {
   expirePendingPlayIntentNotifications,
@@ -110,6 +113,7 @@ async function runCleanupSweep() {
     }
 
     await sweepExpiredPlayIntentNotifications()
+    await sweepDueDiscordAutoPlayPrompts()
     await publishElapsedPlayIntentTimeBoundaryInvalidation()
 
     if (

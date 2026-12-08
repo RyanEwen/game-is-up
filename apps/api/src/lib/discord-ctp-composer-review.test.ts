@@ -21,7 +21,13 @@ const prisma = {
   discordServerMembership: { findMany: async () => [] },
   discordServer: { findMany: async () => [{ name: 'Selected server' }] },
   userIdentity: { findUnique: async () => ({ user }) },
-  discordCtpComposerDraft: { findFirst: async () => draft },
+  discordCtpComposerDraft: {
+    findFirst: async () => draft,
+    update: async (args: { data: Partial<DiscordCtpComposerDraft> }) => ({
+      ...draft,
+      ...args.data,
+    }),
+  },
 }
 globalThis.__gameIsUpPrisma__ = prisma as unknown as PrismaClient
 const {
@@ -154,10 +160,9 @@ test('an old enabled Post button returns the exact blocker without creating a ca
   assert.equal(postControl(updates[0]!).disabled, true)
 })
 
-test('title, note, and Friend invites share navigation rows below dropdowns', async () => {
+test('title and note, and Friend invites share navigation rows below dropdowns', async () => {
   for (const step of [
-    DiscordCtpComposerStep.BASICS,
-    DiscordCtpComposerStep.DETAILS,
+    DiscordCtpComposerStep.TIMING,
     DiscordCtpComposerStep.REVIEW,
   ]) {
     for (const hasText of [false, true]) {
@@ -176,11 +181,9 @@ test('title, note, and Friend invites share navigation rows below dropdowns', as
         'custom_id' in control ? control.custom_id : '',
       )
       const editAction =
-        step === DiscordCtpComposerStep.BASICS
-          ? 'title:edit'
-          : step === DiscordCtpComposerStep.DETAILS
-            ? 'note:edit'
-            : 'participant-invites:toggle'
+        step === DiscordCtpComposerStep.TIMING
+          ? 'title-note:edit'
+          : 'participant-invites:toggle'
       assert.ok(actions.some((action) => action.endsWith(editAction)))
       assert.ok(actions.some((action) => action.endsWith('cancel')))
       assert.ok(
@@ -202,6 +205,35 @@ test('title, note, and Friend invites share navigation rows below dropdowns', as
       )
     }
   }
+})
+
+test('the wizard opens on When, and a detected-game draft skips the Games step', async () => {
+  const manual = await renderComposerView(
+    { ...draft, step: DiscordCtpComposerStep.TIMING },
+    user,
+  )
+  assert.match(String(manual.embeds.at(-1)!.data.title), /When \(step 1 of 5\)/)
+  const manualNext = manual.components
+    .flatMap((row) => row.toJSON().components)
+    .map((control) => ('custom_id' in control ? control.custom_id : ''))
+  assert.ok(manualNext.some((id) => id.endsWith(':goto:BASICS')))
+
+  const automatic = await renderComposerView(
+    {
+      ...draft,
+      autoPlayPromptId: 'prompt-1',
+      step: DiscordCtpComposerStep.TIMING,
+    },
+    user,
+  )
+  assert.match(
+    String(automatic.embeds.at(-1)!.data.title),
+    /When \(step 1 of 4\)/,
+  )
+  const automaticNext = automatic.components
+    .flatMap((row) => row.toJSON().components)
+    .map((control) => ('custom_id' in control ? control.custom_id : ''))
+  assert.ok(automaticNext.some((id) => id.endsWith(':goto:AUDIENCE')))
 })
 
 test('informational composer notices are not red, and validation failures stay above the summary', async () => {
@@ -227,6 +259,45 @@ test('informational composer notices are not red, and validation failures stay a
   assert.match(views[0]!.embeds[0]!.data.description ?? '', /between/)
   assert.match(views[0]!.embeds.at(-1)!.data.title ?? '', /Post a call to play/)
   assert.equal(postControl(views[0]!).disabled, true)
+})
+
+test('the title and note form saves both, keeps note line breaks, and clears empty fields', async () => {
+  const update = mock.method(prisma.discordCtpComposerDraft, 'update')
+  const values: Record<string, string> = {
+    title: '  Raid night ',
+    note: 'Voice on\r\n\r\n\r\nBring snacks  ',
+  }
+  const submit = () =>
+    handleCtpComposerModalSubmit({
+      customId: `guild-ctp:${draft.id}:modal:title-note`,
+      user: { id: user.discordUserId },
+      deferred: true,
+      replied: false,
+      isFromMessage: () => true,
+      fields: { getTextInputValue: (id: string) => values[id] ?? '' },
+      editReply: async () => undefined,
+    } as unknown as ModalSubmitInteraction)
+
+  try {
+    /** The title and note the last draft update saved (it also bumps the expiry). */
+    const savedText = () => {
+      const { title, note } = update.mock.calls.at(-1)!.arguments[0].data
+      return { title, note }
+    }
+
+    await submit()
+    assert.deepEqual(savedText(), {
+      title: 'Raid night',
+      note: 'Voice on\n\nBring snacks',
+    })
+
+    values.title = ''
+    values.note = ''
+    await submit()
+    assert.deepEqual(savedText(), { title: '', note: '' })
+  } finally {
+    update.mock.restore()
+  }
 })
 
 test('composer database failures resolve the original private message with a red error and restart controls', async () => {

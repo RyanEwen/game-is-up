@@ -1,8 +1,9 @@
 /**
  * Hook test for the dashboard's data on TanStack Query: what loads for visitors, signed-in users
  * and admins; the first load showing nothing until everything has answered; a refresh refetching
- * the same set; a failed always-loaded request becoming the dashboard error; and a saved profile
- * patched into the cache. `fetch` is stubbed per path.
+ * the same set; a failed always-loaded request becoming the dashboard error; a saved profile
+ * patched into the cache; and the session status, known as soon as the session answers. `fetch`
+ * is stubbed per path.
  */
 import assert from 'node:assert/strict'
 import test, { after, afterEach, before, mock } from 'node:test'
@@ -54,6 +55,7 @@ const user = {
   timezoneId: 'America/Toronto',
   usualAvailability: null,
   discordAutoPromptPlayIntent: true,
+  invitesWithoutGame: true,
   isAdmin: false,
   authProvider: 'discord',
 }
@@ -193,6 +195,7 @@ test('a refresh refetches the same set, and a profile save patches the cache', a
       timezoneId: 'Europe/Paris',
       usualAvailability: 'Weeknights',
       discordAutoPromptPlayIntent: false,
+      invitesWithoutGame: true,
     } as Parameters<typeof view.result.current.applyProfileToCache>[0]),
   )
   await waitFor(() =>
@@ -217,4 +220,84 @@ test('a failed public resource becomes the dashboard error', async () => {
   await waitFor(() =>
     assert.equal(view.result.current.state.error, 'Discovery is down.'),
   )
+})
+
+test('the session status is checking until the session request answers', async () => {
+  let releaseSession: () => void = () => {}
+  const routes = baseRoutes({ authenticated: false, user: null })
+  const answerSession = routes['/api/auth/me']
+  routes['/api/auth/me'] = () =>
+    new Promise((resolve) => {
+      releaseSession = () => resolve(answerSession?.() ?? json(500, {}))
+    })
+  const paths = stubFetch(routes)
+  const view = await renderData()
+
+  await waitFor(() => assert.ok(paths.includes('/api/auth/me')))
+  assert.equal(view.result.current.sessionStatus, 'checking')
+  assert.equal(view.result.current.knownSession, null)
+
+  releaseSession()
+  await waitFor(() =>
+    assert.equal(view.result.current.sessionStatus, 'signedOut'),
+  )
+})
+
+test('a visitor is known to be signed out before the public feeds answer', async () => {
+  const routes = baseRoutes({ authenticated: false, user: null })
+  routes['/api/discovery/feed'] = () => new Promise<Response>(() => {})
+  stubFetch(routes)
+  const view = await renderData()
+
+  await waitFor(() =>
+    assert.equal(view.result.current.sessionStatus, 'signedOut'),
+  )
+  assert.equal(
+    view.result.current.state.session,
+    null,
+    'the gated state still waits for every request',
+  )
+})
+
+test('a signed-in user is known before their library answers, and a refresh keeps it', async () => {
+  let releaseLibrary: () => void = () => {}
+  const routes = baseRoutes({ authenticated: true, user })
+  routes['/api/library/me'] = () =>
+    new Promise((resolve) => {
+      releaseLibrary = () =>
+        resolve(json(200, { usualAvailability: null, entries: [] }))
+    })
+  stubFetch(routes)
+  const view = await renderData()
+
+  await waitFor(() =>
+    assert.equal(view.result.current.sessionStatus, 'signedIn'),
+  )
+  assert.equal(view.result.current.knownSession?.user?.handle, 'raider')
+  assert.equal(view.result.current.state.session, null)
+
+  releaseLibrary()
+  await waitFor(() => assert.ok(view.result.current.state.library))
+  routes['/api/library/me'] = () =>
+    json(200, { usualAvailability: null, entries: [] })
+
+  // A refetch never takes the visitor back to "checking".
+  const statuses: string[] = []
+  const refresh = view.result.current.refreshDashboard()
+  statuses.push(view.result.current.sessionStatus)
+  await act(() => refresh)
+  statuses.push(view.result.current.sessionStatus)
+  assert.deepEqual(statuses, ['signedIn', 'signedIn'])
+})
+
+test('a failing session request leaves the status checking and reports the error', async () => {
+  const routes = baseRoutes({ authenticated: false, user: null })
+  routes['/api/auth/me'] = () => json(503, { error: 'Sessions are down.' })
+  stubFetch(routes)
+  const view = await renderData()
+
+  await waitFor(() =>
+    assert.equal(view.result.current.state.error, 'Sessions are down.'),
+  )
+  assert.equal(view.result.current.sessionStatus, 'checking')
 })

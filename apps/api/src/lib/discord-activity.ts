@@ -23,7 +23,7 @@ import {
 } from '../generated/prisma/client.js'
 import {
   expireDiscordAutoPlayPromptsForInactiveObservations,
-  maybeSendDiscordAutoPlayPromptForObservation,
+  scheduleDiscordAutoPlayPromptForObservation,
 } from './discord-auto-play-prompts.js'
 import { findOrCreateGameByTitle } from './game-catalog.js'
 import { maybeSendPlayIntentLaunchNotificationsForObservation } from './play-intent-launch-notifications.js'
@@ -290,7 +290,9 @@ export async function recordDiscordPresence(
     })
 
     matchedObservationIds.add(createdObservation.id)
-    void maybeSendDiscordAutoPlayPromptForObservation(createdObservation.id)
+    // The auto-play prompt waits until the game has been running a little while
+    // (see discord-auto-play-prompts.ts).
+    scheduleDiscordAutoPlayPromptForObservation(createdObservation.id)
     void maybeSendPlayIntentLaunchNotificationsForObservation(
       createdObservation.id,
     )

@@ -52,6 +52,8 @@ import {
 } from '../generated/prisma/client.js'
 import {
   maximumPlayIntentGameSelectionCount,
+  maximumPlayIntentNoteLength,
+  normalizePlayIntentNote,
   type PlayIntentNotifyScope,
 } from '@game-is-up/shared'
 import { getDiscordBotRest } from './discord-bot-runtime.js'
@@ -103,29 +105,56 @@ const composerEmbedColor = 0x33d7a6
 const launchPostEmbedColor = 0x22c55e
 const maximumDurationMinutes = 24 * 60
 
+/**
+ * The wizard's steps, in the web composer's order: When (TIMING: start, length, title and note),
+ * Games (BASICS), Audience, Voice (DETAILS) and Review. The enum values keep their original names
+ * so saved drafts stay valid; only the order and labels changed.
+ */
 const stepOrder: DiscordCtpComposerStep[] = [
+  DiscordCtpComposerStep.TIMING,
   DiscordCtpComposerStep.BASICS,
   DiscordCtpComposerStep.AUDIENCE,
-  DiscordCtpComposerStep.TIMING,
   DiscordCtpComposerStep.DETAILS,
   DiscordCtpComposerStep.REVIEW,
 ]
 
+/** The step every new draft opens on; drafts set it explicitly rather than relying on the schema default. */
+export const firstCtpComposerStep = stepOrder[0]!
+
 const stepLabels: Record<DiscordCtpComposerStep, string> = {
-  [DiscordCtpComposerStep.BASICS]: 'Basics',
+  [DiscordCtpComposerStep.TIMING]: 'When',
+  [DiscordCtpComposerStep.BASICS]: 'Games',
   [DiscordCtpComposerStep.AUDIENCE]: 'Audience',
-  [DiscordCtpComposerStep.TIMING]: 'Timing',
-  [DiscordCtpComposerStep.DETAILS]: 'Details',
+  [DiscordCtpComposerStep.DETAILS]: 'Voice',
   [DiscordCtpComposerStep.REVIEW]: 'Review',
 }
 
+/**
+ * The steps this draft walks through. An automatic (detected-game) draft has its game fixed, so
+ * it skips the Games step.
+ */
+function getDraftStepOrder(
+  draft: Pick<DiscordCtpComposerDraft, 'autoPlayPromptId'>,
+) {
+  return draft.autoPlayPromptId
+    ? stepOrder.filter((step) => step !== DiscordCtpComposerStep.BASICS)
+    : stepOrder
+}
+
+/** The draft's current step, falling back to its first step if a saved step is not in its order. */
+function getDraftStep(
+  draft: Pick<DiscordCtpComposerDraft, 'autoPlayPromptId' | 'step'>,
+) {
+  const order = getDraftStepOrder(draft)
+  return order.includes(draft.step) ? draft.step : order[0]!
+}
+
 const stepDescriptions: Record<DiscordCtpComposerStep, string> = {
-  [DiscordCtpComposerStep.BASICS]:
-    'Pick the game(s) you are up for playing, and give the call an optional title.',
-  [DiscordCtpComposerStep.AUDIENCE]: 'Choose who should see this call to play.',
   [DiscordCtpComposerStep.TIMING]:
-    'Choose when it starts and how long it stays live.',
-  [DiscordCtpComposerStep.DETAILS]: 'Add an optional note and voice setup.',
+    'Choose when it starts and how long it stays live, and add an optional title and note.',
+  [DiscordCtpComposerStep.BASICS]: 'Pick the game(s) you are up for playing.',
+  [DiscordCtpComposerStep.AUDIENCE]: 'Choose who should see this call to play.',
+  [DiscordCtpComposerStep.DETAILS]: 'Choose an optional voice setup.',
   [DiscordCtpComposerStep.REVIEW]:
     'Check everything, then post your call to play.',
 }
@@ -172,7 +201,9 @@ export function ctpComposerInteractionOpensModal(
 ) {
   const action = composerAction(interaction.customId)
   return (
-    ['title:edit', 'note:edit', 'start:custom'].includes(action) ||
+    ['title-note:edit', 'title:edit', 'note:edit', 'start:custom'].includes(
+      action,
+    ) ||
     (interaction.isStringSelectMenu() &&
       action === 'select:duration' &&
       ['custom-length', 'end-time'].includes(interaction.values[0] ?? ''))
@@ -287,6 +318,7 @@ async function createDraft(
     data: {
       userId: user.id,
       discordUserId,
+      step: firstCtpComposerStep,
       notifyScope,
       targetDiscordServerIds,
       sourceServerId: knownSourceServerId,
@@ -530,14 +562,17 @@ async function buildDraftSummaryLines(
     .map((game) => game.title)
     .sort((left, right) => left.localeCompare(right))
 
+  // A note may span lines; the summary keeps one line per setting.
+  const noteSummary = draft.note.trim().replace(/\s*\n\s*/g, ' / ')
+
   return [
+    `When: ${formatWhenSummary(draft, user.timezoneId)}`,
     `Title: ${draft.title.trim().length > 0 ? draft.title.trim() : '(default)'}`,
+    `Note: ${noteSummary.length > 0 ? noteSummary : '(none)'}`,
     `Games: ${gameTitles.length > 0 ? gameTitles.join(', ') : 'none chosen yet'}`,
     `Audience: ${await buildAudienceSummary(draft)}`,
-    `When: ${formatWhenSummary(draft, user.timezoneId)}`,
-    `Note: ${draft.note.trim().length > 0 ? draft.note.trim() : '(none)'}`,
-    `Participant invitations: ${draft.allowParticipantInvites ? 'Allowed' : 'Disabled'}`,
     `Voice: ${buildVoiceSummary(draft)}`,
+    `Participant invitations: ${draft.allowParticipantInvites ? 'Allowed' : 'Disabled'}`,
   ]
 }
 
@@ -545,7 +580,7 @@ function collectDraftIssues(draft: DiscordCtpComposerDraft) {
   const issues: string[] = []
 
   if (draft.gameIds.length === 0) {
-    issues.push('Pick at least one game (Basics).')
+    issues.push('Pick at least one game (Games).')
   }
 
   if (
@@ -571,9 +606,9 @@ function collectDraftIssues(draft: DiscordCtpComposerDraft) {
 
   if (draft.startMode === DiscordCtpComposerStartMode.SCHEDULED) {
     if (!draft.startAt) {
-      issues.push('Set a start time (Timing).')
+      issues.push('Set a start time (When).')
     } else if (draft.startAt.getTime() <= Date.now()) {
-      issues.push('The scheduled start time has already passed (Timing).')
+      issues.push('The scheduled start time has already passed (When).')
     }
   }
 
@@ -599,14 +634,14 @@ function composerButton(
 
 /** Group step-specific edits with navigation so small actions do not float beside wide selects. */
 function buildNavRow(
-  step: DiscordCtpComposerStep,
+  draft: Pick<DiscordCtpComposerDraft, 'autoPlayPromptId' | 'step'>,
   postDisabled = false,
   actions: ButtonBuilder[] = [],
 ) {
-  const stepIndex = stepOrder.indexOf(step)
-  const previousStep = stepIndex > 0 ? stepOrder[stepIndex - 1] : null
-  const nextStep =
-    stepIndex < stepOrder.length - 1 ? stepOrder[stepIndex + 1] : null
+  const order = getDraftStepOrder(draft)
+  const stepIndex = order.indexOf(getDraftStep(draft))
+  const previousStep = stepIndex > 0 ? order[stepIndex - 1] : null
+  const nextStep = stepIndex < order.length - 1 ? order[stepIndex + 1] : null
   const row =
     new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
       ...actions,
@@ -696,13 +731,12 @@ function pageSlice<T>(items: T[], page: number) {
 
 /** Describe the current step without asking automatic drafts to change their fixed inputs. */
 function describeComposerStep(draft: DiscordCtpComposerDraft) {
-  if (draft.autoPlayPromptId && draft.step === DiscordCtpComposerStep.BASICS) {
-    return 'The detected game is selected. Give the call an optional title.'
+  const step = getDraftStep(draft)
+
+  if (draft.autoPlayPromptId && step === DiscordCtpComposerStep.TIMING) {
+    return 'This call starts now with the detected game. Choose how long it stays live, and add an optional title and note.'
   }
-  if (draft.autoPlayPromptId && draft.step === DiscordCtpComposerStep.TIMING) {
-    return 'This call starts now. Choose how long it stays live.'
-  }
-  return stepDescriptions[draft.step]
+  return stepDescriptions[step]
 }
 
 function buildComposerEmbed(
@@ -710,11 +744,12 @@ function buildComposerEmbed(
   summaryLines: string[],
   extraGuidance: string | null = null,
 ) {
-  const stepIndex = stepOrder.indexOf(draft.step)
+  const order = getDraftStepOrder(draft)
+  const step = getDraftStep(draft)
   const embed = new EmbedBuilder()
     .setColor(composerEmbedColor)
     .setTitle(
-      `Post a call to play - ${stepLabels[draft.step]} (step ${stepIndex + 1} of ${stepOrder.length})`,
+      `Post a call to play - ${stepLabels[step]} (step ${order.indexOf(step) + 1} of ${order.length})`,
     )
     .setDescription(
       [describeComposerStep(draft), extraGuidance]
@@ -738,22 +773,16 @@ export async function renderComposerView(
   const summaryLines = await buildDraftSummaryLines(draft, user)
   const components: ActionRowBuilder<MessageActionRowComponentBuilder>[] = []
   const stepActions: ButtonBuilder[] = []
+  const step = getDraftStep(draft)
   const reviewIssues =
-    draft.step === DiscordCtpComposerStep.REVIEW
-      ? collectDraftIssues(draft)
-      : []
+    step === DiscordCtpComposerStep.REVIEW ? collectDraftIssues(draft) : []
   let extraGuidance: string | null = null
 
-  switch (draft.step) {
+  switch (step) {
     case DiscordCtpComposerStep.BASICS: {
-      const gameOptions = draft.autoPlayPromptId
-        ? []
-        : await loadGameOptions(user.id)
+      const gameOptions = await loadGameOptions(user.id)
 
-      if (draft.autoPlayPromptId) {
-        extraGuidance =
-          'The detected game is selected automatically. Add a title if you want.'
-      } else if (gameOptions.length === 0) {
+      if (gameOptions.length === 0) {
         extraGuidance =
           "Your Game's Up library has no playable games yet. Add games in the app first, then come back."
         components.push(
@@ -795,20 +824,6 @@ export async function renderComposerView(
         }
 
         extraGuidance = `${draft.gameIds.length} / ${maximumPlayIntentGameSelectionCount} games selected.`
-      }
-
-      stepActions.push(
-        composerButton(
-          'title:edit',
-          draft.title.trim().length > 0 ? 'Edit title' : 'Set title (optional)',
-          ButtonStyle.Secondary,
-        ),
-      )
-
-      if (draft.title.trim().length > 0) {
-        stepActions.push(
-          composerButton('title:clear', 'Clear title', ButtonStyle.Secondary),
-        )
       }
 
       break
@@ -1005,23 +1020,18 @@ export async function renderComposerView(
         ),
       )
       extraGuidance = `Times are read in your Game's Up timezone (${user.timezoneId}).`
-      break
-    }
-    case DiscordCtpComposerStep.DETAILS: {
       stepActions.push(
         composerButton(
-          'note:edit',
-          draft.note.trim().length > 0 ? 'Edit note' : 'Add note (optional)',
+          'title-note:edit',
+          draft.title.trim().length > 0 || draft.note.trim().length > 0
+            ? 'Edit title and note'
+            : 'Add title or note',
           ButtonStyle.Secondary,
         ),
       )
-
-      if (draft.note.trim().length > 0) {
-        stepActions.push(
-          composerButton('note:clear', 'Clear note', ButtonStyle.Secondary),
-        )
-      }
-
+      break
+    }
+    case DiscordCtpComposerStep.DETAILS: {
       const voiceChannels = (await buildSelectedDiscordVoiceChannels(user.id))
         .channels
       const temporarySpaceAvailable = Boolean(env.DISCORD_SERVER_ID)
@@ -1093,7 +1103,7 @@ export async function renderComposerView(
     }
   }
 
-  components.push(buildNavRow(draft.step, reviewIssues.length > 0, stepActions))
+  components.push(buildNavRow(draft, reviewIssues.length > 0, stepActions))
 
   // Every control carries the draft id, so separate manual and automatic
   // sessions cannot accidentally edit each other's selections.
@@ -1204,6 +1214,46 @@ async function buildPostedView(
 // ---------------------------------------------------------------------------
 // Modal builders
 // ---------------------------------------------------------------------------
+
+/** One modal for the optional title (one line) and note (several lines); empty fields clear them. */
+function buildTitleAndNoteModal(
+  draft: Pick<DiscordCtpComposerDraft, 'id' | 'title' | 'note'>,
+) {
+  const titleInput = new TextInputBuilder()
+    .setCustomId('title')
+    .setLabel('Title (optional)')
+    .setStyle(TextInputStyle.Short)
+    .setPlaceholder('Call to play')
+    .setRequired(false)
+    .setMaxLength(80)
+  const noteInput = new TextInputBuilder()
+    .setCustomId('note')
+    .setLabel('Note (optional)')
+    .setStyle(TextInputStyle.Paragraph)
+    .setPlaceholder('Example: voice chat on, happy to fill support')
+    .setRequired(false)
+    .setMaxLength(maximumPlayIntentNoteLength)
+
+  if (draft.title.length > 0) {
+    titleInput.setValue(draft.title)
+  }
+
+  if (draft.note.length > 0) {
+    noteInput.setValue(draft.note)
+  }
+
+  return new ModalBuilder()
+    .setCustomId(composerModalId(draft.id, 'title-note'))
+    .setTitle('Title and note')
+    .addComponents(
+      new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(
+        titleInput,
+      ),
+      new ActionRowBuilder<ModalActionRowComponentBuilder>().addComponents(
+        noteInput,
+      ),
+    )
+}
 
 function buildTextModal(options: {
   modalId: string
@@ -1395,33 +1445,14 @@ export async function handleCtpComposerButtonInteraction(
       return
     }
 
-    if (action === 'title:edit') {
-      await interaction.showModal(
-        buildTextModal({
-          modalId: composerModalId(draft.id, 'title'),
-          title: 'Call to play title',
-          inputId: 'title',
-          label: 'Title (optional)',
-          placeholder: 'Call to play',
-          value: draft.title,
-          maxLength: 80,
-        }),
-      )
-      return
-    }
-
-    if (action === 'note:edit') {
-      await interaction.showModal(
-        buildTextModal({
-          modalId: composerModalId(draft.id, 'note'),
-          title: 'Call to play note',
-          inputId: 'note',
-          label: 'Note (optional)',
-          placeholder: 'Example: voice chat on, happy to fill support',
-          value: draft.note,
-          maxLength: 140,
-        }),
-      )
+    // Older messages may still carry the separate title and note buttons; both open the
+    // combined modal, where emptying a field clears it.
+    if (
+      action === 'title-note:edit' ||
+      action === 'title:edit' ||
+      action === 'note:edit'
+    ) {
+      await interaction.showModal(buildTitleAndNoteModal(draft))
       return
     }
 
@@ -1450,7 +1481,7 @@ export async function handleCtpComposerButtonInteraction(
     if (action.startsWith('goto:')) {
       const targetStep = action.slice('goto:'.length) as DiscordCtpComposerStep
 
-      if (stepOrder.includes(targetStep)) {
+      if (getDraftStepOrder(draft).includes(targetStep)) {
         updatedDraft = await updateDraft(draft.id, { step: targetStep })
       }
     } else if (action === 'cancel') {
@@ -1762,7 +1793,17 @@ export async function handleCtpComposerModalSubmit(
     let updatedDraft = draft
     let notice: DiscordNotice | null = null
 
-    if (action === 'modal:title') {
+    if (action === 'modal:title-note') {
+      updatedDraft = await updateDraft(draft.id, {
+        title: interaction.fields
+          .getTextInputValue('title')
+          .trim()
+          .slice(0, 80),
+        note: normalizePlayIntentNote(
+          interaction.fields.getTextInputValue('note'),
+        ).slice(0, maximumPlayIntentNoteLength),
+      })
+    } else if (action === 'modal:title') {
       updatedDraft = await updateDraft(draft.id, {
         title: interaction.fields
           .getTextInputValue('title')
@@ -1771,7 +1812,9 @@ export async function handleCtpComposerModalSubmit(
       })
     } else if (action === 'modal:note') {
       updatedDraft = await updateDraft(draft.id, {
-        note: interaction.fields.getTextInputValue('note').trim().slice(0, 140),
+        note: normalizePlayIntentNote(
+          interaction.fields.getTextInputValue('note'),
+        ).slice(0, maximumPlayIntentNoteLength),
       })
     } else if (action === 'modal:start') {
       const parsed = parseComposerStartInput(

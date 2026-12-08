@@ -209,6 +209,31 @@ async function mergeUserGameInterests(
   }
 }
 
+/** Move invite opt-outs onto the preferred game; a user who opted out of both keeps one row. */
+async function mergeGameInviteOptOuts(
+  preferredGameId: string,
+  duplicateGameId: string,
+) {
+  const duplicateOptOuts = await prisma.gameInviteOptOut.findMany({
+    where: { gameId: duplicateGameId },
+    select: { userId: true },
+  })
+
+  if (duplicateOptOuts.length > 0) {
+    await prisma.gameInviteOptOut.createMany({
+      data: duplicateOptOuts.map((optOut) => ({
+        userId: optOut.userId,
+        gameId: preferredGameId,
+      })),
+      skipDuplicates: true,
+    })
+  }
+
+  await prisma.gameInviteOptOut.deleteMany({
+    where: { gameId: duplicateGameId },
+  })
+}
+
 async function mergeUserGameAliases(
   preferredGameId: string,
   duplicateGameId: string,
@@ -519,6 +544,7 @@ async function mergeGameIntoPreferred(
 
   await mergeUserGameInterests(preferredGameId, duplicateGameId)
   await mergeUserGameAliases(preferredGameId, duplicateGameId)
+  await mergeGameInviteOptOuts(preferredGameId, duplicateGameId)
   await mergePlayIntentGames(preferredGameId, duplicateGameId)
   await mergeObservedDiscordGames(preferredGameId, duplicateGameId)
   await mergeGameActivityDaily(preferredGameId, duplicateGameId)

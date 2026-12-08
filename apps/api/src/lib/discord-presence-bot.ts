@@ -60,6 +60,10 @@ import { recordDiscordPresence } from './discord-activity.js'
 import { env } from './env.js'
 import { prisma } from './prisma.js'
 import {
+  handleGameInviteOptOutInteraction,
+  isGameInviteOptOutCustomId,
+} from './discord-game-invite-opt-outs.js'
+import {
   handleCreatorPlayIntentSummaryInteraction,
   handleScheduledPlayIntentCheckInInteraction,
   handlePlayIntentNotificationInteraction,
@@ -1239,6 +1243,14 @@ export async function startDiscordPresenceBot() {
       void handleAccountHubInteraction(interaction).catch((error) => {
         logger.error('Discord account hub interaction failed', { error })
       })
+      return
+    }
+
+    if (
+      interaction.isStringSelectMenu() &&
+      isGameInviteOptOutCustomId(interaction.customId)
+    ) {
+      void handleGameInviteOptOutInteraction(interaction)
       return
     }
 

@@ -28,7 +28,8 @@ import GroupRoundedIcon from '@mui/icons-material/GroupRounded'
 import ListAltRoundedIcon from '@mui/icons-material/ListAltRounded'
 import PersonSearchRoundedIcon from '@mui/icons-material/PersonSearchRounded'
 import { EmptyState } from '@dynamic-solutions-canada/web-app-kit'
-import { SignedOutEmptyState } from '../components/dashboard/SignedOutEmptyState'
+import { ChoiceButtonGrid } from '../components/ChoiceButtonGrid'
+import { SignInRequiredState } from '../components/dashboard/SignInRequiredState'
 import { LibraryEditorCard } from '../components/dashboard/LibraryEditorCard'
 import { PersonCard } from '../components/dashboard/PersonCard'
 import { SectionNav } from '../components/dashboard/SectionNav'
@@ -86,6 +87,7 @@ function sortPeople(
 function FriendsViewContent({
   error,
   isSignedIn,
+  isSessionChecking,
   friends,
   addableFriends,
   friendsLists,
@@ -108,6 +110,8 @@ function FriendsViewContent({
 }: {
   error: string | null
   isSignedIn: boolean
+  /** True until the session request has said whether the visitor is signed in. */
+  isSessionChecking: boolean
   friends: DiscoveryPerson[]
   addableFriends: DiscoveryPerson[]
   friendsLists: FriendsList[]
@@ -237,7 +241,8 @@ function FriendsViewContent({
 
   if (!isSignedIn) {
     return (
-      <SignedOutEmptyState
+      <SignInRequiredState
+        isSessionChecking={isSessionChecking}
         title="Sign in to manage your friends"
         description="Friend management becomes available after Discord sign-in. Once you are signed in, you can add people from your network, compare libraries, and keep track of what your friends are playing."
       />
@@ -692,36 +697,27 @@ function FriendsViewContent({
                 selected
               </Typography>
               {sortedListFriends.length > 0 ? (
-                <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-                  {sortedListFriends.map((friend) => {
-                    const isSelected = selectedListMemberIds.has(friend.id)
-
-                    return (
-                      <Button
-                        key={friend.id}
+                <ChoiceButtonGrid
+                  ariaLabel="List members"
+                  options={sortedListFriends.map((friend) => ({
+                    value: friend.id,
+                    label: friend.displayName,
+                    disabled:
+                      !selectedListMemberIds.has(friend.id) &&
+                      selectedListMemberIds.size >=
+                        maximumFriendsListMemberCount,
+                    startDecorator: (
+                      <Avatar
+                        src={friend.avatarUrl ?? undefined}
+                        alt={friend.displayName}
                         size="sm"
-                        variant={isSelected ? 'solid' : 'soft'}
-                        color={isSelected ? 'primary' : 'neutral'}
-                        disabled={
-                          !isSelected &&
-                          selectedListMemberIds.size >=
-                            maximumFriendsListMemberCount
-                        }
-                        startDecorator={
-                          <Avatar
-                            src={friend.avatarUrl ?? undefined}
-                            alt={friend.displayName}
-                            size="sm"
-                            variant="soft"
-                          />
-                        }
-                        onClick={() => toggleListMember(friend.id)}
-                      >
-                        {friend.displayName}
-                      </Button>
-                    )
-                  })}
-                </Stack>
+                        variant="soft"
+                      />
+                    ),
+                  }))}
+                  isSelected={(friendId) => selectedListMemberIds.has(friendId)}
+                  onSelect={toggleListMember}
+                />
               ) : (
                 <Typography level="body-xs" sx={{ color: 'neutral.400' }}>
                   Add friends first to build a list.

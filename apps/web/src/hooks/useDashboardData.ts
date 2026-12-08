@@ -13,6 +13,11 @@
  * query that should load has answered, so a page never shows half a dashboard (for example "your
  * library is empty" while the library is still on its way). Later refreshes update each part as it
  * arrives, keeping the previous data meanwhile.
+ *
+ * `sessionStatus` is the one exception to that wait: it reports whether the visitor is signed in
+ * as soon as the session request answers, so pages can tell "still checking" apart from "signed
+ * out" instead of showing the sign-in prompt to a signed-in user during the first load. It never
+ * returns to `checking` after the first answer, because a refetch keeps the previous session.
  */
 import { useCallback, useEffect, useMemo } from 'react'
 import {
@@ -67,6 +72,26 @@ export type DashboardLoadState = {
   library: LibraryResponse | null
   playIntents: PlayIntentFeed | null
   error: string | null
+}
+
+/**
+ * Whether the visitor is signed in, known as soon as the session request answers: `checking`
+ * until then (and while that request is failing with no earlier answer), then `signedIn` or
+ * `signedOut`.
+ */
+export type DashboardSessionStatus = 'checking' | 'signedIn' | 'signedOut'
+
+/**
+ * The session status a session response implies; `null` (no answer yet) means still checking.
+ */
+export function getSessionStatus(
+  session: AuthSessionResponse | null | undefined,
+): DashboardSessionStatus {
+  if (!session) {
+    return 'checking'
+  }
+
+  return session.authenticated && session.user ? 'signedIn' : 'signedOut'
 }
 
 /** How often a failing always-loaded request is retried while the API is unavailable. */
@@ -286,6 +311,7 @@ export function useDashboardData() {
                   usualAvailability: profile.usualAvailability,
                   discordAutoPromptPlayIntent:
                     profile.discordAutoPromptPlayIntent,
+                  invitesWithoutGame: profile.invitesWithoutGame,
                 },
               }
             : current,
@@ -301,7 +327,18 @@ export function useDashboardData() {
     [queryClient],
   )
 
-  return { state, refreshDashboard, invalidateDomains, applyProfileToCache }
+  // Known before the first load settles; see the module header.
+  const knownSession = session.data ?? null
+  const sessionStatus = getSessionStatus(knownSession)
+
+  return {
+    state,
+    knownSession,
+    sessionStatus,
+    refreshDashboard,
+    invalidateDomains,
+    applyProfileToCache,
+  }
 }
 
 const emptyState: DashboardLoadState = {

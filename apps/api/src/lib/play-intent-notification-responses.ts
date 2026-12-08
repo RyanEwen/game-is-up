@@ -71,7 +71,6 @@ import {
   decorateFieldLabel,
   formatLabeledDiscordLines,
 } from './discord-dm-formatting.js'
-import { toClientGameCoverUrl } from './game-media.js'
 import { buildDiscordChannelUrl } from './discord-channel-urls.js'
 import {
   getInterestedUsersByPlayIntentId,
@@ -114,11 +113,21 @@ import {
   type PlayIntentUpdatesLogEntry,
 } from './play-intent-updates-log.js'
 import {
+  buildPlayIntentPlayersFieldValue,
   formatRunningLateLabel,
   runningLateMinutesSchema,
+  type PlayIntentPlayer,
 } from '@game-is-up/shared'
 import { buildRunningLateModal } from './play-intent-running-late-modal.js'
 import { prisma } from './prisma.js'
+import { buildDiscordUserLabel } from './discord-user-label.js'
+import { buildGameInviteOptOutRow } from './discord-game-invite-opt-outs.js'
+import {
+  loadPlayIntentPlayersByPlayIntentId,
+  loadRecipientMissingGames,
+  playIntentListsEveryPlayer,
+  toPlayIntentPlayerStatus,
+} from './play-intent-players.js'
 import {
   formatPlayIntentDateLabel,
   formatPlayIntentWindowLabel,
@@ -337,6 +346,10 @@ type PlayIntentAudienceTargetFriend = {
 }
 
 type RecipientPlayIntentDetails = {
+  /** Everyone invited with their answer; when present, one Players section replaces Audience and Interest. */
+  players?: PlayIntentPlayer[]
+  /** The call's games the recipient does not own: named under Games, and offered for opting out. */
+  recipientMissingGames?: Array<{ gameId: string; title: string }>
   headline?: string | null
   selectionMode?:
     'ENTIRE_LIBRARY' | 'SELECTED_GAMES' | 'library' | 'subset' | null
@@ -367,17 +380,6 @@ function buildPlayAppUrl(playIntentId?: string) {
   return playIntentId
     ? buildClientPlayIntentUrl(playIntentId)
     : buildClientPlayUrl()
-}
-
-function buildDiscordUserMention(discordUserId: string | null | undefined) {
-  return discordUserId ? `<@${discordUserId}>` : null
-}
-
-function buildDiscordUserLabel(
-  displayName: string,
-  discordUserId: string | null | undefined,
-) {
-  return buildDiscordUserMention(discordUserId) ?? displayName
 }
 
 function replaceDisplayNameWithMention(
@@ -1218,27 +1220,6 @@ function buildRecipientVoiceChannelValue(
   )
 }
 
-function buildInterestFieldValue(
-  interestedCount?: number,
-  interestedUserLabels?: string[],
-) {
-  const resolvedInterestedCount =
-    interestedUserLabels?.length ?? interestedCount ?? 0
-
-  if (resolvedInterestedCount <= 0) {
-    return 'No one is showing interest yet.'
-  }
-
-  return [
-    `${resolvedInterestedCount} ${resolvedInterestedCount === 1 ? 'person is' : 'people are'} showing interest:`,
-    interestedUserLabels && interestedUserLabels.length > 0
-      ? formatInterestedUserLabelSummary(interestedUserLabels)
-      : null,
-  ]
-    .filter((part): part is string => Boolean(part))
-    .join('\n')
-}
-
 function formatUpdatedFieldChange(field: string) {
   switch (field) {
     case 'time':
@@ -1383,12 +1364,19 @@ export function buildPlayIntentDirectMessageEmbeds(
   const bodyNoteField = fieldsFromBody.find(
     (field) => field.label.trim().toLowerCase() === 'note',
   )
-  const gamesValue = options.intentDetails
+  const summarizedGames = options.intentDetails
     ? summarizePlayIntentGames(
         options.intentDetails.selectionMode,
         options.intentDetails.selectedGameTitles,
       )
     : (bodyGamesField?.value ?? null)
+  const missingGameTitles = (
+    options.intentDetails?.recipientMissingGames ?? []
+  ).map((game) => game.title)
+  const gamesValue =
+    summarizedGames && missingGameTitles.length > 0
+      ? `${summarizedGames}\nYou don't have: ${missingGameTitles.join(', ')}`
+      : summarizedGames
   const audienceValue = options.intentDetails
     ? summarizePlayIntentAudience(
         options.intentDetails.scope,
@@ -1396,6 +1384,22 @@ export function buildPlayIntentDirectMessageEmbeds(
         options.intentDetails.targetFriends,
       )
     : (bodyAudienceField?.value ?? null)
+  // One Players section (who it went to, totals and answers) replaces Audience and Interest.
+  // A caller that has not loaded every recipient's answer still gets the same section, built
+  // from the interested people it knows about.
+  const players =
+    options.intentDetails?.players ??
+    (interestedUserLabels ?? []).map((label) => ({
+      label,
+      status: 'interested' as const,
+    }))
+  const listsEveryone = playIntentListsEveryPlayer(
+    options.intentDetails?.scope ?? null,
+  )
+  const playersValue = buildPlayIntentPlayersFieldValue(players, {
+    listEveryone: listsEveryone,
+    audienceLabel: listsEveryone ? null : audienceValue,
+  })
   const noteValue =
     options.intentDetails?.note?.trim() || bodyNoteField?.value || null
   const voiceChannelValue = options.showVoiceChannel
@@ -1426,28 +1430,23 @@ export function buildPlayIntentDirectMessageEmbeds(
           inline: false,
         },
         {
-          name: formatPlayIntentEmbedFieldName('Games'),
-          value: gamesValue,
-          inline: false,
-        },
-        {
           name: formatPlayIntentEmbedFieldName('Timing'),
           value: timingField?.value ?? null,
           inline: false,
         },
         {
-          name: formatPlayIntentEmbedFieldName('Audience'),
-          value: audienceValue,
-          inline: false,
-        },
-        {
-          name: formatPlayIntentEmbedFieldName('Interest'),
-          value: buildInterestFieldValue(interestedCount, interestedUserLabels),
+          name: formatPlayIntentEmbedFieldName('Games'),
+          value: gamesValue,
           inline: false,
         },
         {
           name: formatPlayIntentEmbedFieldName('Note'),
           value: noteValue,
+          inline: false,
+        },
+        {
+          name: formatPlayIntentEmbedFieldName('Players'),
+          value: playersValue,
           inline: false,
         },
         {
@@ -1569,6 +1568,8 @@ export function buildPlayIntentNotificationComponents(
     ) => string
     runningLate?: boolean
     discordSpace?: PlayIntentDiscordSpaceRecipientContext | null
+    /** The call's games the recipient does not own; adds the "never invite me" dropdown. */
+    missingGames?: Array<{ gameId: string; title: string }>
   } = {},
 ) {
   const rows: ActionRowBuilder<MessageActionRowComponentBuilder>[] = []
@@ -1617,6 +1618,15 @@ export function buildPlayIntentNotificationComponents(
       )
     }
     rows.push(...buildRecipientDiscordSpaceLinkComponents(options.discordSpace))
+  }
+
+  const optOutRow =
+    options.playIntentId && options.missingGames
+      ? buildGameInviteOptOutRow(options.playIntentId, options.missingGames)
+      : null
+
+  if (optOutRow) {
+    rows.push(optOutRow)
   }
 
   if (!(options.forceInteractive ?? supportsDiscordInteractiveMessages())) {
@@ -1726,6 +1736,7 @@ export function buildPlayIntentNotificationPromptPreview(options: {
         responseCustomIdBuilder: options.responseCustomIdBuilder,
         runningLate: options.runningLate,
         discordSpace: options.discordSpace,
+        missingGames: options.intentDetails?.recipientMissingGames,
       },
     ),
   }
@@ -2106,6 +2117,7 @@ function getCreatorSummaryRecipientStats(
       runningLate: boolean
       runningLateMinutes?: number | null
       interestedUserLabel: string
+      displayName: string
     }
   >()
   const deliveredUserIds = new Set<string>()
@@ -2129,6 +2141,7 @@ function getCreatorSummaryRecipientStats(
               notification.user.identities?.[0]?.providerUserId,
             )
           : notification.userId,
+        displayName: notification.user?.displayName ?? notification.userId,
       })
     }
   }
@@ -2168,7 +2181,29 @@ function getCreatorSummaryRecipientStats(
     }
   }
 
+  // Everyone invited with their answer, for the summary's Players section.
+  const players: PlayIntentPlayer[] = [...latestByUserId.values()].flatMap(
+    (entry) => {
+      const status = toPlayIntentPlayerStatus(
+        entry.responseChoice,
+        entry.runningLate,
+      )
+
+      return status
+        ? [
+            {
+              label: entry.interestedUserLabel,
+              sortName: entry.displayName,
+              status,
+              runningLateMinutes: entry.runningLateMinutes ?? null,
+            },
+          ]
+        : []
+    },
+  )
+
   return {
+    players,
     matchedCount: latestByUserId.size,
     deliveredCount: deliveredUserIds.size,
     interestedCount,
@@ -2235,6 +2270,8 @@ function buildCreatorPlayIntentSummaryEmbeds(
           ? dmEmbedColors.success
           : dmEmbedColors.warning
 
+  const listsEveryone = playIntentListsEveryPlayer(snapshot.scope)
+
   return [
     new EmbedBuilder()
       .setColor(statusColor)
@@ -2242,9 +2279,9 @@ function buildCreatorPlayIntentSummaryEmbeds(
       .addFields(
         buildDiscordEmbedFields([
           {
-            name: formatPlayIntentEmbedFieldName('Status'),
-            value: statusLabel,
-            inline: true,
+            name: formatPlayIntentEmbedFieldName('When'),
+            value: `${windowLabel} · ${statusLabel}`,
+            inline: false,
           },
           {
             name: formatPlayIntentEmbedFieldName('Games'),
@@ -2252,54 +2289,21 @@ function buildCreatorPlayIntentSummaryEmbeds(
             inline: false,
           },
           {
-            name: formatPlayIntentEmbedFieldName('Audience'),
-            value: summarizeCreatorAudience(snapshot).replace(
-              /^Audience:\s*/,
-              '',
-            ),
-            inline: false,
-          },
-          {
-            name: formatPlayIntentEmbedFieldName('Window'),
-            value: windowLabel,
-            inline: true,
-          },
-          {
-            name: formatPlayIntentEmbedFieldName('Responses'),
-            value: [
-              `Interested: ${stats.interestedUserLabels.length}`,
-              stats.runningLateCount > 0
-                ? `Running late: ${stats.runningLateCount}`
-                : null,
-              `Can't make it: ${stats.passedCount}`,
-              `Waiting: ${stats.waitingCount}`,
-            ]
-              .filter((line): line is string => line != null)
-              .join('\n'),
-            inline: true,
-          },
-          {
-            name: formatPlayIntentEmbedFieldName('Interested Players'),
-            value:
-              stats.interestedUserLabels.length > 0
-                ? formatInterestedUserLabelSummary(stats.interestedUserLabels)
-                : 'No one yet.',
-            inline: false,
-          },
-          ...(stats.runningLateUserLabels.length > 0
-            ? [
-                {
-                  name: formatPlayIntentEmbedFieldName('Running Late'),
-                  value: formatInterestedUserLabelSummary(
-                    stats.runningLateUserLabels,
-                  ),
-                  inline: false,
-                },
-              ]
-            : []),
-          {
             name: formatPlayIntentEmbedFieldName('Note'),
             value: snapshot.note,
+            inline: false,
+          },
+          {
+            name: formatPlayIntentEmbedFieldName('Players'),
+            value: buildPlayIntentPlayersFieldValue(stats.players, {
+              listEveryone: listsEveryone,
+              audienceLabel: listsEveryone
+                ? null
+                : summarizeCreatorAudience(snapshot).replace(
+                    /^Audience:\s*/,
+                    '',
+                  ),
+            }),
             inline: false,
           },
           {
@@ -2870,10 +2874,10 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
           },
           games: {
             select: {
+              gameId: true,
               game: {
                 select: {
                   title: true,
-                  coverUrl: true,
                 },
               },
             },
@@ -2910,8 +2914,51 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
         ),
     ),
   ]
-  const interestedUsersByPlayIntentId =
-    await getInterestedUsersByPlayIntentId(playIntentIds)
+  const [interestedUsersByPlayIntentId, playersByPlayIntentId] =
+    await Promise.all([
+      getInterestedUsersByPlayIntentId(playIntentIds),
+      loadPlayIntentPlayersByPlayIntentId(playIntentIds),
+    ])
+  // Per call, which of its games each recipient being refreshed does not own.
+  const missingGamesByRecipientKey = new Map<
+    string,
+    Array<{ gameId: string; title: string }>
+  >()
+  const invitationsByPlayIntentId = new Map<
+    string,
+    { games: Array<{ gameId: string; title: string }>; userIds: string[] }
+  >()
+
+  for (const notification of notifications) {
+    if (
+      notification.type !== NotificationType.FRIEND_PLAYING ||
+      !notification.playIntent
+    ) {
+      continue
+    }
+
+    const entry = invitationsByPlayIntentId.get(notification.playIntent.id) ?? {
+      games: notification.playIntent.games.map((game) => ({
+        gameId: game.gameId,
+        title: game.game.title,
+      })),
+      userIds: [],
+    }
+    entry.userIds.push(notification.userId)
+    invitationsByPlayIntentId.set(notification.playIntent.id, entry)
+  }
+
+  for (const [playIntentId, entry] of invitationsByPlayIntentId) {
+    const missingByUserId = await loadRecipientMissingGames(
+      entry.games,
+      entry.userIds,
+    )
+
+    for (const [userId, games] of missingByUserId) {
+      missingGamesByRecipientKey.set(`${playIntentId}:${userId}`, games)
+    }
+  }
+
   const complementarySpaceRecipientContextByPlayIntentId = new Map<
     string,
     Map<string, PlayIntentDiscordSpaceRecipientContext>
@@ -3251,6 +3298,13 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
         : undefined,
       intentDetails: playIntent
         ? {
+            players: playersByPlayIntentId.get(playIntent.id) ?? [],
+            recipientMissingGames:
+              notification.type === NotificationType.FRIEND_PLAYING
+                ? missingGamesByRecipientKey.get(
+                    `${playIntent.id}:${notification.userId}`,
+                  )
+                : undefined,
             selectionMode: playIntent.selectionMode,
             headline: playIntent.headline,
             selectedGameTitles: playIntent.games.map(
@@ -3282,10 +3336,7 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
 
     const preview = buildRuntimeNotificationDirectMessagePreview(previewOptions)
 
-    const embeds =
-      notification.type === NotificationType.FRIEND_PLAYING && playIntent
-        ? [...(preview.embeds ?? []), ...buildPlayIntentGameEmbeds(playIntent)]
-        : preview.embeds
+    const embeds = preview.embeds
 
     const result = await editDiscordDirectMessage({
       channelId: notification.discordDmChannelId,
@@ -3691,54 +3742,6 @@ export async function deleteCreatorResponseSystemNotifications(options: {
     playIntentId: options.playIntentId,
     recipientUserId: options.creatorUserId,
   })
-}
-
-/** Builds the selected-game cover embeds shared by original and participant invitations. */
-export function buildPlayIntentGameEmbeds(playIntent: {
-  selectionMode: 'ENTIRE_LIBRARY' | 'SELECTED_GAMES'
-  games: { game: { title: string; coverUrl: string | null } }[]
-}) {
-  if (
-    playIntent.selectionMode !== 'SELECTED_GAMES' ||
-    playIntent.games.length === 0 ||
-    playIntent.games.length >= 12
-  ) {
-    return []
-  }
-
-  const gamesWithCover = playIntent.games
-    .map((entry) => ({
-      title: entry.game.title,
-      coverUrl: toClientGameCoverUrl(entry.game.coverUrl),
-    }))
-    .filter((entry): entry is { title: string; coverUrl: string } =>
-      Boolean(entry.coverUrl),
-    )
-
-  if (gamesWithCover.length === 0) {
-    return []
-  }
-
-  if (gamesWithCover.length === 1) {
-    const firstGame = gamesWithCover[0]!
-
-    return [
-      {
-        image: { url: firstGame.coverUrl },
-      },
-    ]
-  }
-
-  const firstGame = gamesWithCover[0]!
-  const bulletList = gamesWithCover.map((game) => `• ${game.title}`).join('\n')
-
-  return [
-    {
-      title: `${gamesWithCover.length} games`,
-      description: bulletList,
-      image: { url: firstGame.coverUrl },
-    },
-  ]
 }
 
 function parseAction(customId: string): PlayIntentNotificationAction | null {
@@ -5323,18 +5326,36 @@ export async function handlePlayIntentNotificationInteraction(
             allowParticipantInvites: true,
             headline: true,
             selectionMode: true,
+            note: true,
+            windowStartsAt: true,
             voiceChannelId: true,
             voiceChannelName: true,
             expiresAt: true,
             _count: {
               select: { games: true },
             },
+            targetDiscordServers: {
+              select: { server: { select: { name: true } } },
+            },
+            targetFriends: {
+              select: {
+                friendUser: {
+                  select: {
+                    displayName: true,
+                    identities: {
+                      where: { provider: AuthProvider.DISCORD },
+                      select: { providerUserId: true },
+                    },
+                  },
+                },
+              },
+            },
             games: {
               select: {
+                gameId: true,
                 game: {
                   select: {
                     title: true,
-                    coverUrl: true,
                   },
                 },
               },
@@ -5521,9 +5542,18 @@ export async function handlePlayIntentNotificationInteraction(
   }
   const preservedResponseChoice = action.response
   const preservedRunningLate = false
-  const interestedUsers = await getInterestedUsersByPlayIntentId([
-    playIntent.id,
-  ])
+  const [interestedUsers, playersByPlayIntentId, missingGamesByUserId] =
+    await Promise.all([
+      getInterestedUsersByPlayIntentId([playIntent.id]),
+      loadPlayIntentPlayersByPlayIntentId([playIntent.id]),
+      loadRecipientMissingGames(
+        playIntent.games.map((entry) => ({
+          gameId: entry.gameId,
+          title: entry.game.title,
+        })),
+        [notification.userId],
+      ),
+    ])
   const interestedUserLabels = (interestedUsers.get(playIntent.id) ?? []).map(
     (user) =>
       buildDiscordUserLabel(
@@ -5562,15 +5592,26 @@ export async function handlePlayIntentNotificationInteraction(
     discordSpace,
     interestedCount: interestedUserLabels.length,
     interestedUserLabels,
+    summaryStatus: resolveAudiencePlayIntentSummaryStatus(
+      playIntent.windowStartsAt,
+    ),
+    intentDetails: {
+      players: playersByPlayIntentId.get(playIntent.id) ?? [],
+      recipientMissingGames:
+        notification.type === NotificationType.FRIEND_PLAYING
+          ? (missingGamesByUserId.get(notification.userId) ?? [])
+          : undefined,
+      headline: playIntent.headline,
+      selectionMode: playIntent.selectionMode,
+      selectedGameTitles: playIntent.games.map((entry) => entry.game.title),
+      scope: playIntent.scope,
+      targetDiscordServers: playIntent.targetDiscordServers,
+      targetFriends: playIntent.targetFriends,
+      note: playIntent.note,
+    },
   })
 
-  const steadyEmbeds =
-    notification.type === NotificationType.FRIEND_PLAYING
-      ? [
-          ...(preservedPrompt.embeds ?? []),
-          ...buildPlayIntentGameEmbeds(playIntent),
-        ]
-      : preservedPrompt.embeds
+  const steadyEmbeds = preservedPrompt.embeds
   const confirmationKind: ResponseConfirmationKind =
     action.response === NotificationResponseChoice.JOIN ? 'interested' : 'pass'
 

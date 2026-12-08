@@ -8,6 +8,7 @@ import {
   resolveLinkedComposerUser,
   loadDraftForUser,
   renderComposerView,
+  firstCtpComposerStep,
 } from './discord-ctp-composer.js'
 import {
   composerDraftId,
@@ -55,6 +56,7 @@ export async function launchAutoPlayCtpComposer(
         discordUserId: interaction.user.id,
         contextKey,
         autoPlayPromptId: prompt.id,
+        step: firstCtpComposerStep,
         gameIds: [prompt.gameId],
         startMode: DiscordCtpComposerStartMode.NOW,
         durationMinutes: defaults.durationMinutes ?? 60,

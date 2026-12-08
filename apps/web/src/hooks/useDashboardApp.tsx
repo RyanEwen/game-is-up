@@ -54,14 +54,21 @@ import {
   getInstallSupport,
   getIsInstalledBrowserApp,
 } from '../lib/browserEnv'
+import { useGameInviteOptOuts } from './useGameInviteOptOuts'
 import { useNow } from './useNow'
 
 const emptyLibraryEntries: LibraryResponse['entries'] = []
 const inviteAttributionOnboardingWindowMs = 14 * 24 * 60 * 60 * 1000
 
 export function useDashboardApp() {
-  const { state, refreshDashboard, invalidateDomains, applyProfileToCache } =
-    useDashboardData()
+  const {
+    state,
+    knownSession,
+    sessionStatus,
+    refreshDashboard,
+    invalidateDomains,
+    applyProfileToCache,
+  } = useDashboardData()
   // What each kind of change refreshes once the server has accepted it.
   const refreshNetwork = useCallback(
     () => invalidateDomains(['network']),
@@ -84,6 +91,8 @@ export function useDashboardApp() {
     discordAutoPromptPlayIntentSaving,
     setDiscordAutoPromptPlayIntentSaving,
   ] = useState(false)
+  const [invitesWithoutGameSaving, setInvitesWithoutGameSaving] =
+    useState(false)
   const [installPromptEvent, setInstallPromptEvent] =
     useState<BeforeInstallPromptEvent | null>(null)
   const [installPromptPending, setInstallPromptPending] = useState(false)
@@ -101,6 +110,10 @@ export function useDashboardApp() {
     : null
 
   const isSignedIn = Boolean(state.session?.authenticated && state.session.user)
+  // Not signed in yet but not known to be signed out: the session request has not answered, or
+  // it has said signed in and the rest of the first load is still on its way. Pages show a
+  // loading placeholder for this instead of their signed-out prompt.
+  const isSessionChecking = !isSignedIn && sessionStatus !== 'signedOut'
   const libraryEntries = state.library?.entries ?? emptyLibraryEntries
   const suggestedLibraryGames = state.library?.suggestedGames ?? []
   const trendingLibraryGames = state.library?.trendingGames ?? []
@@ -399,6 +412,7 @@ export function useDashboardApp() {
       usualAvailability?: string
       timezoneId?: string
       discordAutoPromptPlayIntent?: boolean
+      invitesWithoutGame?: boolean
     }) =>
       apiRequest(
         '/api/profile/me',
@@ -486,6 +500,50 @@ export function useDashboardApp() {
       updateProfile,
     ],
   )
+
+  const handleInvitesWithoutGameChange = useCallback(
+    async (nextEnabled: boolean) => {
+      if (!isSignedIn || invitesWithoutGameSaving) {
+        return
+      }
+
+      setInvitesWithoutGameSaving(true)
+      setProfileNotice(null)
+
+      try {
+        const parsedProfile = await updateProfile({
+          invitesWithoutGame: nextEnabled,
+        })
+
+        applyProfileUpdate(parsedProfile)
+        setProfileNotice({
+          tone: 'success',
+          message: nextEnabled
+            ? "Friends can now invite you to games you don't have yet."
+            : 'Friends can now only invite you to games you have.',
+        })
+      } catch (error) {
+        setProfileNotice({
+          tone: 'danger',
+          message:
+            error instanceof Error
+              ? error.message
+              : 'Unable to update your invite setting right now.',
+        })
+      } finally {
+        setInvitesWithoutGameSaving(false)
+      }
+    },
+    [applyProfileUpdate, invitesWithoutGameSaving, isSignedIn, updateProfile],
+  )
+
+  const reportGameInviteOptOutError = useCallback((message: string) => {
+    setProfileNotice({ tone: 'danger', message })
+  }, [])
+  const gameInviteOptOuts = useGameInviteOptOuts({
+    enabled: isSignedIn,
+    onError: reportGameInviteOptOutError,
+  })
 
   const handleAddGameToLibrary = useCallback(
     async ({
@@ -967,6 +1025,10 @@ export function useDashboardApp() {
     overviewViewProps: {
       error: state.error,
       session: state.session,
+      // The session as soon as it is known, so the account card can show who is signed in
+      // without waiting for the rest of the first load. Everything else reads `session`.
+      accountSession: knownSession,
+      isSessionChecking,
       discordEnabled: Boolean(discordProvider?.enabled),
       discordBotInstallUrl:
         discordProvider?.serverInstallUrl ??
@@ -995,10 +1057,12 @@ export function useDashboardApp() {
     libraryViewProps: {
       ...libraryViewProps,
       error: state.error,
+      isSessionChecking,
     },
     friendsViewProps: {
       error: state.error,
       isSignedIn,
+      isSessionChecking,
       friends: friendPeople,
       addableFriends: addableFriendPeople,
       friendsLists,
@@ -1023,6 +1087,7 @@ export function useDashboardApp() {
       ...playViewProps,
       error: state.error,
       isSignedIn,
+      isSessionChecking,
       isAdmin: Boolean(state.session?.user?.isAdmin),
       playIntentUnavailableAudienceMessage,
       discordAutoPromptPlayIntent:
@@ -1036,6 +1101,15 @@ export function useDashboardApp() {
       onAddGameToLibrary: handleAddGameToLibrary,
       onToggleDiscordAutoPromptPlayIntent:
         handleDiscordAutoPromptPlayIntentChange,
+      friendsListMutationPending,
+      onSaveFriendsList: handleSaveFriendsList,
+      invitesWithoutGame: state.session?.user?.invitesWithoutGame ?? true,
+      invitesWithoutGameSaving,
+      onToggleInvitesWithoutGame: handleInvitesWithoutGameChange,
+      gameInviteOptOuts: gameInviteOptOuts.optOutGames,
+      optedOutInviteGameIds: gameInviteOptOuts.optedOutGameIds,
+      gameInviteOptOutPendingGameId: gameInviteOptOuts.pendingGameId,
+      onSetGameInviteOptOut: gameInviteOptOuts.setGameInviteOptOut,
     },
     discoveryViewProps: {
       error: state.error,
@@ -1047,6 +1121,7 @@ export function useDashboardApp() {
       selectedDiscoveryServers: playIntentDiscordServerOptions,
       noDiscoveryServersSelected,
       isSignedIn,
+      isSessionChecking,
       libraryGameIds,
       libraryEntryIdsByGameId,
       addingLibraryGameId,
@@ -1062,6 +1137,7 @@ export function useDashboardApp() {
     debugViewProps: {
       error: state.error,
       isSignedIn,
+      isSessionChecking,
       debugAdmin: state.debugAdmin,
       debugLoading:
         showDebugView && isSignedIn && state.debugAdmin == null && !state.error,

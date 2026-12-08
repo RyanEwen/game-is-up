@@ -21,6 +21,8 @@ import {
   type PlayIntentDetail,
 } from '@game-is-up/shared'
 import { useNavigate, useParams } from 'react-router-dom'
+import { PageLoadingPlaceholder } from '../components/PageLoadingPlaceholder'
+import { GameInviteOptOutPicker } from '../components/dashboard/GameInviteOptOutPicker'
 import { DiscordSignInCard } from '../components/dashboard/DiscordSignInCard'
 import EventBusyRoundedIcon from '@mui/icons-material/EventBusyRounded'
 import SportsEsportsRoundedIcon from '@mui/icons-material/SportsEsportsRounded'
@@ -408,6 +410,12 @@ export function PlayIntentDetailView() {
     )
   }
 
+  // The intent can arrive before the dashboard knows the viewer is signed in; wait so a
+  // signed-in viewer never sees the signed-out hints ("Sign in to add") on its games.
+  if (playViewProps.isSessionChecking) {
+    return <PageLoadingPlaceholder />
+  }
+
   const isOwnIntent = overviewViewProps.session?.user?.id === intent.user.id
   const canRespond =
     playViewProps.isSignedIn &&
@@ -710,7 +718,10 @@ export function PlayIntentDetailView() {
           </Stack>
 
           {intent.note.trim() ? (
-            <Typography level="body-md" sx={{ color: 'neutral.100' }}>
+            <Typography
+              level="body-md"
+              sx={{ color: 'neutral.100', whiteSpace: 'pre-line' }}
+            >
               {intent.note}
             </Typography>
           ) : null}
@@ -998,6 +1009,18 @@ export function PlayIntentDetailView() {
                   addingLibraryGameId={playViewProps.addingLibraryGameId}
                   onAddToLibrary={playViewProps.onAddGameToLibrary}
                 />
+                {playViewProps.isSignedIn &&
+                !isOwnIntent &&
+                playViewProps.invitesWithoutGame ? (
+                  <GameInviteOptOutPicker
+                    games={intent.games.filter(
+                      (game) => !playViewProps.libraryGameIds.has(game.id),
+                    )}
+                    optedOutGameIds={playViewProps.optedOutInviteGameIds}
+                    pendingGameId={playViewProps.gameInviteOptOutPendingGameId}
+                    onSetGameInviteOptOut={playViewProps.onSetGameInviteOptOut}
+                  />
+                ) : null}
               </Stack>
             </Card>
           )}

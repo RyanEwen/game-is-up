@@ -540,7 +540,8 @@ export function useDashboardLibrary({
     try {
       const parsedProfile = await updateProfile({
         timezoneId: browserTimeZoneId ?? undefined,
-        usualAvailability: usualAvailability.trim() || undefined,
+        // An empty value clears the saved availability; leaving the field out would keep it.
+        usualAvailability: usualAvailability.trim(),
       })
 
       applyProfileUpdate(parsedProfile)

@@ -1,11 +1,15 @@
+/**
+ * The call-to-play composer, shown in the shared dashboard modal as four steps: When (start,
+ * length, title and note), Games, Audience (its own component) and Voice (voice setup and whether
+ * participants may invite friends). Choices use `ChoiceButtonGrid` so every group has equal-width
+ * buttons. The Discord bot's composer follows the same step order.
+ */
 import { useState } from 'react'
-/** Call composer follows the shared dashboard modal and lets organizers control participant invitations. */
 import {
   Checkbox,
   Avatar,
   Button,
   Card,
-  Chip,
   DialogContent,
   DialogTitle,
   Input,
@@ -16,16 +20,9 @@ import {
   StepButton,
   StepIndicator,
   Stepper,
+  Textarea,
   Typography,
 } from '@mui/joy'
-import {
-  THEME_ID as MATERIAL_THEME_ID,
-  ThemeProvider,
-  createTheme,
-} from '@mui/material/styles'
-import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs'
-import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker'
-import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider'
 import type {
   ActivePlayIntent,
   DiscordServerPreference,
@@ -38,175 +35,42 @@ import type {
 import { maximumPlayIntentGameSelectionCount } from '@game-is-up/shared'
 import {
   formatPlayIntentDurationLabel,
-  formatNotifyScopeDescription,
-  formatNotifyScopeLabel,
   maximumPlayIntentDurationMinutes,
   minimumPlayIntentDurationMinutes,
   playIntentPresetDurations,
 } from './dashboardUtils'
 import { DashboardModalActionBar } from './DashboardModalActionBar'
-import { useDeviceTheme } from '../../hooks/useDeviceTheme'
-import type { AppThemeId } from '../../theme/themes'
+import { PlayIntentComposerAudienceStep } from './PlayIntentComposerAudienceStep'
+import { PlayIntentDateTimeInput } from './PlayIntentDateTimeInput'
+import {
+  ChoiceButtonGrid,
+  type ChoiceButtonGridOption,
+} from '../ChoiceButtonGrid'
 import type {
   PlayIntentStartMode,
   PlayIntentTimingMode,
   PlayIntentVoiceMode,
 } from './types'
-import dayjs, { type Dayjs } from 'dayjs'
 import { useResetOnChange } from '@dynamic-solutions-canada/web-app-kit'
 import { useNow } from '../../hooks/useNow'
 
-const localDateTimeFormat = 'YYYY-MM-DDTHH:mm'
+type ComposerStepId = 'when' | 'games' | 'audience' | 'voice'
 
-// The Material date-time picker cannot read Joy CSS vars from a theme
-// object, so each app theme gets a concrete Material palette here. Keep
-// these in step with the palettes in src/theme.
-const playIntentPickerThemes: Record<
-  AppThemeId,
-  ReturnType<typeof createTheme>
-> = {
-  classic: createPickerTheme({
-    primary: { main: '#33d7a6', light: '#57f4c1', dark: '#14886a' },
-    background: { default: '#070b14', paper: '#121a28' },
-    text: { primary: '#ffffff', secondary: '#d1dbe5' },
-    divider: '#3b4d66',
-  }),
-  'gold-bubble': createPickerTheme({
-    primary: { main: '#f7b733', light: '#ecd9a4', dark: '#c88f1a' },
-    background: { default: '#101117', paper: '#1e1f28' },
-    text: { primary: '#ffffff', secondary: '#e2e3e9' },
-    divider: '#353742',
-  }),
-}
-
-function createPickerTheme(palette: {
-  primary: { main: string; light: string; dark: string }
-  background: { default: string; paper: string }
-  text: { primary: string; secondary: string }
-  divider: string
-}) {
-  return createTheme({
-    palette: {
-      mode: 'dark',
-      ...palette,
-    },
-    shape: {
-      borderRadius: 16,
-    },
-    typography: {
-      fontFamily: 'IBM Plex Sans, sans-serif',
-    },
-  })
-}
-
-function toPickerValue(value: string): Dayjs | null {
-  if (!value) {
-    return null
-  }
-
-  const parsedValue = dayjs(value)
-
-  return parsedValue.isValid() ? parsedValue : null
-}
-
-function toLocalDateTimeValue(value: Dayjs | null): string {
-  return value && value.isValid() ? value.format(localDateTimeFormat) : ''
-}
-
-function PlayIntentDateTimeInput({
-  value,
-  minDateTime,
-  maxDateTime,
-  error,
-  onChange,
-}: {
-  value: string
-  minDateTime?: string
-  maxDateTime?: string
-  error: boolean
-  onChange: (value: string) => void
-}) {
-  const [appThemeId] = useDeviceTheme()
-
-  return (
-    <ThemeProvider
-      theme={{ [MATERIAL_THEME_ID]: playIntentPickerThemes[appThemeId] }}
-    >
-      <LocalizationProvider dateAdapter={AdapterDayjs}>
-        <DateTimePicker
-          value={toPickerValue(value)}
-          minDateTime={toPickerValue(minDateTime ?? '') ?? undefined}
-          maxDateTime={toPickerValue(maxDateTime ?? '') ?? undefined}
-          format="ddd, MMM D, h:mm A"
-          minutesStep={5}
-          timeSteps={{ minutes: 5 }}
-          onChange={(nextValue) => onChange(toLocalDateTimeValue(nextValue))}
-          slotProps={{
-            textField: {
-              fullWidth: true,
-              error,
-              size: 'small',
-              sx: {
-                '& .MuiInputBase-root': {
-                  minHeight: 48,
-                  backgroundColor: 'var(--joy-palette-background-level2)',
-                  color: 'var(--joy-palette-text-primary)',
-                },
-                '& .MuiOutlinedInput-notchedOutline': {
-                  borderColor: 'var(--joy-palette-neutral-700)',
-                },
-                '&:hover .MuiOutlinedInput-notchedOutline': {
-                  borderColor: 'var(--joy-palette-neutral-600)',
-                },
-                '& .Mui-focused .MuiOutlinedInput-notchedOutline': {
-                  borderColor: 'var(--joy-palette-primary-400)',
-                },
-                '& .MuiIconButton-root': {
-                  color: 'var(--joy-palette-text-secondary)',
-                },
-              },
-            },
-            desktopPaper: {
-              sx: {
-                backgroundImage: 'none',
-                backgroundColor: 'var(--joy-palette-background-popup)',
-                border: '1px solid var(--joy-palette-neutral-700)',
-              },
-            },
-            mobilePaper: {
-              sx: {
-                backgroundImage: 'none',
-                backgroundColor: 'var(--joy-palette-background-popup)',
-                border: '1px solid var(--joy-palette-neutral-700)',
-              },
-            },
-            popper: {
-              sx: {
-                '& .MuiPaper-root': {
-                  backgroundImage: 'none',
-                  backgroundColor: 'var(--joy-palette-background-popup)',
-                  border: '1px solid var(--joy-palette-neutral-700)',
-                },
-              },
-            },
-          }}
-        />
-      </LocalizationProvider>
-    </ThemeProvider>
-  )
-}
-
-type ComposerStepId = 'basics' | 'audience' | 'timing' | 'details'
-
+/** The composer's steps in order; the first is where the composer opens. */
 const composerSteps: Array<{
   id: ComposerStepId
   label: string
   description: string
 }> = [
   {
-    id: 'basics',
-    label: 'Basics',
-    description: 'Title and game scope',
+    id: 'when',
+    label: 'When',
+    description: 'Time, title and note',
+  },
+  {
+    id: 'games',
+    label: 'Games',
+    description: "What you're up for",
   },
   {
     id: 'audience',
@@ -214,16 +78,26 @@ const composerSteps: Array<{
     description: 'Who should see it',
   },
   {
-    id: 'timing',
-    label: 'Timing',
-    description: 'Start and live window',
-  },
-  {
-    id: 'details',
-    label: 'Details',
-    description: 'Note and voice setup',
+    id: 'voice',
+    label: 'Voice',
+    description: 'Voice and invites',
   },
 ]
+const firstComposerStepId = composerSteps[0]!.id
+
+const startModeOptions: Array<ChoiceButtonGridOption<PlayIntentStartMode>> = [
+  { value: 'now', label: 'Start now' },
+  { value: 'scheduled', label: 'Schedule later' },
+]
+
+const voiceModeOptions: Array<ChoiceButtonGridOption<PlayIntentVoiceMode>> = [
+  { value: 'none', label: 'None' },
+  { value: 'existing', label: 'Existing Discord channel' },
+  { value: 'temporary', label: 'Temporary Discord channel' },
+]
+
+/** The longest note the API accepts. */
+const playIntentNoteMaxLength = 140
 
 export function PlayIntentComposerCard({
   isOpen,
@@ -279,6 +153,8 @@ export function PlayIntentComposerCard({
   onSavePlayIntent,
   onCancel,
   onClearPlayIntent,
+  friendsListSaving,
+  onSaveFriendsList,
 }: {
   isOpen: boolean
   composerPlayIntent: ActivePlayIntent | null
@@ -337,9 +213,15 @@ export function PlayIntentComposerCard({
   onSavePlayIntent: () => Promise<void>
   onCancel: () => void
   onClearPlayIntent: () => Promise<void>
+  friendsListSaving: boolean
+  onSaveFriendsList: (input: {
+    name: string
+    friendUserIds: string[]
+  }) => Promise<boolean>
 }) {
   const now = useNow()
-  const [activeStep, setActiveStep] = useState<ComposerStepId>('basics')
+  const [activeStep, setActiveStep] =
+    useState<ComposerStepId>(firstComposerStepId)
   const isScheduledIntent = composerPlayIntent
     ? new Date(composerPlayIntent.windowStartsAt).getTime() > now + 60 * 1000
     : false
@@ -396,13 +278,10 @@ export function PlayIntentComposerCard({
   const selectedFriends = playIntentFriendOptions.filter((friend) =>
     selectedPlayIntentTargetUserIds.includes(friend.id),
   )
-  const selectedFriendsList =
-    friendsLists.find((list) => list.id === selectedPlayIntentFriendsListId) ??
-    null
   const selectedServers = playIntentDiscordServerOptions.filter((server) =>
     selectedPlayIntentTargetDiscordServerIds.includes(server.id),
   )
-  const basicsNeedsAttention = selectedGameTitles.length === 0
+  const gamesNeedAttention = selectedGameTitles.length === 0
   const audienceNeedsAttention =
     Boolean(playIntentFilteredAudienceMessage) ||
     (playIntentNotifyScope === 'specific-friends' &&
@@ -415,18 +294,16 @@ export function PlayIntentComposerCard({
     playIntentStartHasError || playIntentTimingHasError
 
   const stepSummaries: Record<ComposerStepId, { hasAttention: boolean }> = {
-    basics: {
-      hasAttention: basicsNeedsAttention,
-    },
-    audience: {
-      hasAttention:
-        audienceNeedsAttention ||
-        Boolean(playIntentTargetedAudienceWarningMessage),
-    },
-    timing: {
+    when: {
       hasAttention: timingNeedsAttention,
     },
-    details: {
+    games: {
+      hasAttention: gamesNeedAttention,
+    },
+    audience: {
+      hasAttention: audienceNeedsAttention,
+    },
+    voice: {
       hasAttention: false,
     },
   }
@@ -437,11 +314,40 @@ export function PlayIntentComposerCard({
   const previousStep =
     activeStepIndex > 0 ? composerSteps[activeStepIndex - 1] : null
   const nextStep = composerSteps[activeStepIndex + 1] ?? null
+  // Length presets and the two open-ended length modes share one choice group.
+  const lengthOptions: Array<ChoiceButtonGridOption<string>> = [
+    ...playIntentPresetDurations.map((durationMinutes) => ({
+      value: `preset:${durationMinutes}`,
+      label: formatPlayIntentDurationLabel(durationMinutes),
+    })),
+    { value: 'custom', label: 'Custom length' },
+    { value: 'end-time', label: 'Specific end time' },
+  ]
+
+  function isLengthOptionSelected(value: string) {
+    if (value.startsWith('preset:')) {
+      return (
+        playIntentTimingMode === 'preset' &&
+        `preset:${playIntentDurationMinutes}` === value
+      )
+    }
+
+    return playIntentTimingMode === value
+  }
+
+  function selectLengthOption(value: string) {
+    if (value.startsWith('preset:')) {
+      onPlayIntentPresetSelect(Number(value.slice('preset:'.length)))
+      return
+    }
+
+    onPlayIntentTimingModeChange(value as PlayIntentTimingMode)
+  }
 
   // Opening the composer, or switching to another call, starts again at the first step.
   useResetOnChange([isOpen, composerPlayIntent?.id], () => {
     if (isOpen) {
-      setActiveStep('basics')
+      setActiveStep(firstComposerStepId)
     }
   })
 
@@ -463,631 +369,292 @@ export function PlayIntentComposerCard({
 
   function renderStepContent(stepId: ComposerStepId) {
     switch (stepId) {
-      case 'basics':
-        return (
-          <Stack spacing={2}>
-            <Stack spacing={1}>
-              <Typography level="title-sm">Title (optional)</Typography>
-              <Input
-                placeholder="Call to play"
-                value={playIntentTitle}
-                onChange={(event) =>
-                  onPlayIntentTitleChange(event.target.value)
-                }
-                slotProps={{
-                  input: {
-                    maxLength: 80,
-                  },
-                }}
-              />
-            </Stack>
-            <Stack spacing={1}>
-              <Typography level="title-sm">
-                Game(s) you're up for playing
-              </Typography>
-              <Typography
-                level="body-xs"
-                sx={{
-                  color:
-                    selectedGameTitles.length > 0
-                      ? 'primary.200'
-                      : 'neutral.400',
-                }}
-              >
-                {selectedGameTitles.length} /{' '}
-                {maximumPlayIntentGameSelectionCount} selected
-              </Typography>
-              <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-                {libraryEntries.map((entry) => {
-                  const selected = selectedPlayIntentGameIds.includes(
-                    entry.gameId,
-                  )
-
-                  return (
-                    <Button
-                      key={entry.id}
-                      size="sm"
-                      variant={selected ? 'solid' : 'soft'}
-                      color={selected ? 'primary' : 'neutral'}
-                      disabled={
-                        !selected &&
-                        selectedPlayIntentGameIds.length >=
-                          maximumPlayIntentGameSelectionCount
-                      }
-                      onClick={() => onTogglePlayIntentGame(entry.gameId)}
-                    >
-                      {entry.title}
-                    </Button>
-                  )
-                })}
-              </Stack>
-            </Stack>
-          </Stack>
-        )
+      case 'when':
+        return renderWhenStep()
+      case 'games':
+        return renderGamesStep()
       case 'audience':
         return (
-          <Stack spacing={2}>
-            <Stack spacing={1}>
-              <Typography level="title-sm">
-                Who do you want to target?
-              </Typography>
-              <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-                {(
-                  [
-                    'network',
-                    'specific-discord-server',
-                    'friends-only',
-                    'specific-friends',
-                    'friends-list',
-                  ] as const
-                ).map((scope) => (
-                  <Button
-                    key={scope}
-                    size="sm"
-                    variant={playIntentNotifyScope === scope ? 'solid' : 'soft'}
-                    color={
-                      playIntentNotifyScope === scope ? 'primary' : 'neutral'
-                    }
-                    disabled={
-                      (scope === 'specific-friends' &&
-                        playIntentFriendOptions.length === 0) ||
-                      (scope === 'friends-list' && friendsLists.length === 0) ||
-                      (scope === 'specific-discord-server' &&
-                        playIntentDiscordServerOptions.length === 0)
-                    }
-                    onClick={() => onPlayIntentNotifyScopeChange(scope)}
-                  >
-                    {formatNotifyScopeLabel(scope)}
-                  </Button>
-                ))}
-              </Stack>
-              <Typography level="body-xs" sx={{ color: 'neutral.300' }}>
-                {formatNotifyScopeDescription(playIntentNotifyScope)}
-              </Typography>
-            </Stack>
-
-            {playIntentNotifyScope === 'specific-friends' ? (
-              playIntentFriendOptions.length > 0 ? (
-                <Stack spacing={1}>
-                  <Typography level="body-xs" sx={{ color: 'neutral.300' }}>
-                    Choose which friends should see this call to play.
-                  </Typography>
-                  <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-                    {playIntentFriendOptions.map((friend) => {
-                      const isSelected =
-                        selectedPlayIntentTargetUserIds.includes(friend.id)
-
-                      return (
-                        <Button
-                          key={friend.id}
-                          size="sm"
-                          variant={isSelected ? 'solid' : 'soft'}
-                          color={isSelected ? 'primary' : 'neutral'}
-                          startDecorator={
-                            <Avatar
-                              src={friend.avatarUrl ?? undefined}
-                              alt={friend.displayName}
-                              size="sm"
-                              variant="soft"
-                            />
-                          }
-                          onClick={() =>
-                            onTogglePlayIntentTargetUser(friend.id)
-                          }
-                        >
-                          {friend.displayName}
-                        </Button>
-                      )
-                    })}
-                  </Stack>
-                  {playIntentTargetedAudienceWarningMessage &&
-                  playIntentUnmatchedTargetUsers.length > 0 ? (
-                    <Card
-                      color="warning"
-                      variant="soft"
-                      sx={{
-                        p: 1.5,
-                        border: '1px solid',
-                        borderColor: 'warning.700',
-                        boxShadow: 'none',
-                      }}
-                    >
-                      <Stack spacing={1}>
-                        <Typography level="title-sm">
-                          Some selected friends will not receive this call
-                        </Typography>
-                        <Typography level="body-sm">
-                          {playIntentTargetedAudienceWarningMessage}
-                        </Typography>
-                        <Stack
-                          direction="row"
-                          spacing={1}
-                          sx={{ flexWrap: 'wrap' }}
-                        >
-                          {playIntentUnmatchedTargetUsers.map((friend) => (
-                            <Chip
-                              key={friend.id}
-                              size="sm"
-                              color="warning"
-                              variant="soft"
-                              startDecorator={
-                                <Avatar
-                                  src={friend.avatarUrl ?? undefined}
-                                  alt={friend.displayName}
-                                  size="sm"
-                                  variant="soft"
-                                />
-                              }
-                            >
-                              {friend.displayName}
-                            </Chip>
-                          ))}
-                        </Stack>
-                      </Stack>
-                    </Card>
-                  ) : null}
-                </Stack>
-              ) : (
-                <Typography level="body-xs" sx={{ color: 'neutral.400' }}>
-                  Add friends first to target a specific audience.
-                </Typography>
-              )
-            ) : null}
-
-            {playIntentNotifyScope === 'friends-list' ? (
-              friendsLists.length > 0 ? (
-                <Stack spacing={1}>
-                  <Typography level="body-xs" sx={{ color: 'neutral.300' }}>
-                    Choose a saved friends list. Its members are captured when
-                    you post, so later edits to the list will not change this
-                    call to play.
-                  </Typography>
-                  <Select
-                    value={selectedPlayIntentFriendsListId}
-                    placeholder="Select a friends list"
-                    onChange={(_event, value) =>
-                      onPlayIntentFriendsListChange(value)
-                    }
-                  >
-                    {friendsLists.map((list) => (
-                      <Option key={list.id} value={list.id}>
-                        {list.name} ({list.memberCount})
-                      </Option>
-                    ))}
-                  </Select>
-                  {selectedFriendsList ? (
-                    <Stack
-                      direction="row"
-                      spacing={1}
-                      sx={{ flexWrap: 'wrap' }}
-                    >
-                      {selectedFriendsList.members.map((member) => (
-                        <Chip
-                          key={member.id}
-                          size="sm"
-                          variant="soft"
-                          startDecorator={
-                            <Avatar
-                              src={member.avatarUrl ?? undefined}
-                              alt={member.displayName}
-                              size="sm"
-                              variant="soft"
-                            />
-                          }
-                        >
-                          {member.displayName}
-                        </Chip>
-                      ))}
-                    </Stack>
-                  ) : null}
-                  {playIntentTargetedAudienceWarningMessage &&
-                  playIntentUnmatchedTargetUsers.length > 0 ? (
-                    <Card
-                      color="warning"
-                      variant="soft"
-                      sx={{
-                        p: 1.5,
-                        border: '1px solid',
-                        borderColor: 'warning.700',
-                        boxShadow: 'none',
-                      }}
-                    >
-                      <Stack spacing={1}>
-                        <Typography level="title-sm">
-                          Some friends in this list will not receive this call
-                        </Typography>
-                        <Typography level="body-sm">
-                          {playIntentTargetedAudienceWarningMessage}
-                        </Typography>
-                        <Stack
-                          direction="row"
-                          spacing={1}
-                          sx={{ flexWrap: 'wrap' }}
-                        >
-                          {playIntentUnmatchedTargetUsers.map((friend) => (
-                            <Chip
-                              key={friend.id}
-                              size="sm"
-                              color="warning"
-                              variant="soft"
-                              startDecorator={
-                                <Avatar
-                                  src={friend.avatarUrl ?? undefined}
-                                  alt={friend.displayName}
-                                  size="sm"
-                                  variant="soft"
-                                />
-                              }
-                            >
-                              {friend.displayName}
-                            </Chip>
-                          ))}
-                        </Stack>
-                      </Stack>
-                    </Card>
-                  ) : null}
-                </Stack>
-              ) : (
-                <Typography level="body-xs" sx={{ color: 'neutral.400' }}>
-                  Create a friends list first to target it here.
-                </Typography>
-              )
-            ) : null}
-
-            {playIntentNotifyScope === 'specific-discord-server' ? (
-              playIntentDiscordServerOptions.length > 0 ? (
-                <Stack spacing={1}>
-                  <Typography level="body-xs" sx={{ color: 'neutral.300' }}>
-                    Choose which Discord servers should see this call to play.
-                  </Typography>
-                  <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-                    {playIntentDiscordServerOptions.map((server) => {
-                      const isSelected =
-                        selectedPlayIntentTargetDiscordServerIds.includes(
-                          server.id,
-                        )
-
-                      return (
-                        <Button
-                          key={server.id}
-                          size="sm"
-                          variant={isSelected ? 'solid' : 'soft'}
-                          color={isSelected ? 'primary' : 'neutral'}
-                          startDecorator={
-                            <Avatar
-                              src={server.iconUrl ?? undefined}
-                              alt={server.name}
-                              size="sm"
-                              variant="soft"
-                            />
-                          }
-                          onClick={() =>
-                            onTogglePlayIntentTargetDiscordServer(server.id)
-                          }
-                        >
-                          {server.name}
-                        </Button>
-                      )
-                    })}
-                  </Stack>
-                </Stack>
-              ) : (
-                <Typography level="body-xs" sx={{ color: 'neutral.400' }}>
-                  Select Discord servers in your network settings first to
-                  target them here.
-                </Typography>
-              )
-            ) : null}
-
-            {playIntentFilteredAudienceMessage ? (
-              <Card
-                color="warning"
-                variant="soft"
-                sx={{
-                  p: 2,
-                  border: '1px solid',
-                  borderColor: 'warning.700',
-                  boxShadow: 'none',
-                }}
-              >
-                <Stack spacing={0.75}>
-                  <Typography level="title-sm">
-                    {blockingMessageTitle}
-                  </Typography>
-                  <Typography level="body-sm">
-                    {playIntentFilteredAudienceMessage}
-                  </Typography>
-                </Stack>
-              </Card>
-            ) : null}
-          </Stack>
+          <PlayIntentComposerAudienceStep
+            blockingMessageTitle={blockingMessageTitle}
+            playIntentFilteredAudienceMessage={
+              playIntentFilteredAudienceMessage
+            }
+            playIntentTargetedAudienceWarningMessage={
+              playIntentTargetedAudienceWarningMessage
+            }
+            playIntentUnmatchedTargetUsers={playIntentUnmatchedTargetUsers}
+            playIntentNotifyScope={playIntentNotifyScope}
+            onPlayIntentNotifyScopeChange={onPlayIntentNotifyScopeChange}
+            playIntentFriendOptions={playIntentFriendOptions}
+            playIntentDiscordServerOptions={playIntentDiscordServerOptions}
+            selectedPlayIntentTargetDiscordServerIds={
+              selectedPlayIntentTargetDiscordServerIds
+            }
+            onTogglePlayIntentTargetDiscordServer={
+              onTogglePlayIntentTargetDiscordServer
+            }
+            selectedPlayIntentTargetUserIds={selectedPlayIntentTargetUserIds}
+            onTogglePlayIntentTargetUser={onTogglePlayIntentTargetUser}
+            friendsLists={friendsLists}
+            selectedPlayIntentFriendsListId={selectedPlayIntentFriendsListId}
+            onPlayIntentFriendsListChange={onPlayIntentFriendsListChange}
+            friendsListSaving={friendsListSaving}
+            onSaveFriendsList={onSaveFriendsList}
+          />
         )
-      case 'timing':
-        return (
-          <Stack spacing={2}>
-            <Stack spacing={1}>
-              <Typography level="title-sm">When should this start?</Typography>
-              <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-                {(
-                  [
-                    ['now', 'Start now'],
-                    ['scheduled', 'Schedule later'],
-                  ] as const
-                ).map(([startMode, label]) => (
-                  <Button
-                    key={startMode}
-                    size="sm"
-                    variant={
-                      playIntentStartMode === startMode ? 'solid' : 'soft'
-                    }
-                    color={
-                      playIntentStartMode === startMode ? 'primary' : 'neutral'
-                    }
-                    onClick={() => onPlayIntentStartModeChange(startMode)}
-                  >
-                    {label}
-                  </Button>
-                ))}
-              </Stack>
-              {playIntentStartMode === 'scheduled' ? (
-                <PlayIntentDateTimeInput
-                  value={playIntentStartAtInput}
-                  minDateTime={minPlayIntentStartAtInput}
-                  error={playIntentStartHasError}
-                  onChange={onPlayIntentStartAtInputChange}
-                />
-              ) : null}
-              <Typography
-                level="body-xs"
-                sx={{
-                  color: playIntentStartHasError ? 'danger.300' : 'neutral.300',
-                }}
-              >
-                {playIntentStartHelperText}
-              </Typography>
-            </Stack>
+      case 'voice':
+        return renderVoiceStep()
+    }
+  }
 
-            <Stack spacing={1}>
-              <Typography level="title-sm">
-                How long should this stay live?
-              </Typography>
-              <Stack
-                direction="row"
-                spacing={1}
-                sx={{ flexWrap: { xs: 'wrap', md: 'nowrap' } }}
-              >
-                {playIntentPresetDurations.map((durationMinutes) => (
-                  <Button
-                    key={durationMinutes}
-                    size="sm"
-                    variant={
-                      playIntentTimingMode === 'preset' &&
-                      playIntentDurationMinutes === durationMinutes
-                        ? 'solid'
-                        : 'soft'
-                    }
-                    color={
-                      playIntentTimingMode === 'preset' &&
-                      playIntentDurationMinutes === durationMinutes
-                        ? 'primary'
-                        : 'neutral'
-                    }
-                    onClick={() => onPlayIntentPresetSelect(durationMinutes)}
-                  >
-                    {formatPlayIntentDurationLabel(durationMinutes)}
-                  </Button>
-                ))}
-                {(
-                  [
-                    ['custom', 'Custom length'],
-                    ['end-time', 'Specific end time'],
-                  ] as const
-                ).map(([timingMode, label]) => (
-                  <Button
-                    key={timingMode}
-                    size="sm"
-                    variant={
-                      playIntentTimingMode === timingMode ? 'solid' : 'soft'
-                    }
-                    color={
-                      playIntentTimingMode === timingMode
-                        ? 'primary'
-                        : 'neutral'
-                    }
-                    onClick={() => onPlayIntentTimingModeChange(timingMode)}
-                  >
-                    {label}
-                  </Button>
-                ))}
-              </Stack>
+  /** Start, length, then the optional title and note. */
+  function renderWhenStep() {
+    return (
+      <Stack spacing={2}>
+        <Stack spacing={1}>
+          <Typography level="title-sm">When should this start?</Typography>
+          <ChoiceButtonGrid
+            ariaLabel="Start"
+            minColumnWidth={160}
+            options={startModeOptions}
+            isSelected={(startMode) => playIntentStartMode === startMode}
+            onSelect={onPlayIntentStartModeChange}
+          />
+          {playIntentStartMode === 'scheduled' ? (
+            <PlayIntentDateTimeInput
+              value={playIntentStartAtInput}
+              minDateTime={minPlayIntentStartAtInput}
+              error={playIntentStartHasError}
+              onChange={onPlayIntentStartAtInputChange}
+            />
+          ) : null}
+          <Typography
+            level="body-xs"
+            sx={{
+              color: playIntentStartHasError ? 'danger.300' : 'neutral.300',
+            }}
+          >
+            {playIntentStartHelperText}
+          </Typography>
+        </Stack>
 
-              {playIntentTimingMode === 'custom' ? (
-                <Input
-                  type="number"
-                  placeholder="90"
-                  value={playIntentCustomDurationInput}
-                  onChange={(event) =>
-                    onPlayIntentCustomDurationInputChange(event.target.value)
-                  }
-                  endDecorator="minutes"
-                  slotProps={{
-                    input: {
-                      min: minimumPlayIntentDurationMinutes,
-                      max: maximumPlayIntentDurationMinutes,
-                      step: 15,
-                    },
-                  }}
-                />
-              ) : null}
+        <Stack spacing={1}>
+          <Typography level="title-sm">
+            How long should this stay live?
+          </Typography>
+          <ChoiceButtonGrid
+            ariaLabel="Length"
+            minColumnWidth={140}
+            options={lengthOptions}
+            isSelected={isLengthOptionSelected}
+            onSelect={selectLengthOption}
+          />
 
-              {playIntentTimingMode === 'end-time' ? (
-                <PlayIntentDateTimeInput
-                  value={playIntentEndAtInput}
-                  minDateTime={minPlayIntentEndAtInput}
-                  maxDateTime={maxPlayIntentEndAtInput}
-                  error={playIntentTimingHasError}
-                  onChange={onPlayIntentEndAtInputChange}
-                />
-              ) : null}
+          {playIntentTimingMode === 'custom' ? (
+            <Input
+              type="number"
+              placeholder="90"
+              value={playIntentCustomDurationInput}
+              onChange={(event) =>
+                onPlayIntentCustomDurationInputChange(event.target.value)
+              }
+              endDecorator="minutes"
+              slotProps={{
+                input: {
+                  min: minimumPlayIntentDurationMinutes,
+                  max: maximumPlayIntentDurationMinutes,
+                  step: 15,
+                },
+              }}
+            />
+          ) : null}
 
-              <Typography
-                level="body-xs"
-                sx={{
-                  color: playIntentTimingHasError
-                    ? 'danger.300'
-                    : 'neutral.300',
-                }}
-              >
-                {playIntentTimingHelperText}
-              </Typography>
-            </Stack>
-          </Stack>
-        )
-      case 'details':
-        return (
-          <Stack spacing={2}>
-            <Stack spacing={1}>
-              <Typography level="title-sm">Note (optional)</Typography>
-              <Input
-                placeholder="Example: voice chat on, happy to fill support"
-                value={playIntentNote}
-                onChange={(event) => onPlayIntentNoteChange(event.target.value)}
-              />
-            </Stack>
+          {playIntentTimingMode === 'end-time' ? (
+            <PlayIntentDateTimeInput
+              value={playIntentEndAtInput}
+              minDateTime={minPlayIntentEndAtInput}
+              maxDateTime={maxPlayIntentEndAtInput}
+              error={playIntentTimingHasError}
+              onChange={onPlayIntentEndAtInputChange}
+            />
+          ) : null}
 
-            <Stack spacing={1}>
-              <Typography level="title-sm">Voice setup (optional)</Typography>
-              <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-                {(
-                  [
-                    ['none', 'None'],
-                    ['existing', 'Existing Discord channel'],
-                    ['temporary', 'Temporary Discord channel'],
-                  ] as const
-                ).map(([voiceMode, label]) => (
-                  <Button
-                    key={voiceMode}
-                    size="sm"
-                    variant={
-                      playIntentVoiceMode === voiceMode ? 'solid' : 'soft'
-                    }
-                    color={
-                      playIntentVoiceMode === voiceMode ? 'primary' : 'neutral'
-                    }
-                    onClick={() => onPlayIntentVoiceModeChange(voiceMode)}
-                  >
-                    {label}
-                  </Button>
-                ))}
-              </Stack>
+          <Typography
+            level="body-xs"
+            sx={{
+              color: playIntentTimingHasError ? 'danger.300' : 'neutral.300',
+            }}
+          >
+            {playIntentTimingHelperText}
+          </Typography>
+        </Stack>
 
-              <Checkbox
-                label="Allow participants to invite friends"
-                checked={playIntentAllowParticipantInvites}
-                disabled={playIntentSaving}
-                onChange={(event) =>
-                  onPlayIntentAllowParticipantInvitesChange(
-                    event.target.checked,
+        <Stack spacing={1}>
+          <Typography level="title-sm">Title (optional)</Typography>
+          <Input
+            placeholder="Call to play"
+            value={playIntentTitle}
+            onChange={(event) => onPlayIntentTitleChange(event.target.value)}
+            slotProps={{
+              input: {
+                maxLength: 80,
+              },
+            }}
+          />
+        </Stack>
+
+        <Stack spacing={1}>
+          <Typography level="title-sm">Note (optional)</Typography>
+          <Textarea
+            minRows={2}
+            maxRows={6}
+            placeholder="Example: voice chat on, happy to fill support"
+            value={playIntentNote}
+            onChange={(event) => onPlayIntentNoteChange(event.target.value)}
+            slotProps={{
+              textarea: {
+                maxLength: playIntentNoteMaxLength,
+              },
+            }}
+          />
+          <Typography
+            level="body-xs"
+            sx={{ color: 'neutral.400', alignSelf: 'flex-end' }}
+          >
+            {playIntentNote.length} / {playIntentNoteMaxLength}
+          </Typography>
+        </Stack>
+      </Stack>
+    )
+  }
+
+  /** The library games this call is for, up to the shared maximum. */
+  function renderGamesStep() {
+    return (
+      <Stack spacing={1}>
+        <Typography level="title-sm">Game(s) you're up for playing</Typography>
+        <Typography
+          level="body-xs"
+          sx={{
+            color:
+              selectedGameTitles.length > 0 ? 'primary.200' : 'neutral.400',
+          }}
+        >
+          {selectedGameTitles.length} / {maximumPlayIntentGameSelectionCount}{' '}
+          selected
+        </Typography>
+        <ChoiceButtonGrid
+          ariaLabel="Games"
+          options={libraryEntries.map((entry) => ({
+            value: entry.gameId,
+            label: entry.title,
+            disabled:
+              !selectedPlayIntentGameIds.includes(entry.gameId) &&
+              selectedPlayIntentGameIds.length >=
+                maximumPlayIntentGameSelectionCount,
+          }))}
+          isSelected={(gameId) => selectedPlayIntentGameIds.includes(gameId)}
+          onSelect={onTogglePlayIntentGame}
+        />
+      </Stack>
+    )
+  }
+
+  /** Voice setup and whether accepted participants may invite their own friends. */
+  function renderVoiceStep() {
+    return (
+      <Stack spacing={2}>
+        <Stack spacing={1}>
+          <Typography level="title-sm">Voice setup (optional)</Typography>
+          <ChoiceButtonGrid
+            ariaLabel="Voice setup"
+            options={voiceModeOptions}
+            isSelected={(voiceMode) => playIntentVoiceMode === voiceMode}
+            onSelect={onPlayIntentVoiceModeChange}
+          />
+
+          {playIntentVoiceMode === 'existing' ? (
+            <>
+              <Select
+                value={playIntentVoiceChannelId || null}
+                placeholder={
+                  playIntentVoiceChannelOptions.length > 0
+                    ? 'Pick a channel'
+                    : 'No selected Discord server channels available'
+                }
+                onChange={(_event, value) =>
+                  onPlayIntentVoiceChannelSelect(
+                    value && value.length > 0 ? value : null,
                   )
                 }
-              />
-              <Typography level="body-xs">
-                Accepted participants can invite their own friends, one at a
-                time.
-              </Typography>
-              {playIntentVoiceMode === 'existing' ? (
-                <>
-                  <Select
-                    value={playIntentVoiceChannelId || null}
-                    placeholder={
-                      playIntentVoiceChannelOptions.length > 0
-                        ? 'Pick a channel'
-                        : 'No selected Discord server channels available'
-                    }
-                    onChange={(_event, value) =>
-                      onPlayIntentVoiceChannelSelect(
-                        value && value.length > 0 ? value : null,
-                      )
-                    }
+              >
+                <Option value="">No voice channel</Option>
+                {voiceChannelsByServer.flatMap((group) => [
+                  <Option
+                    key={`server-${group.serverId}`}
+                    value={`server-${group.serverId}`}
+                    disabled
                   >
-                    <Option value="">No voice channel</Option>
-                    {voiceChannelsByServer.flatMap((group) => [
-                      <Option
-                        key={`server-${group.serverId}`}
-                        value={`server-${group.serverId}`}
-                        disabled
+                    <Stack direction="row" spacing={1} alignItems="center">
+                      <Avatar
+                        src={group.serverIconUrl ?? undefined}
+                        alt={group.serverName}
+                        size="sm"
+                        variant="soft"
+                      />
+                      <Typography
+                        level="body-sm"
+                        sx={{ color: 'neutral.300', fontWeight: 'lg' }}
                       >
-                        <Stack direction="row" spacing={1} alignItems="center">
-                          <Avatar
-                            src={group.serverIconUrl ?? undefined}
-                            alt={group.serverName}
-                            size="sm"
-                            variant="soft"
-                          />
-                          <Typography
-                            level="body-sm"
-                            sx={{ color: 'neutral.300', fontWeight: 'lg' }}
-                          >
-                            {group.serverName}
-                          </Typography>
-                        </Stack>
-                      </Option>,
-                      ...group.channels.map((channel) => (
-                        <Option
-                          key={channel.id}
-                          value={channel.id}
-                          sx={{ pl: 5 }}
-                        >
-                          {channel.name}
-                        </Option>
-                      )),
-                    ])}
-                  </Select>
-                  <Typography level="body-xs" sx={{ color: 'neutral.300' }}>
-                    Use an existing voice channel from one of your selected
-                    Discord servers.
-                  </Typography>
-                </>
-              ) : null}
+                        {group.serverName}
+                      </Typography>
+                    </Stack>
+                  </Option>,
+                  ...group.channels.map((channel) => (
+                    <Option key={channel.id} value={channel.id} sx={{ pl: 5 }}>
+                      {channel.name}
+                    </Option>
+                  )),
+                ])}
+              </Select>
+              <Typography level="body-xs" sx={{ color: 'neutral.300' }}>
+                Use an existing voice channel from one of your selected Discord
+                servers.
+              </Typography>
+            </>
+          ) : null}
 
-              {playIntentVoiceMode === 'temporary' ? (
-                <Typography level="body-xs" sx={{ color: 'neutral.300' }}>
-                  Create a temporary private Discord voice channel in the Game's
-                  Up Discord server. People already in that server will get
-                  access immediately, and others can join from the invite when
-                  needed.
-                </Typography>
-              ) : null}
+          {playIntentVoiceMode === 'temporary' ? (
+            <Typography level="body-xs" sx={{ color: 'neutral.300' }}>
+              Create a temporary private Discord voice channel in the Game's Up
+              Discord server. People already in that server will get access
+              immediately, and others can join from the invite when needed.
+            </Typography>
+          ) : null}
 
-              {playIntentVoiceMode === 'none' ? (
-                <Typography level="body-xs" sx={{ color: 'neutral.300' }}>
-                  No voice channel will be attached to this call to play.
-                </Typography>
-              ) : null}
-            </Stack>
-          </Stack>
-        )
-    }
+          {playIntentVoiceMode === 'none' ? (
+            <Typography level="body-xs" sx={{ color: 'neutral.300' }}>
+              No voice channel will be attached to this call to play.
+            </Typography>
+          ) : null}
+        </Stack>
+
+        <Stack spacing={0.5}>
+          <Checkbox
+            label="Allow participants to invite friends"
+            checked={playIntentAllowParticipantInvites}
+            disabled={playIntentSaving}
+            onChange={(event) =>
+              onPlayIntentAllowParticipantInvitesChange(event.target.checked)
+            }
+          />
+          <Typography level="body-xs">
+            Accepted participants can invite their own friends, one at a time.
+          </Typography>
+        </Stack>
+      </Stack>
+    )
   }
 
   return (

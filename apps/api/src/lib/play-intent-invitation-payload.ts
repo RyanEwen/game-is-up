@@ -1,7 +1,6 @@
 /** Builds current audience invitation payloads for both organizer and participant delivery. */
 import { NotificationType } from '../generated/prisma/client.js'
 import {
-  buildPlayIntentGameEmbeds,
   buildPlayIntentNotificationComponents,
   buildPlayIntentNotificationPromptPreview,
   resolveAudiencePlayIntentSummaryStatus,
@@ -9,6 +8,10 @@ import {
 import { getPlayIntentDiscordSpaceRecipientContexts } from './play-intent-discord-spaces.js'
 import { getDiscordMembershipServerIds } from './discord-servers.js'
 import { getInterestedUsersByPlayIntentId } from './play-intent-interested-users.js'
+import {
+  loadPlayIntentPlayersByPlayIntentId,
+  loadRecipientMissingGames,
+} from './play-intent-players.js'
 import type { DeliverableInvitationNotification } from './play-intent-invitation-delivery.js'
 
 /** Uses the call and answer reloaded under the delivery lock, and respects runtime bot ownership. */
@@ -29,10 +32,25 @@ export async function buildCurrentPlayIntentInvitationPayload(
     getDiscordMembershipServerIds(intent.userId),
     getDiscordMembershipServerIds(friendUserId),
   ])
-  const interested = await getInterestedUsersByPlayIntentId([playIntentId])
+  const [interested, playersByPlayIntentId, missingGamesByUserId] =
+    await Promise.all([
+      getInterestedUsersByPlayIntentId([playIntentId]),
+      // A freshly delivered invite names people plainly, like its interested list always did.
+      loadPlayIntentPlayersByPlayIntentId([playIntentId], {
+        useMentions: false,
+      }),
+      loadRecipientMissingGames(
+        intent.games.map((entry) => ({
+          gameId: entry.gameId,
+          title: entry.game.title,
+        })),
+        [friendUserId],
+      ),
+    ])
   const interestedUserLabels = (interested.get(playIntentId) ?? []).map(
     (user) => user.displayName,
   )
+  const recipientMissingGames = missingGamesByUserId.get(friendUserId) ?? []
   const preview = buildPlayIntentNotificationPromptPreview({
     interestedCount: interestedUserLabels.length,
     interestedUserLabels,
@@ -60,6 +78,8 @@ export async function buildCurrentPlayIntentInvitationPayload(
     discordSpace: contexts.get(friendUserId),
     allowParticipantInvites: intent.allowParticipantInvites,
     intentDetails: {
+      players: playersByPlayIntentId.get(playIntentId) ?? [],
+      recipientMissingGames,
       headline: intent.headline,
       selectionMode: intent.selectionMode,
       selectedGameTitles: intent.games.map((entry) => entry.game.title),
@@ -71,7 +91,7 @@ export async function buildCurrentPlayIntentInvitationPayload(
   })
   return {
     ...preview,
-    embeds: [...(preview.embeds ?? []), ...buildPlayIntentGameEmbeds(intent)],
+    embeds: preview.embeds,
     components: buildPlayIntentNotificationComponents(
       notification.id,
       intent.userId,
@@ -82,6 +102,7 @@ export async function buildCurrentPlayIntentInvitationPayload(
         playIntentId,
         allowParticipantInvites: intent.allowParticipantInvites,
         runningLate: notification.runningLateAt != null,
+        missingGames: recipientMissingGames,
       },
     ),
   }

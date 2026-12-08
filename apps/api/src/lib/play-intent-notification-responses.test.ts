@@ -449,3 +449,60 @@ test('recipients who have not accepted do not see an "I\'ll be late" button', ()
   assert.ok(!labels.includes("I'll be late"))
   assert.ok(labels.includes("I'm interested"))
 })
+
+test('an invite shows one Players section, the games the recipient lacks, and a dropdown to stop invites for them', () => {
+  const preview = buildPlayIntentNotificationPromptPreview({
+    notificationId: 'notification-players',
+    playIntentId: '11111111-1111-4111-8111-111111111111',
+    notificationType: NotificationType.FRIEND_PLAYING,
+    title: 'Ryan wants to play Halo or Grounded',
+    body: 'When: For 1 hour starting now.',
+    responseChoice: null,
+    creatorUserId: 'creator-1',
+    creatorDiscordUserId: 'discord-creator-1',
+    creatorDisplayName: 'Ryan',
+    intentDetails: {
+      headline: 'Raid night',
+      selectionMode: 'SELECTED_GAMES',
+      selectedGameTitles: ['Grounded', 'Halo'],
+      scope: 'SPECIFIC_FRIENDS',
+      targetDiscordServers: [],
+      targetFriends: [],
+      note: 'Voice on\nBring snacks',
+      players: [
+        { label: 'Alex', status: 'interested' },
+        { label: 'Kim', status: 'waiting' },
+      ],
+      recipientMissingGames: [
+        { gameId: '22222222-2222-4222-8222-222222222222', title: 'Halo' },
+      ],
+    },
+  })
+  const firstEmbed = preview.embeds?.[0]
+  const embedJson = (
+    firstEmbed &&
+    'toJSON' in firstEmbed &&
+    typeof firstEmbed.toJSON === 'function'
+      ? firstEmbed.toJSON()
+      : firstEmbed
+  ) as APIEmbed | undefined
+  const fields = embedJson?.fields ?? []
+  const fieldNames = fields.map((field) => field.name)
+
+  assert.ok(fieldNames.some((name) => name.endsWith('Players')))
+  assert.ok(!fieldNames.some((name) => name.endsWith('Audience')))
+  assert.ok(!fieldNames.some((name) => name.endsWith('Interest')))
+  assert.equal(
+    fields.find((field) => field.name.endsWith('Players'))?.value,
+    '1 interested · 1 waiting\n✅ Alex  ⏳ Kim',
+  )
+  assert.match(
+    fields.find((field) => field.name.endsWith('Games'))?.value ?? '',
+    /You don't have: Halo/,
+  )
+  assert.equal(preview.embeds?.length, 1, 'no game art')
+  assert.match(
+    JSON.stringify(preview.components),
+    /game-invite-opt-out:11111111-1111-4111-8111-111111111111/,
+  )
+})

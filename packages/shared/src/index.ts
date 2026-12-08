@@ -19,6 +19,7 @@
 import './validation-config.js'
 import { z } from 'zod'
 import { runningLateMinutesSchema } from './running-late.js'
+import { maximumPlayIntentNoteLength } from './play-intent-note.js'
 export {
   runningLateMinutesSchema,
   parseRunningLateMinutes,
@@ -134,6 +135,8 @@ export * from './play-intent-update-effects.js'
 export * from './debug-dm-simulator-state.js'
 export * from './debug-dm-simulator-history.js'
 export * from './discord-formatting.js'
+export * from './play-intent-note.js'
+export * from './play-intent-players.js'
 
 export const steamLibraryImportPreviewResponseSchema = z.object({
   status: steamLibraryImportStatusSchema,
@@ -553,7 +556,7 @@ export const upsertPlayIntentRequestSchema = z
     includeSelf: z.boolean().optional().default(false),
     createDiscordSpace: z.boolean().optional().default(false),
     allowParticipantInvites: z.boolean().optional(),
-    note: z.string().trim().max(140).optional(),
+    note: z.string().trim().max(maximumPlayIntentNoteLength).optional(),
     voiceChannelId: z.string().trim().min(1).max(32).optional(),
     voiceChannelName: z.string().trim().min(1).max(100).optional(),
     startAt: z.iso.datetime().optional(),
@@ -859,6 +862,7 @@ export const authenticatedUserSchema = z.object({
   timezoneId: timezoneIdSchema,
   usualAvailability: z.string().nullable(),
   discordAutoPromptPlayIntent: z.boolean(),
+  invitesWithoutGame: z.boolean(),
   isAdmin: z.boolean(),
   authProvider: authProviderSchema,
 })
@@ -882,6 +886,8 @@ export const userProfileSchema = z.object({
   timezoneId: timezoneIdSchema,
   usualAvailability: z.string().nullable(),
   discordAutoPromptPlayIntent: z.boolean(),
+  /** Whether friends can pick this user for a call to play for a game they do not own. */
+  invitesWithoutGame: z.boolean(),
 })
 
 export const userProfileResponseSchema = userProfileSchema
@@ -890,6 +896,17 @@ export const updateUserProfileRequestSchema = z.object({
   timezoneId: timezoneIdSchema.optional(),
   usualAvailability: z.string().trim().max(80).optional(),
   discordAutoPromptPlayIntent: z.boolean().optional(),
+  invitesWithoutGame: z.boolean().optional(),
+})
+
+/** A game the viewer never wants to be invited to while they do not own it. */
+export const gameInviteOptOutSchema = z.object({
+  gameId: z.uuid(),
+  title: z.string().min(1),
+})
+
+export const gameInviteOptOutsResponseSchema = z.object({
+  games: z.array(gameInviteOptOutSchema),
 })
 
 export const authSessionResponseSchema = z.object({
@@ -1410,6 +1427,10 @@ export type DiscordGraphCapabilities = z.infer<
 export type AuthenticatedUser = z.infer<typeof authenticatedUserSchema>
 export type UserProfile = z.infer<typeof userProfileSchema>
 export type UserProfileResponse = z.infer<typeof userProfileResponseSchema>
+export type GameInviteOptOut = z.infer<typeof gameInviteOptOutSchema>
+export type GameInviteOptOutsResponse = z.infer<
+  typeof gameInviteOptOutsResponseSchema
+>
 export type UpdateUserProfileRequest = z.infer<
   typeof updateUserProfileRequestSchema
 >

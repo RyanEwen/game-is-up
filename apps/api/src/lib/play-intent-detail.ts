@@ -488,7 +488,10 @@ export async function buildPlayIntentDetail(
       isInDiscoveryAudience,
       isTargetedFriend,
       isTargetedServer,
-    }) && matchesViewerLibrary
+    }) &&
+    // Someone invited directly (picked by name, from a friends list, or by a participant) may
+    // not own the game; the invite itself makes the call apply to them.
+    (matchesViewerLibrary || hasDirectNotification)
   const recipientNotificationState = resolvePlayIntentAudienceResponse(
     intent.notifications,
   )
