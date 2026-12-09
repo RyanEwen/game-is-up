@@ -47,7 +47,8 @@ function toApiEmbeds(embeds: Embeds): APIEmbed[] {
 }
 
 /** An embed with nothing to say is left out rather than drawn as an empty frame. */
-function hasEmbedContent(embed: APIEmbed) {
+/** Whether a call card message keeps an embed; contentless ones are never sent. */
+export function hasEmbedContent(embed: APIEmbed) {
   return Boolean(
     embed.title ||
     embed.description ||

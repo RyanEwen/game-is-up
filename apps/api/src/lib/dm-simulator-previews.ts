@@ -37,7 +37,10 @@ import {
 } from '../generated/prisma/client.js'
 import { renderCallCardImage } from './call-card-render.js'
 import type { CallCardModel } from './call-card-model.js'
-import { toDebugCallCardParts } from './debug-call-cards.js'
+import {
+  keepSentCallCardEmbeds,
+  toDebugCallCardParts,
+} from './debug-call-cards.js'
 import type { CallCardEmbedSource } from './discord-call-card-attachment.js'
 import {
   buildDiscordAutoPlayPromptPreview,
@@ -624,7 +627,7 @@ function drawCallToPlay(history: SimulatedLifecycleEntryWithAction[]) {
           ...buildDebugDmPreview(
             payload.content,
             payload.components ?? [],
-            payload.embeds,
+            keepSentCallCardEmbeds(payload.embeds),
           ),
         }),
         explanation: [
@@ -874,7 +877,7 @@ function drawAutoPlay(history: SimulatedAutoPlayEntryWithAction[]) {
           buildDebugDmPreview(
             payload.content,
             payload.components ?? [],
-            payload.embeds,
+            keepSentCallCardEmbeds(payload.embeds),
           ),
         ),
         explanation: [

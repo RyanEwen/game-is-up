@@ -5,7 +5,10 @@
  */
 import type { APIEmbed, MessageCreateOptions } from 'discord.js'
 import { renderCallCardImage } from './call-card-render.js'
-import type { CallCardEmbedSource } from './discord-call-card-attachment.js'
+import {
+  hasEmbedContent,
+  type CallCardEmbedSource,
+} from './discord-call-card-attachment.js'
 import { buildComposerImageContext } from './discord-ctp-composer.js'
 import { renderComposerCallCard } from './discord-ctp-composer-image.js'
 import { getApiOrigin } from './origin.js'
@@ -78,13 +81,23 @@ export function toDebugCallCardParts(
   }
 
   return {
-    embeds: (payload.callCard.compactEmbeds ?? []).filter((embed) => {
-      const data =
-        typeof embed === 'object' && embed !== null && 'toJSON' in embed
-          ? (embed.toJSON() as APIEmbed)
-          : (embed as APIEmbed)
-      return Boolean(data.description || data.fields?.length)
-    }),
+    embeds: keepSentCallCardEmbeds(payload.callCard.compactEmbeds),
     imageUrls: [imageUrl],
   }
+}
+
+/**
+ * The embeds a call card message actually goes out with: the bot drops
+ * contentless ones beside a card (`hasEmbedContent`), so previews do too.
+ */
+export function keepSentCallCardEmbeds(
+  embeds: MessageCreateOptions['embeds'],
+): MessageCreateOptions['embeds'] {
+  return (embeds ?? []).filter((embed) =>
+    hasEmbedContent(
+      typeof embed === 'object' && embed !== null && 'toJSON' in embed
+        ? (embed.toJSON() as APIEmbed)
+        : (embed as APIEmbed),
+    ),
+  )
 }

@@ -280,3 +280,17 @@ test('the page round trip: request and response contracts hold, and every drawn 
     }
   }
 })
+
+test('previews never show an empty box, as the bot never sends one', async () => {
+  const { creatorMessages, audienceMessages } =
+    await buildSimulatorCallToPlayPreviews(play([]))
+
+  for (const message of [...creatorMessages, ...audienceMessages]) {
+    for (const embed of message.preview.embeds) {
+      assert.ok(
+        embed.title || embed.description || embed.fields.length > 0,
+        `${message.id} shows an empty box`,
+      )
+    }
+  }
+})

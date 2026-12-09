@@ -127,12 +127,10 @@ function DmPreviewBody({
   showNoButtonsNotice?: boolean
 }) {
   return (
-    <Stack spacing={2} aria-busy={Boolean(preview.pending)}>
-      {preview.content ? (
-        <Card variant="outlined" sx={{ p: 2, bgcolor: '#14181f' }}>
-          <DmMarkdown content={preview.content} />
-        </Card>
-      ) : null}
+    // One message's parts, stacked tightly like Discord draws them: the text
+    // sits plainly under the sender, then pictures, cards, embeds and buttons.
+    <Stack spacing={1.25} aria-busy={Boolean(preview.pending)}>
+      {preview.content ? <DmMarkdown content={preview.content} /> : null}
 
       {(preview.imageUrls ?? []).map((url) => (
         // Images attached to the message (call cards) sit under its text, full width.
@@ -314,7 +312,19 @@ function SimulatedDmThreadMessage({
   )
 
   return (
-    <Stack direction="row" spacing={1.25} sx={{ alignItems: 'flex-start' }}>
+    // One container per message, so its text, picture, box and buttons read
+    // as a single Discord message rather than separate items.
+    <Stack
+      direction="row"
+      spacing={1.25}
+      sx={{
+        alignItems: 'flex-start',
+        p: 1.5,
+        borderRadius: 'lg',
+        bgcolor: 'rgba(255, 255, 255, 0.03)',
+        border: '1px solid rgba(255, 255, 255, 0.06)',
+      }}
+    >
       <Avatar
         size="sm"
         sx={{

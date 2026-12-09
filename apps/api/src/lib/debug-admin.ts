@@ -28,6 +28,7 @@ import {
 } from './discord-dm-preview.js'
 import {
   buildDebugPlayIntentCallCardUrl,
+  keepSentCallCardEmbeds,
   toDebugCallCardParts,
 } from './debug-call-cards.js'
 import {
@@ -311,7 +312,10 @@ function buildCreatorSummaryRevisions(
             ...buildDebugDmPreview(
               previewPayload.content,
               previewPayload.components,
-              previewPayload.embeds,
+              // Beside its card the summary drops contentless embeds, as sent.
+              previewPayload.previewImageUrl
+                ? keepSentCallCardEmbeds(previewPayload.embeds)
+                : previewPayload.embeds,
             ),
             ...(previewPayload.previewImageUrl
               ? { imageUrls: [previewPayload.previewImageUrl] }
