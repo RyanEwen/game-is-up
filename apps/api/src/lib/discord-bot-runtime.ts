@@ -530,6 +530,35 @@ export async function editDiscordDirectMessage(
   }
 }
 
+/**
+ * Change only a DM's text, leaving its picture, embeds and buttons exactly as
+ * they are (no attachments field, so nothing is re-uploaded or stripped).
+ * Used to swap an event line back to the message's normal heading once its
+ * push notification has gone out. Never throws; a deleted message is fine.
+ *
+ * @param message Where the message is and the text it should now have.
+ * @returns Whether the edit landed.
+ */
+export async function editDiscordDirectMessageText(message: {
+  channelId: string
+  messageId: string
+  content: string
+}) {
+  if (!shouldDeliverDiscordDirectMessages() || !discordBotRest) {
+    return false
+  }
+
+  try {
+    await discordBotRest.patch(
+      Routes.channelMessage(message.channelId, message.messageId),
+      { body: { content: message.content } },
+    )
+    return true
+  } catch {
+    return false
+  }
+}
+
 export async function deleteDiscordDirectMessage(
   message: DiscordDirectMessageDeletePayload,
 ): Promise<DiscordDirectMessageDeleteResult> {

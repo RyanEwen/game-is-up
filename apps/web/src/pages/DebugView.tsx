@@ -554,7 +554,7 @@ function DmLifecycleSimulatorSection({ onOpen }: { onOpen: () => void }) {
           alignItems={{ xs: 'stretch', sm: 'center' }}
         >
           <Typography level="body-xs" sx={{ color: 'neutral.500' }}>
-            Useful for checking invite-anchor retention, go-time follow-ups,
+            Useful for checking invite-anchor retention, the Updates list,
             audience response flips, auto-play prompt closeouts, and
             prompt-to-summary handoff.
           </Typography>

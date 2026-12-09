@@ -5,7 +5,10 @@ import {
   buildSimulatedDmMessages,
   simulatedDmActionIds,
 } from '../src/debug-dm-simulator.js'
-import { buildSimulatedCallToPlayMessagesForHistory } from '../src/debug-dm-simulator-history.js'
+import {
+  buildSimulatedCallToPlayMessagesForHistory,
+  buildSimulatedThreadMessageMetaById,
+} from '../src/debug-dm-simulator-history.js'
 import {
   applySimulatorLifecycleAction,
   applySimulatorPreviewAction,
@@ -20,43 +23,63 @@ const draft = {
   note: 'Drop in if you are around.',
 } as const
 
-test('go-time follow-up replies stay non-interactive while the invite anchor remains actionable', () => {
-  const { audienceMessages } = buildSimulatedDmMessages(draft, {
-    stage: 'confirmed',
-    audienceResponse: 'interested',
-    creatorCheckInState: 'confirmed',
-    hasGoTimeBroadcast: true,
-    hasVoiceChannelActivity: false,
-    hasGameLaunchActivity: false,
-    latestAudienceUpdateFields: null,
-    latestAudienceUpdateRequiresFreshResponse: false,
-    creatorThreadArchived: false,
-    audienceThreadArchived: false,
-    history: [],
-    nextEntryId: 1,
+/**
+ * Run actions from a fresh scenario, a minute apart; returns the final state
+ * and its history oldest first.
+ */
+function playScenario(
+  actions: Parameters<typeof applySimulatorLifecycleAction>[1][],
+  mode: 'live' | 'scheduled' = 'live',
+) {
+  const start = new Date('2026-12-08T20:00:00Z').getTime()
+  let state = buildInitialSimulatorDialogState({
+    draft,
+    mode,
+    now: new Date(start),
   })
 
-  const inviteAnchor = audienceMessages.find(
+  actions.forEach((action, index) => {
+    state = applySimulatorLifecycleAction(
+      state,
+      action,
+      draft,
+      new Date(start + (index + 1) * 60_000),
+    )
+  })
+
+  return { state, history: [...state.history].reverse() }
+}
+
+/** The Updates list on a live message, or undefined when it has none. */
+function updatesOf(
+  message:
+    | { preview: { embeds: { fields: { name: string; value: string }[] }[] } }
+    | undefined,
+) {
+  return message?.preview.embeds[0]?.fields.find(
+    (field) => field.name === 'Updates',
+  )?.value
+}
+
+test("go time is a line in the invite's Updates list, not a reply", () => {
+  const { history } = playScenario(
+    ['audience-interested', 'creator-start-now'],
+    'scheduled',
+  )
+  const { audienceMessages } =
+    buildSimulatedCallToPlayMessagesForHistory(history)
+  const invite = audienceMessages.find(
     (message) => message.id === 'audience-anchor',
   )
-  const followUp = audienceMessages.find(
-    (message) => message.id === 'audience-follow-up',
-  )
 
-  assert.ok(inviteAnchor)
-  assert.equal(inviteAnchor.isInteractive, true)
-  assert.ok(inviteAnchor.preview.buttonRows.length > 0)
-
-  assert.ok(followUp)
-  assert.equal(followUp.isInteractive, false)
-  assert.deepEqual(followUp.preview.buttonRows, [])
-  assert.match(followUp.preview.content, /^⏰ Go Time/m)
-  assert.match(
-    followUp.preview.content,
-    /See original invite above for details or to change your response\./,
+  assert.ok(invite)
+  assert.equal(invite.isInteractive, true)
+  assert.match(updatesOf(invite) ?? '', /^⏰ Ryan says it's starting now\./m)
+  assert.equal(
+    audienceMessages.some((message) => message.id === 'audience-follow-up'),
+    false,
   )
 })
-
 test('audience invite previews include scheduled and right-now timing in the heading', () => {
   const scheduledInvite = buildSimulatedDmMessages(draft, {
     stage: 'scheduled',
@@ -101,85 +124,34 @@ test('audience invite previews include scheduled and right-now timing in the hea
   )
 })
 
-test('go-time reminder replies use the original-invite guidance copy', () => {
-  const { audienceMessages } = buildSimulatedDmMessages(draft, {
-    stage: 'confirmed',
-    audienceResponse: null,
-    creatorCheckInState: 'confirmed',
-    hasGoTimeBroadcast: true,
-    hasVoiceChannelActivity: false,
-    hasGameLaunchActivity: false,
-    latestAudienceUpdateFields: null,
-    latestAudienceUpdateRequiresFreshResponse: false,
-    creatorThreadArchived: false,
-    audienceThreadArchived: false,
-    history: [],
-    nextEntryId: 1,
-  })
-
-  const followUp = audienceMessages.find(
-    (message) => message.id === 'audience-follow-up',
+test('go time asks someone who has not answered whether they are in', () => {
+  const { history } = playScenario(['creator-start-now'], 'scheduled')
+  const { audienceMessages } =
+    buildSimulatedCallToPlayMessagesForHistory(history)
+  const invite = audienceMessages.find(
+    (message) => message.id === 'audience-anchor',
   )
 
-  assert.ok(followUp)
-  assert.equal(followUp.isInteractive, false)
-  assert.deepEqual(followUp.preview.buttonRows, [])
-  assert.match(followUp.preview.content, /^⏰ Go Time/m)
   assert.match(
-    followUp.preview.content,
-    /See original invite above for details or to change your response\./,
-  )
-  assert.doesNotMatch(
-    followUp.preview.content,
-    /Use the buttons below if you want in\./,
+    updatesOf(invite) ?? '',
+    /Ryan says it's still on\. Are you in\?/,
   )
 })
 
-test('creator follow-up previews use the requested audience-status emoji headings', () => {
-  const interestedMessages = buildSimulatedDmMessages(draft, {
-    stage: 'scheduled',
-    audienceResponse: 'interested',
-    creatorCheckInState: null,
-    hasGoTimeBroadcast: false,
-    hasVoiceChannelActivity: false,
-    hasGameLaunchActivity: false,
-    latestAudienceUpdateFields: null,
-    latestAudienceUpdateRequiresFreshResponse: false,
-    creatorThreadArchived: false,
-    audienceThreadArchived: false,
-    history: [],
-    nextEntryId: 1,
-  }).creatorMessages
-
-  const passedMessages = buildSimulatedDmMessages(draft, {
-    stage: 'scheduled',
-    audienceResponse: 'pass',
-    creatorCheckInState: null,
-    hasGoTimeBroadcast: false,
-    hasVoiceChannelActivity: false,
-    hasGameLaunchActivity: false,
-    latestAudienceUpdateFields: null,
-    latestAudienceUpdateRequiresFreshResponse: false,
-    creatorThreadArchived: false,
-    audienceThreadArchived: false,
-    history: [],
-    nextEntryId: 1,
-  }).creatorMessages
-
-  const interestedFollowUp = interestedMessages.find(
-    (message) => message.id === 'creator-follow-up',
-  )
-  const passedFollowUp = passedMessages.find(
-    (message) => message.id === 'creator-follow-up',
+test('an audience answer is one line on the host summary, showing their latest', () => {
+  const { history } = playScenario(['audience-interested', 'audience-pass'])
+  const { creatorMessages } =
+    buildSimulatedCallToPlayMessagesForHistory(history)
+  const summary = creatorMessages.find(
+    (message) => message.id === 'creator-summary',
   )
 
-  assert.ok(interestedFollowUp)
-  assert.match(interestedFollowUp.preview.content, /^✅ Someone is interested/m)
-
-  assert.ok(passedFollowUp)
-  assert.match(passedFollowUp.preview.content, /^❌ Someone can't make it/m)
+  assert.equal(updatesOf(summary), "❌ Sam can't make it.")
+  assert.equal(
+    creatorMessages.some((message) => message.id === 'creator-follow-up'),
+    false,
+  )
 })
-
 test('passing no longer posts a separate audience acknowledgement reply', () => {
   const { audienceMessages } = buildSimulatedDmMessages(draft, {
     stage: 'confirmed',
@@ -203,137 +175,74 @@ test('passing no longer posts a separate audience acknowledgement reply', () => 
   assert.equal(followUp, undefined)
 })
 
-test('creator live activity events add dangling replies to the audience thread in the simulator', () => {
-  const initialState = buildInitialSimulatorDialogState({
-    draft,
-    mode: 'live',
-  })
-  const interestedState = applySimulatorLifecycleAction(
-    initialState,
+test('host live activity becomes lines on the invite', () => {
+  const { history } = playScenario([
     'audience-interested',
-    draft,
-  )
-  const voiceState = applySimulatorLifecycleAction(
-    interestedState,
     'creator-joined-voice',
-    draft,
-  )
-  const launchState = applySimulatorLifecycleAction(
-    voiceState,
     'creator-launched-game',
-    draft,
-  )
-  const { audienceMessages } = buildSimulatedCallToPlayMessagesForHistory(
-    [...launchState.history].reverse(),
-  )
-
-  const voiceReply = audienceMessages.find(
-    (message) => message.id === 'audience-activity-3',
-  )
-  const launchReply = audienceMessages.find(
-    (message) => message.id === 'audience-activity-4',
+  ])
+  const { audienceMessages } =
+    buildSimulatedCallToPlayMessagesForHistory(history)
+  const invite = audienceMessages.find(
+    (message) => message.id === 'audience-anchor',
   )
 
-  assert.ok(voiceReply)
-  assert.match(
-    voiceReply.preview.content,
-    /^🎙 Someone joined the voice channel/m,
+  assert.equal(
+    updatesOf(invite),
+    '🎮 Ryan launched Helldivers 2.\n🎙 Ryan joined the voice channel.',
   )
-  assert.match(
-    voiceReply.preview.content,
-    /@Ryan just joined the voice channel/m,
-  )
-
-  assert.ok(launchReply)
-  assert.match(launchReply.preview.content, /^🎮 Someone launched the game/m)
-  assert.match(launchReply.preview.content, /@Ryan just launched Helldivers 2/m)
+  assert.equal(audienceMessages.length, 1)
 })
-
-test('audience live activity events add dangling replies to the creator thread in the simulator', () => {
-  const initialState = buildInitialSimulatorDialogState({
-    draft,
-    mode: 'live',
-  })
-  const interestedState = applySimulatorLifecycleAction(
-    initialState,
+test('audience live activity becomes lines on the host summary', () => {
+  const { history } = playScenario([
     'audience-interested',
-    draft,
-  )
-  const voiceState = applySimulatorLifecycleAction(
-    interestedState,
     'audience-joined-voice',
-    draft,
-  )
-  const launchState = applySimulatorLifecycleAction(
-    voiceState,
     'audience-launched-game',
-    draft,
-  )
-  const { creatorMessages } = buildSimulatedCallToPlayMessagesForHistory(
-    [...launchState.history].reverse(),
-  )
-
-  const voiceReply = creatorMessages.find(
-    (message) => message.id === 'creator-activity-3',
-  )
-  const launchReply = creatorMessages.find(
-    (message) => message.id === 'creator-activity-4',
+  ])
+  const { creatorMessages } =
+    buildSimulatedCallToPlayMessagesForHistory(history)
+  const summary = creatorMessages.find(
+    (message) => message.id === 'creator-summary',
   )
 
-  assert.ok(voiceReply)
   assert.match(
-    voiceReply.preview.content,
-    /^🎙 Someone joined the voice channel/m,
+    updatesOf(summary) ?? '',
+    /^🎮 Sam launched Helldivers 2\.\n🎙 Sam joined the voice channel\./,
   )
-  assert.match(
-    voiceReply.preview.content,
-    /@Sam just joined the voice channel/m,
-  )
-
-  assert.ok(launchReply)
-  assert.match(launchReply.preview.content, /^🎮 Someone launched the game/m)
-  assert.match(launchReply.preview.content, /@Sam just launched Helldivers 2/m)
 })
 
-test('audience running-late flags the interested player and notifies both threads', () => {
-  const initialState = buildInitialSimulatorDialogState({ draft, mode: 'live' })
-  const interestedState = applySimulatorLifecycleAction(
-    initialState,
+test('an event that adds a line re-sends the live message, so it moves down', () => {
+  const { state } = playScenario([
     'audience-interested',
-    draft,
-  )
-  const lateState = applySimulatorLifecycleAction(
-    interestedState,
-    'audience-running-late',
-    draft,
-  )
+    'audience-joined-voice',
+  ])
+  const meta = buildSimulatedThreadMessageMetaById(state.history)
+  const [first, , last] = [...state.history].reverse()
 
-  assert.equal(lateState.audienceRunningLate, true)
-  assert.equal(lateState.audienceResponse, 'interested')
-
-  const { creatorMessages, audienceMessages } = buildSimulatedDmMessages(
-    draft,
-    lateState,
-  )
-  const creatorFollowUp = creatorMessages.find(
-    (message) => message.id === 'creator-follow-up',
-  )
-  const audienceFollowUp = audienceMessages.find(
-    (message) => message.id === 'audience-follow-up',
-  )
-
-  assert.ok(creatorFollowUp)
-  assert.match(creatorFollowUp.preview.content, /^⏰ Someone is running late/m)
-  assert.match(
-    creatorFollowUp.preview.content,
-    /@Sam is interested but running late for Helldivers 2\./,
-  )
-
-  // Running late no longer posts a separate audience acknowledgement reply; the
-  // invite anchor updates in place instead.
-  assert.equal(audienceFollowUp, undefined)
+  assert.equal(meta['creator-summary']?.sentAt, last?.occurredAt)
+  assert.notEqual(meta['creator-summary']?.sentAt, first?.occurredAt)
 })
+test('audience running-late flags the interested player and adds a line for the host', () => {
+  const { state, history } = playScenario([
+    'audience-interested',
+    'audience-running-late',
+  ])
 
+  assert.equal(state.audienceRunningLate, true)
+  assert.equal(state.audienceResponse, 'interested')
+
+  const { creatorMessages, audienceMessages } =
+    buildSimulatedCallToPlayMessagesForHistory(history)
+  const summary = creatorMessages.find(
+    (message) => message.id === 'creator-summary',
+  )
+
+  assert.match(updatesOf(summary) ?? '', /^⏰ Sam is running late/m)
+  assert.equal(
+    audienceMessages.some((message) => message.id === 'audience-follow-up'),
+    false,
+  )
+})
 test('the simulated invite prompt offers "I\'ll be late" once interested and clicking it flags late', () => {
   const initialState = buildInitialSimulatorDialogState({ draft, mode: 'live' })
   const interestedState = applySimulatorLifecycleAction(
@@ -402,11 +311,14 @@ test('delay revisions notify again, repeat estimates stay quiet, and passing cle
   )
   assert.equal(revised.history.length, late.history.length + 1)
   assert.equal(revised.audienceRunningLateMinutes, 30)
-  const { creatorMessages } = buildSimulatedDmMessages(draft, revised)
-  assert.ok(
-    creatorMessages.some((message) =>
-      message.preview.content.includes('about 30 minutes late'),
-    ),
+  const { creatorMessages } = buildSimulatedCallToPlayMessagesForHistory(
+    [...revised.history].reverse(),
+  )
+  assert.match(
+    updatesOf(
+      creatorMessages.find((message) => message.id === 'creator-summary'),
+    ) ?? '',
+    /^⏰ Sam is about 30 minutes late\./m,
   )
 
   const passed = applySimulatorLifecycleAction(revised, 'audience-pass', draft)

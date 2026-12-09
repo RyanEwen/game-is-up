@@ -1,6 +1,10 @@
 /** Builds current audience invitation payloads for both organizer and participant delivery. */
 import { NotificationType } from '../generated/prisma/client.js'
 import {
+  buildPlayIntentUpdatesBoxValue,
+  loadPlayIntentUpdatesLogEntries,
+} from './play-intent-updates-log.js'
+import {
   buildPlayIntentNotificationComponents,
   buildPlayIntentNotificationPromptPreview,
   resolveAudiencePlayIntentSummaryStatus,
@@ -56,6 +60,10 @@ export async function buildCurrentPlayIntentInvitationPayload(
     (user) => user.displayName,
   )
   const recipientMissingGames = missingGamesByUserId.get(friendUserId) ?? []
+  // The person's update log for this call, shown in the invite's box.
+  const updatesBox = buildPlayIntentUpdatesBoxValue(
+    await loadPlayIntentUpdatesLogEntries(playIntentId, friendUserId),
+  )
   const preview = buildPlayIntentNotificationPromptPreview({
     interestedCount: interestedUserLabels.length,
     interestedUserLabels,
@@ -95,6 +103,7 @@ export async function buildCurrentPlayIntentInvitationPayload(
       callCard: callCards.get(
         playIntentCallCardKey(playIntentId, friendUserId),
       ),
+      updatesBox,
     },
   })
   return {

@@ -292,21 +292,6 @@ test('non-member join acknowledgements point recipients to the invite instead of
   )
 })
 
-test('go-time confirmed previews use the clock emoji heading', () => {
-  const preview = buildPlayIntentNotificationPromptPreview({
-    notificationId: 'notification-1',
-    playIntentId: 'play-intent-1',
-    notificationType: NotificationType.SCHEDULED_PLAY_INTENT_CONFIRMED,
-    title: 'Call to Play',
-    body: 'Games: Helldivers 2\nWhen: Tonight',
-    creatorDiscordUserId: 'discord-creator-1',
-    creatorDisplayName: 'Ryan',
-  })
-
-  assert.match(preview.content, /^⏰ Go Time/m)
-  assert.doesNotMatch(preview.content, /^🎮 Go Time/m)
-})
-
 test('pass acknowledgements use a heading emoji that cannot be mistaken for the checkmark', () => {
   const preview = buildNotificationDirectMessagePreview({
     notificationId: 'notification-1',
@@ -349,7 +334,7 @@ for (const notificationType of [
   NotificationType.SCHEDULED_PLAY_INTENT_CONFIRMED,
   NotificationType.SCHEDULED_PLAY_INTENT_REMINDER,
 ] as const) {
-  test(`scheduled ${notificationType.toLowerCase()} previews keep go-time replies non-interactive`, () => {
+  test(`scheduled ${notificationType.toLowerCase()} rows preview as an Updates line, not a message`, () => {
     const preview = buildPlayIntentNotificationPromptPreview({
       notificationId: 'notification-1',
       playIntentId: 'play-intent-1',
@@ -362,14 +347,8 @@ for (const notificationType of [
     })
 
     assert.deepEqual(preview.components, [])
-    assert.match(
-      preview.content,
-      /See original invite above for details or to change your response\./,
-    )
-    assert.doesNotMatch(
-      preview.content,
-      /Use the buttons below if you want in\./,
-    )
+    assert.match(preview.content, /no message of its own/)
+    assert.match(preview.content, /Updates list/)
   })
 }
 

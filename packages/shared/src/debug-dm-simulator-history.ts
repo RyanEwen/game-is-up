@@ -2,17 +2,14 @@
 import {
   buildSimulatedAutoPlayDmMessages,
   buildSimulatedDmMessages,
-  buildSimulatorLaunchedGameActivityReplyPreview,
-  buildSimulatorUpdatedReplyPreview,
-  buildSimulatorVoiceChannelActivityReplyPreview,
   type SimulatedDmMessage,
 } from './debug-dm-simulator.js'
 import {
-  type SimulatedAutoPlayAction,
-  type SimulatedAutoPlayPromptSnapshot,
-  type SimulatedLifecycleAction,
+  buildSimulatedUpdateLines,
+  withSimulatedUpdatesField,
+} from './debug-dm-simulator-updates.js'
+import {
   type SimulatedLifecycleEntryWithAction,
-  type SimulatedLifecycleSnapshot,
   type SimulatedScenarioHistoryEntry,
   type SimulatedScenarioKind,
 } from './debug-dm-simulator-state.js'
@@ -63,127 +60,6 @@ function buildSimulatedMessagePreviewFingerprint(message: SimulatedDmMessage) {
   })
 }
 
-function buildSimulatedAudienceUpdateReplyMessages(
-  history: SimulatedLifecycleEntryWithAction[],
-) {
-  const latestEntry = history[history.length - 1]
-
-  if (
-    !latestEntry ||
-    latestEntry.stateSnapshot.stage === 'ended' ||
-    latestEntry.stateSnapshot.audienceThreadArchived
-  ) {
-    return []
-  }
-
-  return history
-    .filter(
-      (entry) =>
-        entry.action === 'scenario-updated' &&
-        Boolean(entry.stateSnapshot.latestAudienceUpdateFields?.length),
-    )
-    .map<SimulatedDmMessage>((entry) => ({
-      id: `audience-update-${entry.id}`,
-      label: 'Audience update reply',
-      preview: buildSimulatorUpdatedReplyPreview(
-        entry.stateSnapshot.latestAudienceUpdateFields ?? [],
-        {
-          requiresFreshResponse:
-            entry.stateSnapshot.latestAudienceUpdateRequiresFreshResponse,
-        },
-      ),
-      explanation: [
-        'Meaningful call edits add fresh update replies beneath the invite instead of overwriting the invite anchor.',
-        'Each update reply stays in the thread as a trail of changes while the invite above keeps the latest details.',
-      ],
-      isInteractive: false,
-    }))
-}
-
-function buildSimulatedCreatorActivityReplyMessages(
-  history: SimulatedLifecycleEntryWithAction[],
-) {
-  const latestEntry = history[history.length - 1]
-
-  if (
-    !latestEntry ||
-    latestEntry.stateSnapshot.stage === 'ended' ||
-    latestEntry.stateSnapshot.creatorThreadArchived
-  ) {
-    return []
-  }
-
-  return history
-    .filter(
-      (entry) =>
-        entry.action === 'audience-joined-voice' ||
-        entry.action === 'audience-launched-game',
-    )
-    .map<SimulatedDmMessage>((entry) => ({
-      id: `creator-activity-${entry.id}`,
-      label:
-        entry.action === 'audience-joined-voice'
-          ? 'Creator voice activity reply'
-          : 'Creator game activity reply',
-      preview:
-        entry.action === 'audience-joined-voice'
-          ? buildSimulatorVoiceChannelActivityReplyPreview({
-              actorName: entry.draftSnapshot.audienceName,
-            })
-          : buildSimulatorLaunchedGameActivityReplyPreview({
-              actorName: entry.draftSnapshot.audienceName,
-              gameTitle: entry.draftSnapshot.gameTitle,
-            }),
-      explanation: [
-        'This dangling reply notifies the creator when an interested audience member starts joining or launching the live session.',
-        'It should disappear with the rest of the dangling thread replies once the call ends.',
-      ],
-      isInteractive: false,
-    }))
-}
-
-function buildSimulatedAudienceActivityReplyMessages(
-  history: SimulatedLifecycleEntryWithAction[],
-) {
-  const latestEntry = history[history.length - 1]
-
-  if (
-    !latestEntry ||
-    latestEntry.stateSnapshot.stage === 'ended' ||
-    latestEntry.stateSnapshot.audienceThreadArchived
-  ) {
-    return []
-  }
-
-  return history
-    .filter(
-      (entry) =>
-        entry.action === 'creator-joined-voice' ||
-        entry.action === 'creator-launched-game',
-    )
-    .map<SimulatedDmMessage>((entry) => ({
-      id: `audience-activity-${entry.id}`,
-      label:
-        entry.action === 'creator-joined-voice'
-          ? 'Audience voice activity reply'
-          : 'Audience game activity reply',
-      preview:
-        entry.action === 'creator-joined-voice'
-          ? buildSimulatorVoiceChannelActivityReplyPreview({
-              actorName: entry.draftSnapshot.creatorName,
-            })
-          : buildSimulatorLaunchedGameActivityReplyPreview({
-              actorName: entry.draftSnapshot.creatorName,
-              gameTitle: entry.draftSnapshot.gameTitle,
-            }),
-      explanation: [
-        'This dangling reply notifies interested audience members when the creator starts joining or launching the live session.',
-        'It should disappear with the rest of the dangling thread replies once the call ends.',
-      ],
-      isInteractive: false,
-    }))
-}
-
 export function buildSimulatedCallToPlayMessagesForHistory(
   history: SimulatedLifecycleEntryWithAction[],
 ) {
@@ -206,16 +82,21 @@ export function buildSimulatedCallToPlayMessagesForHistory(
     nextEntryId: 0,
   })
 
+  // Events are lines in each live message's Updates list, not replies.
+  const creatorLines = buildSimulatedUpdateLines(history, 'creator')
+  const audienceLines = buildSimulatedUpdateLines(history, 'audience')
+
   return {
-    creatorMessages: [
-      ...messages.creatorMessages,
-      ...buildSimulatedCreatorActivityReplyMessages(history),
-    ],
-    audienceMessages: [
-      ...messages.audienceMessages,
-      ...buildSimulatedAudienceUpdateReplyMessages(history),
-      ...buildSimulatedAudienceActivityReplyMessages(history),
-    ],
+    creatorMessages: messages.creatorMessages.map((message) =>
+      message.id === 'creator-summary'
+        ? withSimulatedUpdatesField(message, creatorLines)
+        : message,
+    ),
+    audienceMessages: messages.audienceMessages.map((message) =>
+      message.id === 'audience-anchor'
+        ? withSimulatedUpdatesField(message, audienceLines)
+        : message,
+    ),
   }
 }
 
@@ -245,55 +126,41 @@ function buildSimulatedMessagesForHistory(
   return [...messages.promptMessages, ...messages.createdCallMessages]
 }
 
+/**
+ * Whether a change to a message is a re-send (it moves to the bottom of the
+ * chat) rather than an in-place edit: a live message is re-sent when the
+ * event added a line to its Updates list.
+ */
 function shouldTreatSimulatorMessageChangeAsReplacement(options: {
   scenarioKind: SimulatedScenarioKind
   messageId: string
-  action: SimulatedLifecycleAction | SimulatedAutoPlayAction
-  previousState: SimulatedLifecycleSnapshot | SimulatedAutoPlayPromptSnapshot
-  nextState: SimulatedLifecycleSnapshot | SimulatedAutoPlayPromptSnapshot
+  previousHistory: SimulatedScenarioHistoryEntry[]
+  nextHistory: SimulatedScenarioHistoryEntry[]
 }) {
   if (options.scenarioKind !== 'call-to-play') {
     return false
   }
 
-  const previousState = options.previousState as SimulatedLifecycleSnapshot
-  const nextState = options.nextState as SimulatedLifecycleSnapshot
+  const side =
+    options.messageId === 'creator-summary'
+      ? 'creator'
+      : options.messageId === 'audience-anchor'
+        ? 'audience'
+        : null
 
-  if (options.messageId !== 'creator-follow-up') {
-    if (options.messageId === 'audience-follow-up') {
-      if (
-        (options.action === 'creator-start-now' ||
-          options.action === 'creator-check-in-confirmed') &&
-        nextState.stage === 'confirmed' &&
-        nextState.audienceResponse !== 'pass'
-      ) {
-        return true
-      }
-    }
-
-    return false
-  }
-
-  if (options.action === 'audience-running-late') {
-    return (
-      nextState.audienceRunningLate &&
-      (!previousState.audienceRunningLate ||
-        previousState.audienceRunningLateMinutes !==
-          nextState.audienceRunningLateMinutes)
-    )
-  }
-
-  if (
-    options.action !== 'audience-interested' &&
-    options.action !== 'audience-pass'
-  ) {
+  if (!side) {
     return false
   }
 
   return (
-    previousState.audienceResponse != null &&
-    nextState.audienceResponse != null &&
-    previousState.audienceResponse !== nextState.audienceResponse
+    buildSimulatedUpdateLines(
+      options.nextHistory as SimulatedLifecycleEntryWithAction[],
+      side,
+    ).length >
+    buildSimulatedUpdateLines(
+      options.previousHistory as SimulatedLifecycleEntryWithAction[],
+      side,
+    ).length
   )
 }
 
@@ -306,8 +173,9 @@ export function buildSimulatedThreadMessageMetaById(
     return {}
   }
 
-  let previousEntry = chronologicalHistory[0]!
-  const initialMessages = buildSimulatedMessagesForHistory([previousEntry])
+  const initialMessages = buildSimulatedMessagesForHistory([
+    chronologicalHistory[0]!,
+  ])
   let previousMessageFingerprints = new Map<string, string>(
     initialMessages.map((message) => [
       message.id,
@@ -353,9 +221,8 @@ export function buildSimulatedThreadMessageMetaById(
           shouldTreatSimulatorMessageChangeAsReplacement({
             scenarioKind: entry.scenarioKind,
             messageId,
-            action: entry.action,
-            previousState: previousEntry.stateSnapshot,
-            nextState: entry.stateSnapshot,
+            previousHistory: chronologicalHistory.slice(0, index),
+            nextHistory: chronologicalHistory.slice(0, index + 1),
           })
         ) {
           messageMetaById[messageId] = {
@@ -372,7 +239,6 @@ export function buildSimulatedThreadMessageMetaById(
       }
     }
 
-    previousEntry = entry
     previousMessageFingerprints = nextMessageFingerprints
   }
 

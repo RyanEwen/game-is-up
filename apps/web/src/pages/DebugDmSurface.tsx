@@ -748,7 +748,7 @@ export function DmLifecycleSimulatorDialog({
           infoLines: [
             'The creator keeps one retained summary message that updates in place.',
             'Scheduled calls can also produce a separate go-time check-in prompt before the creator confirms the session is still on.',
-            'Separate creator replies should only announce audience changes or other live-session activity such as launches and voice joins.',
+            "Audience answers, launches and voice joins are lines in the summary's Updates list, and each re-sends it.",
           ],
           emptyTitle: state?.creatorThreadArchived
             ? 'Creator thread archived'
@@ -781,8 +781,8 @@ export function DmLifecycleSimulatorDialog({
           badgeLabel: committedDraft?.audienceName ?? 'Audience',
           infoLines: [
             'The invite stays as the anchor for the whole audience lifecycle.',
-            'Responses update the invite in place with a momentary button confirmation instead of a separate acknowledgement reply; meaningful call edits and live-session nudges still add fresh replies under the invite.',
-            'The go-time reply should stay retained, while update replies stack as a trail beneath the anchor.',
+            'Answers update the invite in place with a momentary button confirmation.',
+            'Go time, call changes and live activity are lines in its Updates list; each re-sends the invite, so it moves to the bottom.',
           ],
           emptyTitle: state?.audienceThreadArchived
             ? 'Audience thread archived'

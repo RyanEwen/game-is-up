@@ -3,7 +3,6 @@ import {
   buildPlayIntentPlayersFieldValue,
   type PlayIntentPlayer,
 } from './play-intent-players.js'
-import { formatRunningLateLabel } from './running-late.js'
 import {
   buildAutoPlayInactiveObservationClosedReason,
   buildDecoratedSectionHeading,
@@ -635,47 +634,6 @@ export function buildSimulatorAudienceInvitePreview(
   }
 }
 
-function formatSimulatedUpdatedFieldChange(field: string) {
-  switch (field) {
-    case 'time':
-      return 'Timing changed.'
-    case 'game selection':
-      return 'Games changed.'
-    case 'audience':
-      return 'Audience changed.'
-    case 'note':
-      return 'Note changed.'
-    default:
-      return `${field.charAt(0).toUpperCase()}${field.slice(1)} changed.`
-  }
-}
-
-export function buildSimulatorUpdatedReplyPreview(
-  updatedFields: string[],
-  options: {
-    requiresFreshResponse?: boolean
-  } = {},
-): SimulatorDebugDmPreview {
-  return {
-    content: buildSimulatorPlainMessage(
-      'ℹ️ Call Updated',
-      [
-        ...updatedFields.map(formatSimulatedUpdatedFieldChange),
-        ...(options.requiresFreshResponse
-          ? [
-              'Your previous response was cleared because the timing or games changed.',
-            ]
-          : []),
-      ],
-      options.requiresFreshResponse
-        ? 'Use the buttons on the original invite above to respond again.'
-        : 'The original invite above now shows the latest details.',
-    ),
-    embeds: [],
-    buttonRows: [],
-  }
-}
-
 export function buildSimulatorAudienceFollowUpPreview(
   draft: SimulatedScenarioDraft,
   state: SimulatedLifecycleState,
@@ -696,38 +654,8 @@ export function buildSimulatorAudienceFollowUpPreview(
     }
   }
 
-  // Response acknowledgements ("You're In" / "Can't Make It" / "Running Late")
-  // are no longer sent as a separate reply. The invite anchor above updates in
-  // place and the pressed button shows a momentary confirmation instead, so the
-  // only audience-side replies that remain are the go-time broadcast and the
-  // ended notice for an unanswered invite.
-  if (state.stage === 'confirmed' && state.hasGoTimeBroadcast) {
-    if (state.audienceResponse === 'pass') {
-      return null
-    }
-
-    if (state.audienceResponse === 'interested') {
-      return {
-        content: buildSimulatorPlainMessage('⏰ Go Time', [
-          `${draft.creatorName} confirmed the session is starting now.`,
-          'See original invite above for details or to change your response.',
-        ]),
-        embeds: [],
-        buttonRows: [],
-      }
-    }
-
-    return {
-      content: buildSimulatorPlainMessage(
-        '⏰ Go Time',
-        [`${draft.creatorName} confirmed this session is still on.`],
-        'See original invite above for details or to change your response.',
-      ),
-      embeds: [],
-      buttonRows: [],
-    }
-  }
-
+  // Go time and every other event is a line in the invite's Updates list
+  // (see debug-dm-simulator-updates.ts), so only the ended notice remains.
   return null
 }
 
@@ -785,78 +713,6 @@ export function buildSimulatorCreatorCheckInPreview(
   }
 }
 
-export function buildSimulatorCreatorFollowUpPreview(
-  draft: SimulatedScenarioDraft,
-  state: SimulatedLifecycleState,
-): SimulatorDebugDmPreview | null {
-  if (state.audienceResponse == null || state.stage === 'ended') {
-    return null
-  }
-
-  if (state.audienceResponse === 'interested' && state.audienceRunningLate) {
-    return {
-      content: buildSimulatorPlainMessage('⏰ Someone is running late', [
-        `@${draft.audienceName} is interested but ${formatRunningLateLabel(state.audienceRunningLateMinutes).toLowerCase()} for ${draft.gameTitle}.`,
-      ]),
-      embeds: [],
-      buttonRows: [],
-    }
-  }
-
-  return {
-    content: buildSimulatorPlainMessage(
-      state.audienceResponse === 'interested'
-        ? '✅ Someone is interested'
-        : "❌ Someone can't make it",
-      [
-        state.audienceResponse === 'interested'
-          ? `@${draft.audienceName} is interested in playing ${draft.gameTitle}.`
-          : `@${draft.audienceName} can't make it for ${draft.gameTitle}.`,
-      ],
-    ),
-    embeds: [],
-    buttonRows: [],
-  }
-}
-
-export function buildSimulatorVoiceChannelActivityReplyPreview(options: {
-  actorName: string
-  voiceChannelName?: string | null
-}): SimulatorDebugDmPreview {
-  const channelLabel = options.voiceChannelName
-    ? `the voice channel ${options.voiceChannelName}`
-    : 'the voice channel'
-
-  return {
-    content: buildSimulatorPlainMessage(
-      '🎙 Someone joined the voice channel',
-      [
-        `@${options.actorName} just joined ${channelLabel} for this call to play.`,
-      ],
-      'The retained call summary above still has the latest details.',
-    ),
-    embeds: [],
-    buttonRows: [],
-  }
-}
-
-export function buildSimulatorLaunchedGameActivityReplyPreview(options: {
-  actorName: string
-  gameTitle: string
-}): SimulatorDebugDmPreview {
-  return {
-    content: buildSimulatorPlainMessage(
-      '🎮 Someone launched the game',
-      [
-        `@${options.actorName} just launched ${options.gameTitle} for this call to play.`,
-      ],
-      'The retained call summary above still has the latest details.',
-    ),
-    embeds: [],
-    buttonRows: [],
-  }
-}
-
 export function buildSimulatedDmMessages(
   draft: SimulatedScenarioDraft,
   state: SimulatedLifecycleState,
@@ -873,7 +729,7 @@ export function buildSimulatedDmMessages(
       preview: buildSimulatorCreatorSummaryPreview(draft, state),
       explanation: [
         'This stays as the main creator control surface and updates in place across the simulated lifecycle.',
-        'The separate creator reply below should only carry audience-change notifications, not duplicate this summary.',
+        'Audience answers, voice joins and launches are lines in its Updates list; each one re-sends the summary so the push shows just that line.',
       ],
       isInteractive: true,
     })
@@ -900,27 +756,6 @@ export function buildSimulatedDmMessages(
     })
   }
 
-  const creatorFollowUpPreview = buildSimulatorCreatorFollowUpPreview(
-    draft,
-    state,
-  )
-
-  if (creatorFollowUpPreview && !state.creatorThreadArchived) {
-    creatorMessages.push({
-      id: 'creator-follow-up',
-      label:
-        state.stage === 'confirmed'
-          ? 'Creator audience status reply'
-          : 'Creator interest notification',
-      preview: creatorFollowUpPreview,
-      explanation: [
-        "This is the creator-side per-audience status reply, such as “Someone is interested” or “Someone can't make it.”",
-        'Quiet recovery can reuse the same message, but flips between interested and pass should be treated as a fresh creator notification so Discord notifies the creator again. It disappears once the call ends while the retained summary above remains.',
-      ],
-      isInteractive: false,
-    })
-  }
-
   const audienceMessages: SimulatedDmMessage[] = []
 
   if (!state.audienceThreadArchived) {
@@ -930,7 +765,7 @@ export function buildSimulatedDmMessages(
       preview: buildSimulatorAudienceInvitePreview(draft, state),
       explanation: [
         'This is the original invite anchor and should remain present for the whole lifecycle.',
-        'Response changes should update this message in place rather than replacing it with acknowledgement-only copy.',
+        'Answers update it in place; go time, call changes and live activity add a line to its Updates list and re-send it.',
       ],
       isInteractive: true,
     })
@@ -941,14 +776,11 @@ export function buildSimulatedDmMessages(
   if (followUpPreview && !state.audienceThreadArchived) {
     audienceMessages.push({
       id: 'audience-follow-up',
-      label:
-        state.stage === 'confirmed'
-          ? 'Audience go-time reply'
-          : 'Audience ended notice',
+      label: 'Audience ended notice',
       preview: followUpPreview,
       explanation: [
-        'This is the retained audience-side go-time reply beneath the original invite, or the ended notice when the call ends before the recipient answers.',
-        'Response acknowledgements ("You\'re In" / "Passed for Now" / "Running Late") are no longer sent as a separate reply: the invite above updates in place and the pressed button shows a momentary confirmation instead.',
+        'The ended notice for an invite that was never answered.',
+        'Everything else (go time, call changes, answers, voice joins, launches) is a line in the Updates list on the invite, which is re-sent so the push shows just that line.',
       ],
       isInteractive: false,
     })

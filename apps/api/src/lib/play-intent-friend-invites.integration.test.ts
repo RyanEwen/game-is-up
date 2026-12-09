@@ -336,7 +336,8 @@ test('participant invitation authorization, concurrency, access, and edit persis
       },
     } as unknown as ButtonInteraction
     await handlePlayIntentFriendInviteInteraction(dmOpen)
-    assert.match(dmReplies.at(-1)?.content ?? '', /Choose one/)
+    // Panels are cards, so their text can sit in the components.
+    assert.match(JSON.stringify(dmReplies.at(-1)), /Choose one/)
     assert.ok(JSON.stringify(dmReplies.at(-1)?.components).includes(friend.id))
     assert.ok(
       !JSON.stringify(dmReplies.at(-1)?.components).includes(blocked.id),
@@ -398,7 +399,7 @@ test('participant invitation authorization, concurrency, access, and edit persis
       },
     } as unknown as StringSelectMenuInteraction
     await handlePlayIntentFriendInviteInteraction(staleSelect)
-    assert.match(dmReplies.at(-1)?.content ?? '', /disabled/)
+    assert.match(JSON.stringify(dmReplies.at(-1)), /disabled/)
     assert.equal(
       await prisma.playIntentParticipantInvite.count({
         where: { playIntentId: call.id },
@@ -623,7 +624,7 @@ test('participant invitation authorization, concurrency, access, and edit persis
       fetchReply: async () => ({ components: [] }),
     } as unknown as StringSelectMenuInteraction
     await handlePlayIntentFriendInviteInteraction(selectInteraction)
-    assert.match(selectReplies.at(-1)?.content ?? '', /Friend invited/)
+    assert.match(JSON.stringify(selectReplies.at(-1)), /Friend invited/)
     assert.equal(
       await prisma.playIntentParticipantInvite.count({
         where: { playIntentId: call.id, inviteeUserId: other.id },

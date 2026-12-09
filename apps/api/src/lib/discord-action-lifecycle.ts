@@ -131,16 +131,44 @@ async function withCallCardImage(
   }
 }
 
+/** Discord's "Unknown Message" (10008): the message no longer exists. */
+function isUnknownMessageError(error: unknown) {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code: unknown }).code === 10008
+  )
+}
+
 /** Update the source message after either a fresh click or an early acknowledgement. */
 export async function updateDiscordActionMessage(
   interaction: ComponentInteraction,
   updatePayload: DiscordActionMessageUpdate,
 ) {
   const payload = await withCallCardImage(updatePayload)
-  if (interaction.replied || interaction.deferred) {
-    await interaction.editReply(payload)
-  } else if (!interaction.isModalSubmit() || interaction.isFromMessage()) {
-    await interaction.update(payload)
+  try {
+    if (interaction.replied || interaction.deferred) {
+      await interaction.editReply(payload)
+    } else if (!interaction.isModalSubmit() || interaction.isFromMessage()) {
+      await interaction.update(payload)
+    }
+  } catch (error) {
+    // The tapped copy was replaced by a newer one (a live call message is
+    // re-sent on each update). The action itself still counts; the caller
+    // refreshes the live copy, so there is nothing to show here.
+    if (isUnknownMessageError(error)) {
+      // Still acknowledge the tap, or Discord reports it as failed.
+      if (
+        !interaction.replied &&
+        !interaction.deferred &&
+        !interaction.isModalSubmit()
+      ) {
+        await interaction.deferUpdate().catch(() => undefined)
+      }
+      return
+    }
+    throw error
   }
   const state = interaction.message
     ? discordActionStates.get(interaction.message.id)

@@ -25,7 +25,7 @@ import {
   formatVoiceChannelJoinedSystemNotification,
   type SystemNotificationCopy,
 } from './play-intent-system-notifications.js'
-import { syncPlayIntentUpdatesLogDirectMessage } from './play-intent-updates-log.js'
+import { announcePlayIntentUpdate } from './play-intent-notification-responses.js'
 
 const replyAnchorNotificationTypes = [
   NotificationType.FRIEND_PLAYING,
@@ -212,9 +212,9 @@ async function deliverSystemNotifications(options: {
   notifications: CreatedSystemNotification[]
   recipientDiscordUserIdByUserId: Map<string, string>
 }) {
-  // Each activity event lands as a new entry in the recipient's per-intent
-  // updates-log DM, which is deleted and re-sent so Discord raises a fresh
-  // push notification. Delivery timestamps are recorded by the log sync.
+  // Each activity event lands in the recipient's update log, shown in the box
+  // on their live call message, which is re-sent with just this event as its
+  // text so Discord raises a push for it alone.
   await Promise.all(
     options.notifications.flatMap((notification) => {
       const discordUserId = options.recipientDiscordUserIdByUserId.get(
@@ -226,10 +226,11 @@ async function deliverSystemNotifications(options: {
       }
 
       return [
-        syncPlayIntentUpdatesLogDirectMessage({
+        announcePlayIntentUpdate({
           playIntentId: notification.playIntentId,
           recipientUserId: notification.userId,
           discordUserId,
+          event: notification,
         }),
       ]
     }),

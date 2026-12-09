@@ -1,12 +1,17 @@
 /**
- * Single per-recipient "updates log" Discord DM for an active call to play.
+ * Per-recipient update log for an active call to play.
  *
  * Every SYSTEM update on a play intent (interest confirmed, pass, running
- * late, voice-channel join, game launch) lands in one DM per
- * (playIntentId, recipientUserId) that lists all updates newest-first,
- * instead of one DM per event.
+ * late, voice-channel join, game launch) is one entry in a per-(call,
+ * person) log. The log is normally shown as the "Updates" list in the box
+ * on that person's live call message (their invite, or the host's summary):
+ * `loadPlayIntentUpdatesLogEntries` and `buildPlayIntentUpdatesBoxValue`
+ * feed that box, and `buildPlayIntentUpdateEventLine` is the text a re-send
+ * leads with (`announcePlayIntentUpdate` in
+ * `play-intent-notification-responses.ts`).
  *
- * Invariants:
+ * The separate log DM below is a fallback for someone with no tracked live
+ * message. Invariants of that DM:
  * - The log DM's channel/message ids are tracked on exactly one SYSTEM
  *   notification row for the pair (the newest entry). All other SYSTEM rows
  *   keep null DM refs so the sweep/archive/prune flows see a single tracked
@@ -119,7 +124,7 @@ export async function getCreatorPlayIntentSummaryReplyReference(
 }
 
 /** Reply reference pointing at the recipient's newest tracked invite/go-time DM. */
-export async function getAudiencePlayIntentReplyReference(
+async function getAudiencePlayIntentReplyReference(
   playIntentId: string,
   userId: string,
 ) {
@@ -174,6 +179,72 @@ function formatUpdatesLogEntryLine(entry: PlayIntentUpdatesLogEntry) {
   const line = timestampLabel ? `${timestampLabel} — ${body}` : body
 
   return decoration ? `${decoration} ${line}` : line
+}
+
+/**
+ * One update as the box's list line: its emoji, its time in the recipient's
+ * timezone, then what happened. Plain text with no dashes, since the box sits
+ * on a message that also raises push notifications.
+ */
+function formatUpdatesBoxLine(entry: PlayIntentUpdatesLogEntry) {
+  const decoration = extractTitleDecoration(entry.title)
+  const body = entry.body.replace(/\s*\n\s*/gu, ' ').trim()
+  const timestampLabel = entry.timestampLabel?.trim()
+  const line = timestampLabel ? `${timestampLabel} · ${body}` : body
+
+  return decoration ? `${decoration} ${line}` : line
+}
+
+/** Discord's limit on an embed field's value. */
+const embedFieldValueLimit = 1024
+
+/**
+ * The "Updates" list for the box under a call's picture: every update,
+ * newest first, trimmed to fit one embed field with a count of the rest.
+ *
+ * @returns The field value, or null when there are no updates yet.
+ */
+export function buildPlayIntentUpdatesBoxValue(
+  entries: PlayIntentUpdatesLogEntry[],
+) {
+  if (entries.length === 0) {
+    return null
+  }
+
+  const lines = entries.map(formatUpdatesBoxLine)
+  const kept: string[] = []
+
+  for (const [index, line] of lines.entries()) {
+    const remaining = lines.length - index - 1
+    const moreLine = remaining > 0 ? `...and ${remaining} earlier` : ''
+    const candidate = [...kept, line].join('\n')
+
+    // Leave room for the "...and N earlier" line if this is not the last.
+    if (
+      candidate.length + (moreLine ? moreLine.length + 1 : 0) >
+      embedFieldValueLimit
+    ) {
+      const hidden = lines.length - kept.length
+      return [...kept, `...and ${hidden} earlier`].join('\n')
+    }
+
+    kept.push(line)
+  }
+
+  return kept.join('\n')
+}
+
+/**
+ * An update as a message's text, which is what the push notification shows:
+ * its emoji and what happened, with no time (the notification has its own).
+ */
+export function buildPlayIntentUpdateEventLine(
+  entry: PlayIntentUpdatesLogEntry,
+) {
+  const decoration = extractTitleDecoration(entry.title)
+  const body = entry.body.replace(/\s*\n\s*/gu, ' ').trim()
+
+  return decoration ? `${decoration} ${body}` : body
 }
 
 const respondCallToActionLine =
@@ -353,6 +424,18 @@ async function getUpdatesLogState(
       `${playIntentId}:${recipientUserId}`,
     ),
   }
+}
+
+/**
+ * Everyone's update log for one call as seen by one person: their SYSTEM
+ * entries newest first, stamped in their timezone. Feeds the "Updates" list
+ * in the box on their live call message.
+ */
+export async function loadPlayIntentUpdatesLogEntries(
+  playIntentId: string,
+  recipientUserId: string,
+) {
+  return (await getUpdatesLogState(playIntentId, recipientUserId)).entries
 }
 
 function collectTrackedMessages(rows: UpdatesLogNotificationRow[]) {

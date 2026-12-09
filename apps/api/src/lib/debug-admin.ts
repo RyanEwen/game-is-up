@@ -44,6 +44,7 @@ import {
 } from './play-intent-notification-responses.js'
 import { callToPlayEndedSystemNotification } from './play-intent-system-notifications.js'
 import {
+  buildPlayIntentUpdatesBoxValue,
   buildPlayIntentUpdatesLogEntry,
   getPendingResponsePlayIntentPairKeys,
   type PlayIntentUpdatesLogEntry,
@@ -229,10 +230,21 @@ function buildCreatorSummaryRevisions(
       runningLateMinutes?: number | null
       deliveredAt: Date | null
       createdAt: Date
+      title: string
+      body: string
     }>
   },
   now: Date,
 ) {
+  // The host's own update log, newest first, as their summary's box lists it.
+  const hostLogRows = intent.notifications
+    .filter(
+      (notification) =>
+        notification.type === NotificationType.SYSTEM &&
+        notification.userId === intent.userId &&
+        notification.title !== callToPlayEndedSystemNotification.title,
+    )
+    .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
   const revisionTimestamps = new Set<number>([intent.createdAt.getTime()])
 
   for (const notification of intent.notifications) {
@@ -282,6 +294,13 @@ function buildCreatorSummaryRevisions(
             intent.expiresAt > currentTime
               ? buildDebugPlayIntentCallCardUrl(intent.id, intent.userId)
               : null,
+          updatesBox: buildPlayIntentUpdatesBoxValue(
+            hostLogRows
+              .filter((row) => row.createdAt <= currentTime)
+              .map((row) =>
+                buildPlayIntentUpdatesLogEntry(row, intent.user.timezoneId),
+              ),
+          ),
         })
 
         return {
@@ -1167,6 +1186,8 @@ export async function buildDebugAdminSnapshot() {
             responseChoice: notification.responseChoice,
             deliveredAt: notification.deliveredAt,
             createdAt: notification.createdAt,
+            title: notification.title,
+            body: notification.body,
           })),
         },
         now,
@@ -1287,8 +1308,16 @@ export async function buildDebugAdminSnapshot() {
       notification.playIntentId &&
       notification.title !== callToPlayEndedSystemNotification.title,
   )
+  // Invites show the same log in their box, so their pairs need entries too.
   const systemLogPairKeys = new Set(
-    systemLogNotifications.map(
+    [
+      ...systemLogNotifications,
+      ...recentNotifications.filter(
+        (notification) =>
+          notification.type === NotificationType.FRIEND_PLAYING &&
+          notification.playIntentId,
+      ),
+    ].map(
       (notification) => `${notification.playIntentId}:${notification.user.id}`,
     ),
   )
@@ -1299,17 +1328,12 @@ export async function buildDebugAdminSnapshot() {
   let systemLogPendingResponsePairKeys = new Set<string>()
 
   if (systemLogPairKeys.size > 0) {
+    // Pair keys are "callId:userId"; they cover log rows and invites alike.
     const systemLogPlayIntentIds = [
-      ...new Set(
-        systemLogNotifications.map(
-          (notification) => notification.playIntentId as string,
-        ),
-      ),
+      ...new Set([...systemLogPairKeys].map((key) => key.split(':')[0]!)),
     ]
     const systemLogRecipientUserIds = [
-      ...new Set(
-        systemLogNotifications.map((notification) => notification.user.id),
-      ),
+      ...new Set([...systemLogPairKeys].map((key) => key.split(':')[1]!)),
     ]
     const [systemLogRows, systemLogRecipientTimezoneRows, pendingPairKeys] =
       await Promise.all([
@@ -1591,6 +1615,15 @@ export async function buildDebugAdminSnapshot() {
                                 ),
                               )
                             : undefined,
+                        // The invite's box carries the recipient's update log.
+                        updatesBox:
+                          notification.type === NotificationType.FRIEND_PLAYING
+                            ? buildPlayIntentUpdatesBoxValue(
+                                systemLogEntriesByPairKey.get(
+                                  `${playIntent.id}:${notification.user.id}`,
+                                ) ?? [],
+                              )
+                            : null,
                       }
                     : undefined,
                 })

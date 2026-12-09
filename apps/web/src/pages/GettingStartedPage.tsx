@@ -411,9 +411,11 @@ export function GettingStartedPage() {
         >
           <Typography level="body-md">
             If the creator changes the time or games, the picture says what
-            changed. Updates such as someone joining or running late arrive as
-            one short running log under the invite, not a flood of DMs. The
-            app&apos;s Play tab always has the latest too.
+            changed. Updates such as someone joining or running late are listed
+            under <strong>Updates</strong> on your invite, which moves to the
+            bottom of the chat with each one. Its notification shows just the
+            new update, never a repeat of the earlier ones. The app&apos;s Play
+            tab always has the latest too.
           </Typography>
           <GuideTip>
             Invited to a game you don&apos;t own? It&apos;s marked on the cover,

@@ -134,6 +134,7 @@ export const steamLibraryImportAccountSchema = z.object({
 export * from './play-intent-update-effects.js'
 export * from './debug-dm-simulator-state.js'
 export * from './debug-dm-simulator-history.js'
+export * from './debug-dm-simulator-updates.js'
 export * from './discord-formatting.js'
 export * from './play-intent-note.js'
 export * from './play-intent-players.js'

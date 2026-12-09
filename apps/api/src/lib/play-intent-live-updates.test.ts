@@ -1,0 +1,289 @@
+/**
+ * The live call message's update log: the box's "Updates" list, the event
+ * line a re-send leads with, and the per-person queue that keeps a re-send
+ * and an edit from overlapping.
+ */
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { APIEmbed } from 'discord.js'
+import { NotificationType } from '../generated/prisma/client.js'
+import {
+  buildPlayIntentUpdateEventLine,
+  buildPlayIntentUpdatesBoxValue,
+} from './play-intent-updates-log.js'
+import { buildPlayIntentNotificationPromptPreview } from './play-intent-notification-responses.js'
+import {
+  buildCallChangedCallEventBody,
+  buildGoTimeCallEventBody,
+  buildJoinServerCallEventBody,
+  callEventTitles,
+  goTimeCallEventTitle,
+} from './play-intent-call-events.js'
+import {
+  liveCallMessageKey,
+  resendLiveCallMessageSteps,
+  withLiveCallMessageQueue,
+} from './live-call-message.js'
+
+const entry = (title: string, body: string, timestampLabel: string) => ({
+  title,
+  body,
+  timestampLabel,
+})
+
+test('the Updates list shows every update newest first, with emoji and time', () => {
+  const value = buildPlayIntentUpdatesBoxValue([
+    entry(
+      '🎙 Someone joined the voice channel',
+      'Mike joined voice.',
+      'Tue 7:45pm',
+    ),
+    entry('✅ Another player is interested', 'Mike is in.', 'Tue 7:12pm'),
+  ])
+
+  assert.equal(
+    value,
+    '🎙 Tue 7:45pm · Mike joined voice.\n✅ Tue 7:12pm · Mike is in.',
+  )
+})
+
+test('an empty log has no Updates list at all', () => {
+  assert.equal(buildPlayIntentUpdatesBoxValue([]), null)
+})
+
+test('a long log is trimmed to one embed field, counting the rest', () => {
+  const entries = Array.from({ length: 40 }, (_, index) =>
+    entry(
+      '✅ Another player is interested',
+      `Player number ${index} is interested in playing a game.`,
+      'Tue 7:12pm',
+    ),
+  )
+  const value = buildPlayIntentUpdatesBoxValue(entries)!
+
+  assert.ok(value.length <= 1024)
+  assert.match(value, /\.\.\.and \d+ earlier$/)
+  assert.ok(value.startsWith('✅ Tue 7:12pm · Player number 0'))
+})
+
+test("the event line is just the update's emoji and what happened", () => {
+  assert.equal(
+    buildPlayIntentUpdateEventLine(
+      entry(
+        '🎮 Someone launched the game',
+        'Ryan launched Battlefield 6.',
+        'Tue 7:48pm',
+      ),
+    ),
+    '🎮 Ryan launched Battlefield 6.',
+  )
+})
+
+test("the invite's box carries the Updates list", () => {
+  const preview = buildPlayIntentNotificationPromptPreview({
+    notificationId: 'notification-1',
+    notificationType: NotificationType.FRIEND_PLAYING,
+    title: 'Call to Play',
+    body: 'When: Tonight',
+    intentDetails: {
+      headline: 'Raid night',
+      players: [],
+      updatesBox: '✅ Tue 7:12pm · Mike is in.',
+      callCard: {
+        host: { name: 'Ryan', avatarUrl: null },
+        title: 'Raid night',
+        when: null,
+        voice: null,
+        games: [],
+        audience: { summary: '', players: [] },
+        steps: null,
+        currentStep: null,
+      },
+    },
+  })
+  const fields = (
+    preview.callCard?.compactEmbeds as { toJSON(): APIEmbed }[]
+  ).flatMap((embed) => embed.toJSON().fields ?? [])
+
+  assert.deepEqual(
+    fields.find((field) => field.name === 'Updates')?.value,
+    '✅ Tue 7:12pm · Mike is in.',
+  )
+})
+
+test('work for one person runs in order, even when queued at once', async () => {
+  const order: string[] = []
+  const key = liveCallMessageKey('call-1', 'user-1')
+  const slow = withLiveCallMessageQueue(key, async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    order.push('re-send')
+  })
+  const fast = withLiveCallMessageQueue(key, async () => {
+    order.push('edit')
+  })
+
+  await Promise.all([slow, fast])
+  assert.deepEqual(order, ['re-send', 'edit'])
+})
+
+test('a failed task does not block the next one for that person', async () => {
+  const key = liveCallMessageKey('call-2', 'user-1')
+  const failing = withLiveCallMessageQueue(key, async () => {
+    throw new Error('Discord said no')
+  })
+  const next = withLiveCallMessageQueue(key, async () => 'ran')
+
+  await assert.rejects(failing)
+  assert.equal(await next, 'ran')
+})
+
+test('a re-send sends the event, stores the new copy, deletes the old one, then restores the heading', async () => {
+  const calls: string[] = []
+  const live = { channelId: 'dm-1', messageId: 'new-1' }
+  const result = await resendLiveCallMessageSteps({
+    send: async () => {
+      calls.push('send')
+      return live
+    },
+    storeIds: async (ref) => {
+      calls.push(`store ${ref.messageId}`)
+    },
+    deleteOld: async () => {
+      calls.push('delete old')
+    },
+    restoreHeading: async (ref) => {
+      calls.push(`restore ${ref.messageId}`)
+    },
+    wait: async (ms) => {
+      calls.push(`wait ${ms}`)
+    },
+  })
+
+  assert.equal(result.sent, true)
+  await result.restored
+  assert.deepEqual(calls, [
+    'send',
+    'store new-1',
+    'delete old',
+    'wait 2000',
+    'restore new-1',
+  ])
+})
+
+test('a failed re-send touches nothing, so the caller can edit in place', async () => {
+  const calls: string[] = []
+  const result = await resendLiveCallMessageSteps({
+    send: async () => null,
+    storeIds: async () => calls.push('store'),
+    deleteOld: async () => calls.push('delete'),
+    restoreHeading: async () => calls.push('restore'),
+    wait: async () => undefined,
+  })
+
+  await result.restored
+  assert.equal(result.sent, false)
+  assert.deepEqual(calls, [])
+})
+
+test('a failed swap-back never throws', async () => {
+  const result = await resendLiveCallMessageSteps({
+    send: async () => ({ channelId: 'dm-1', messageId: 'new-1' }),
+    storeIds: async () => undefined,
+    deleteOld: async () => undefined,
+    restoreHeading: async () => {
+      throw new Error('Unknown Message')
+    },
+    wait: async () => undefined,
+  })
+
+  await assert.doesNotReject(result.restored)
+})
+
+test('two updates a moment apart leave exactly one live copy', async () => {
+  // A fake chat and stored id: each queued re-send reads the stored copy
+  // inside the queue, as the real invite path does.
+  const chat = new Set(['original'])
+  let stored = 'original'
+  let sentCount = 0
+  const key = liveCallMessageKey('call-3', 'user-1')
+
+  const announce = () =>
+    withLiveCallMessageQueue(key, async () => {
+      const previous = stored
+      const result = await resendLiveCallMessageSteps({
+        send: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10))
+          sentCount += 1
+          const messageId = `copy-${sentCount}`
+          chat.add(messageId)
+          return { channelId: 'dm-1', messageId }
+        },
+        storeIds: async (live) => {
+          stored = live.messageId
+        },
+        deleteOld: async () => {
+          chat.delete(previous)
+        },
+        restoreHeading: async () => undefined,
+        wait: async () => undefined,
+      })
+      await result.restored
+    })
+
+  await Promise.all([announce(), announce()])
+  assert.deepEqual([...chat], ['copy-2'])
+  assert.equal(stored, 'copy-2')
+})
+
+test('go time asks anyone who has not answered, and tells the rest it is starting', () => {
+  assert.equal(
+    buildGoTimeCallEventBody('Ryan', true),
+    "Ryan says it's starting now.",
+  )
+  assert.equal(
+    buildGoTimeCallEventBody('Ryan', false),
+    "Ryan says it's still on. Are you in?",
+  )
+})
+
+test('a call change lists what changed, and says when an answer was cleared', () => {
+  assert.equal(
+    buildCallChangedCallEventBody(
+      'Ryan',
+      ['Timing changed.', 'Games changed.'],
+      true,
+    ),
+    'Ryan changed the call. Timing changed. Games changed. Your answer was cleared, so answer again.',
+  )
+  assert.equal(
+    buildCallChangedCallEventBody('Ryan', ['Note changed.'], false),
+    'Ryan changed the call. Note changed.',
+  )
+})
+
+test('call event lines read as push text: an emoji, then plain words', () => {
+  const line = buildPlayIntentUpdateEventLine({
+    title: goTimeCallEventTitle,
+    body: buildGoTimeCallEventBody('Ryan', true),
+    timestampLabel: '',
+  })
+
+  assert.equal(line, "⏰ Ryan says it's starting now.")
+  assert.doesNotMatch(buildJoinServerCallEventBody("Game's Up"), /<@|\*\*|^-#/)
+  assert.equal(new Set(callEventTitles).size, callEventTitles.length)
+})
+
+test('a re-send whose ids were taken by another flow removes its own copy and keeps the old one', async () => {
+  const calls: string[] = []
+  const result = await resendLiveCallMessageSteps({
+    send: async () => ({ channelId: 'dm-1', messageId: 'new-1' }),
+    storeIds: async () => false,
+    deleteOld: async () => calls.push('delete old'),
+    discardNew: async (live) => calls.push(`discard ${live.messageId}`),
+    restoreHeading: async () => calls.push('restore'),
+    wait: async () => undefined,
+  })
+
+  await result.restored
+  assert.deepEqual(calls, ['discard new-1'])
+})

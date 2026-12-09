@@ -15,6 +15,11 @@ import {
   playIntentCallCardKey,
 } from './play-intent-call-card.js'
 import { withPlayIntentInvitationDelivery } from './play-intent-invitation-delivery.js'
+import {
+  buildCallChangedCallEventBody,
+  callChangedCallEventTitle,
+  recordCallEvent,
+} from './play-intent-call-events.js'
 import type {
   ActivePlayIntent,
   PlayIntentNotifyScope,
@@ -69,7 +74,7 @@ import {
 } from './play-intent-serializers.js'
 import {
   buildPlayIntentNotificationPromptPreview,
-  buildPlayIntentUpdatedReplyMessage,
+  formatPlayIntentUpdatedFieldChange,
   deleteCreatorResponseSystemNotifications,
   buildGoTimeReminderCopy,
   expirePendingPlayIntentNotifications,
@@ -2804,6 +2809,12 @@ export async function upsertCurrentPlayIntent(
       discordUserId: discordUserIdByUserId.get(notification.userId) ?? null,
     }))
 
+    const callChangedEvents: Array<{
+      userId: string
+      discordUserId: string | null
+      body: string
+    }> = []
+
     for (const preparedTarget of directMessageTargets) {
       await withPlayIntentInvitationDelivery(
         preparedTarget.notificationId,
@@ -2827,10 +2838,14 @@ export async function upsertCurrentPlayIntent(
             callUnchanged &&
             (!target.requiresFreshResponse ||
               notification.responseChoice == null)
-          const updateReplyContent = shouldSendUpdateReply
-            ? buildPlayIntentUpdatedReplyMessage(updatedFields, {
-                requiresFreshResponse: target.requiresFreshResponse,
-              })
+          // The change becomes a line in their update log (announced after
+          // this loop), not a reply under the invite.
+          const changeEventBody = shouldSendUpdateReply
+            ? buildCallChangedCallEventBody(
+                notification.playIntent?.user.displayName ?? 'The host',
+                updatedFields.map(formatPlayIntentUpdatedFieldChange),
+                Boolean(target.requiresFreshResponse),
+              )
             : null
 
           signal.throwIfAborted()
@@ -2847,22 +2862,12 @@ export async function upsertCurrentPlayIntent(
             if (editResult.status === 'edited') {
               deliveredNotificationCount += 1
 
-              if (
-                updateReplyContent &&
-                target.discordUserId &&
-                !signal.aborted
-              ) {
-                await sendDiscordDirectMessages([
-                  {
-                    discordUserId: target.discordUserId,
-                    content: updateReplyContent,
-                    components: [],
-                    replyTo: {
-                      channelId: target.discordDmChannelId,
-                      messageId: target.discordDmMessageId,
-                    },
-                  },
-                ])
+              if (changeEventBody && !signal.aborted) {
+                callChangedEvents.push({
+                  userId: target.userId,
+                  discordUserId: target.discordUserId,
+                  body: changeEventBody,
+                })
               }
 
               return
@@ -2902,28 +2907,25 @@ export async function upsertCurrentPlayIntent(
               },
             })
 
-            if (
-              updateReplyContent &&
-              target.discordUserId &&
-              dmResult.channelId &&
-              dmResult.messageId &&
-              !signal.aborted
-            ) {
-              await sendDiscordDirectMessages([
-                {
-                  discordUserId: target.discordUserId,
-                  content: updateReplyContent,
-                  components: [],
-                  replyTo: {
-                    channelId: dmResult.channelId,
-                    messageId: dmResult.messageId,
-                  },
-                },
-              ])
-            }
+            // A freshly sent invite is its own push, and its picture says
+            // what changed, so no separate change line is announced.
           }
         },
       )
+    }
+
+    if (activeIntentId && callChangedEvents.length > 0) {
+      const bodyByUserId = new Map(
+        callChangedEvents.map((event) => [event.userId, event.body]),
+      )
+
+      await recordCallEvent({
+        playIntentId: activeIntentId,
+        triggeredByUserId: userId,
+        recipients: callChangedEvents,
+        title: callChangedCallEventTitle,
+        bodyFor: (recipient) => bodyByUserId.get(recipient.userId) ?? '',
+      })
     }
   }
 

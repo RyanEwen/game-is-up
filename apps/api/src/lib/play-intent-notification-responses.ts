@@ -51,9 +51,17 @@ import {
 import {
   deleteDiscordDirectMessage,
   editDiscordDirectMessage,
+  editDiscordDirectMessageText,
   sendDiscordDirectMessages,
   supportsDiscordInteractiveMessages,
+  type DiscordDirectMessagePayload,
 } from './discord-bot-runtime.js'
+import {
+  liveCallMessageKey,
+  type LiveCallMessageRef,
+  resendLiveCallMessageSteps,
+  withLiveCallMessageQueue,
+} from './live-call-message.js'
 import {
   isMissingDiscordMessageError,
   syncTrackedDiscordDirectMessage,
@@ -69,6 +77,7 @@ import {
   buildDiscordSubtext,
   buildOpenInAppButton,
   decorateFieldLabel,
+  formatDiscordDirectMessageContent,
   formatLabeledDiscordLines,
 } from './discord-dm-formatting.js'
 import { buildDiscordChannelUrl } from './discord-channel-urls.js'
@@ -100,11 +109,20 @@ import {
   markPlayIntentDiscordSpacesRetained,
   type PlayIntentDiscordSpaceRecipientContext,
 } from './play-intent-discord-spaces.js'
-import { sendPlayIntentDiscordSpaceInviteDirectMessage } from './play-intent-discord-space-invite-dm.js'
+import { recordPlayIntentDiscordSpaceJoinStep } from './play-intent-discord-space-join-step.js'
+import {
+  buildGoTimeCallEventBody,
+  callEventTitles,
+  goTimeCallEventTitle,
+  recordCallEvent,
+} from './play-intent-call-events.js'
 import { resolveNotificationDirectMessageRenderState } from './play-intent-notification-render-state.js'
 import { resolveRecipientResponseTransition } from './play-intent-recipient-response-transition.js'
 import {
+  buildPlayIntentUpdateEventLine,
+  buildPlayIntentUpdatesBoxValue,
   buildPlayIntentUpdatesLogContent,
+  loadPlayIntentUpdatesLogEntries,
   buildPlayIntentUpdatesLogEntry,
   getCreatorPlayIntentSummaryReplyReference,
   getPendingResponsePlayIntentPairKeys,
@@ -257,8 +275,6 @@ type CreatedScheduledGoTimeNotification = {
   title: string
   body: string
   type: NotificationType
-  replyToInviteChannelId: string | null
-  replyToInviteMessageId: string | null
 }
 
 type ScheduledGoTimeAudienceNotificationResult = {
@@ -375,6 +391,11 @@ type RecipientPlayIntentDetails = {
   note?: string | null
   /** The recipient's call card; when present the invite shows it as an image. */
   callCard?: CallCardModel
+  /**
+   * The recipient's update log for this call, as the box's "Updates" list
+   * (`buildPlayIntentUpdatesBoxValue`), or null when nothing has happened yet.
+   */
+  updatesBox?: string | null
 }
 
 const defaultPlayIntentHeadline = 'Call to play'
@@ -466,10 +487,6 @@ async function createScheduledGoTimeAudienceNotifications(
       responseChoice: NotificationResponseChoice | null
     }
   >()
-  const latestInviteMessageByUserId = new Map<
-    string,
-    { channelId: string; messageId: string }
-  >()
 
   for (const recipientNotification of prioritizePlayIntentAudienceResponses(
     recipientNotifications,
@@ -478,18 +495,6 @@ async function createScheduledGoTimeAudienceNotifications(
       latestRecipientStatusByUserId.set(recipientNotification.userId, {
         respondedAt: recipientNotification.respondedAt,
         responseChoice: recipientNotification.responseChoice,
-      })
-    }
-
-    if (
-      recipientNotification.type === NotificationType.FRIEND_PLAYING &&
-      recipientNotification.discordDmChannelId &&
-      recipientNotification.discordDmMessageId &&
-      !latestInviteMessageByUserId.has(recipientNotification.userId)
-    ) {
-      latestInviteMessageByUserId.set(recipientNotification.userId, {
-        channelId: recipientNotification.discordDmChannelId,
-        messageId: recipientNotification.discordDmMessageId,
       })
     }
   }
@@ -536,72 +541,52 @@ async function createScheduledGoTimeAudienceNotifications(
 
   const confirmedNotifications =
     acceptedUserIds.length > 0
-      ? (
-          await Promise.all(
-            acceptedUserIds.map((recipientUserId) =>
-              transaction.notification.create({
-                data: {
-                  userId: recipientUserId,
-                  triggeredByUserId: playIntent.userId,
-                  playIntentId: playIntent.id,
-                  type: NotificationType.SCHEDULED_PLAY_INTENT_CONFIRMED,
-                  title: goTimeConfirmedCopy.title,
-                  body: goTimeConfirmedCopy.body,
-                },
-                select: {
-                  id: true,
-                  userId: true,
-                  title: true,
-                  body: true,
-                  type: true,
-                },
-              }),
-            ),
-          )
-        ).map((notification) => ({
-          ...notification,
-          replyToInviteChannelId:
-            latestInviteMessageByUserId.get(notification.userId)?.channelId ??
-            null,
-          replyToInviteMessageId:
-            latestInviteMessageByUserId.get(notification.userId)?.messageId ??
-            null,
-        }))
+      ? await Promise.all(
+          acceptedUserIds.map((recipientUserId) =>
+            transaction.notification.create({
+              data: {
+                userId: recipientUserId,
+                triggeredByUserId: playIntent.userId,
+                playIntentId: playIntent.id,
+                type: NotificationType.SCHEDULED_PLAY_INTENT_CONFIRMED,
+                title: goTimeConfirmedCopy.title,
+                body: goTimeConfirmedCopy.body,
+              },
+              select: {
+                id: true,
+                userId: true,
+                title: true,
+                body: true,
+                type: true,
+              },
+            }),
+          ),
+        )
       : []
 
   const reminderNotifications =
     unansweredUserIds.length > 0
-      ? (
-          await Promise.all(
-            unansweredUserIds.map((recipientUserId) =>
-              transaction.notification.create({
-                data: {
-                  userId: recipientUserId,
-                  triggeredByUserId: playIntent.userId,
-                  playIntentId: playIntent.id,
-                  type: NotificationType.SCHEDULED_PLAY_INTENT_REMINDER,
-                  title: goTimeReminderCopy.title,
-                  body: goTimeReminderCopy.body,
-                },
-                select: {
-                  id: true,
-                  userId: true,
-                  title: true,
-                  body: true,
-                  type: true,
-                },
-              }),
-            ),
-          )
-        ).map((notification) => ({
-          ...notification,
-          replyToInviteChannelId:
-            latestInviteMessageByUserId.get(notification.userId)?.channelId ??
-            null,
-          replyToInviteMessageId:
-            latestInviteMessageByUserId.get(notification.userId)?.messageId ??
-            null,
-        }))
+      ? await Promise.all(
+          unansweredUserIds.map((recipientUserId) =>
+            transaction.notification.create({
+              data: {
+                userId: recipientUserId,
+                triggeredByUserId: playIntent.userId,
+                playIntentId: playIntent.id,
+                type: NotificationType.SCHEDULED_PLAY_INTENT_REMINDER,
+                title: goTimeReminderCopy.title,
+                body: goTimeReminderCopy.body,
+              },
+              select: {
+                id: true,
+                userId: true,
+                title: true,
+                body: true,
+                type: true,
+              },
+            }),
+          ),
+        )
       : []
 
   return {
@@ -611,6 +596,11 @@ async function createScheduledGoTimeAudienceNotifications(
   }
 }
 
+/**
+ * Tell the audience it's go time: a line in each person's update log, with
+ * their invite re-sent so the push says just that. People who already said
+ * they're in hear it's starting; anyone who hasn't answered is asked.
+ */
 async function deliverScheduledGoTimeAudienceNotifications(options: {
   playIntent: ScheduledGoTimePlayIntentSnapshot
   result: ScheduledGoTimeAudienceNotificationResult
@@ -621,175 +611,66 @@ async function deliverScheduledGoTimeAudienceNotifications(options: {
     return
   }
 
-  const [recipientIdentities, creatorMemberships] = await Promise.all([
-    prisma.userIdentity.findMany({
-      where: {
-        provider: AuthProvider.DISCORD,
-        userId: {
-          in: result.createdNotifications.map(
-            (createdNotification) => createdNotification.userId,
-          ),
-        },
+  const recipientIdentities = await prisma.userIdentity.findMany({
+    where: {
+      provider: AuthProvider.DISCORD,
+      userId: {
+        in: result.createdNotifications.map(
+          (createdNotification) => createdNotification.userId,
+        ),
       },
-      select: {
-        userId: true,
-        providerUserId: true,
-      },
-    }),
-    playIntent.voiceChannelId
-      ? prisma.discordServerMembership.findMany({
-          where: {
-            userId: playIntent.userId,
-          },
-          select: {
-            serverId: true,
-          },
-        })
-      : Promise.resolve([] as Array<{ serverId: string }>),
-  ])
-
+    },
+    select: {
+      userId: true,
+      providerUserId: true,
+    },
+  })
   const discordUserIdByUserId = new Map(
     recipientIdentities.map((identityEntry) => [
       identityEntry.userId,
       identityEntry.providerUserId,
     ]),
   )
-  const creatorServerIds = creatorMemberships.map(
-    (membership) => membership.serverId,
-  )
-  const discordSpaceRecipientContexts =
-    await getPlayIntentDiscordSpaceRecipientContexts(
-      playIntent.id,
-      result.createdNotifications.map(
-        (createdNotification) => createdNotification.userId,
-      ),
-    )
-  const recipientServerMemberships =
-    playIntent.voiceChannelId && creatorServerIds.length > 0
-      ? await prisma.discordServerMembership.findMany({
-          where: {
-            userId: {
-              in: result.createdNotifications.map(
-                (createdNotification) => createdNotification.userId,
-              ),
-            },
-            serverId: {
-              in: creatorServerIds,
-            },
-          },
-          select: {
-            userId: true,
-          },
-        })
-      : []
-  const recipientUserIdsWithSharedServer = new Set(
-    recipientServerMemberships.map((membership) => membership.userId),
-  )
-
-  const dmTargets = result.createdNotifications.flatMap(
-    (createdNotification) => {
-      const discordUserId = discordUserIdByUserId.get(
-        createdNotification.userId,
-      )
-
-      if (!discordUserId) {
-        return []
-      }
-
-      const voiceChannel =
-        playIntent.voiceChannelId || playIntent.voiceChannelName
-          ? {
-              channelId: playIntent.voiceChannelId ?? null,
-              channelName: playIntent.voiceChannelName ?? null,
-              recipientSharesServer: recipientUserIdsWithSharedServer.has(
-                createdNotification.userId,
-              ),
-            }
-          : null
-
-      return [
-        {
-          notificationId: createdNotification.id,
-          discordUserId,
-          content:
-            createdNotification.type ===
-            NotificationType.SCHEDULED_PLAY_INTENT_REMINDER
-              ? buildGoTimeReminderReplyMessage({
-                  creatorDisplayName: playIntent.user.displayName,
-                })
-              : buildGoTimeConfirmedReplyMessage({
-                  creatorDisplayName: playIntent.user.displayName,
-                  voiceChannel,
-                  discordSpace:
-                    discordSpaceRecipientContexts.get(
-                      createdNotification.userId,
-                    ) ?? null,
-                }),
-          embeds: undefined,
-          components: [],
-          replyTo: createdNotification.replyToInviteMessageId
-            ? {
-                channelId: createdNotification.replyToInviteChannelId,
-                messageId: createdNotification.replyToInviteMessageId,
-              }
-            : undefined,
-        },
-      ]
-    },
-  )
-
-  if (dmTargets.length > 0) {
-    const dmResults = await sendDiscordDirectMessages(
-      dmTargets.map((target) => ({
-        discordUserId: target.discordUserId,
-        content: target.content,
-        embeds: target.embeds,
-        components: target.components,
-        replyTo: target.replyTo,
-      })),
-    )
-
-    const deliveredTargets = dmTargets
-      .map((target) => {
-        const sentResult = dmResults.find(
-          (candidate) =>
-            candidate.discordUserId === target.discordUserId &&
-            candidate.status === 'sent',
-        )
-
-        return sentResult && !sentResult.emulated
-          ? {
-              notificationId: target.notificationId,
-              channelId: sentResult.channelId,
-              messageId: sentResult.messageId,
-            }
-          : null
-      })
+  const answeredUserIds = new Set(
+    result.createdNotifications
       .filter(
-        (
-          target,
-        ): target is {
-          notificationId: string
-          channelId: string | null
-          messageId: string | null
-        } => target != null,
+        (createdNotification) =>
+          createdNotification.type ===
+          NotificationType.SCHEDULED_PLAY_INTENT_CONFIRMED,
       )
+      .map((createdNotification) => createdNotification.userId),
+  )
 
-    await Promise.all(
-      deliveredTargets.map((target) =>
-        prisma.notification.update({
-          where: {
-            id: target.notificationId,
-          },
-          data: {
-            deliveredAt: new Date(),
-            discordDmChannelId: target.channelId,
-            discordDmMessageId: target.messageId,
-          },
-        }),
+  // The go-time rows are the record; the update log is how they arrive, so
+  // a row counts as delivered when its person can get Discord messages.
+  await prisma.notification.updateMany({
+    where: {
+      id: {
+        in: result.createdNotifications
+          .filter((createdNotification) =>
+            discordUserIdByUserId.has(createdNotification.userId),
+          )
+          .map((createdNotification) => createdNotification.id),
+      },
+    },
+    data: { deliveredAt: new Date() },
+  })
+
+  await recordCallEvent({
+    playIntentId: playIntent.id,
+    triggeredByUserId: playIntent.userId,
+    recipients: result.createdNotifications.map((createdNotification) => ({
+      userId: createdNotification.userId,
+      discordUserId:
+        discordUserIdByUserId.get(createdNotification.userId) ?? null,
+    })),
+    title: goTimeCallEventTitle,
+    bodyFor: (recipient) =>
+      buildGoTimeCallEventBody(
+        playIntent.user.displayName,
+        answeredUserIds.has(recipient.userId),
       ),
-    )
-  }
+  })
 }
 
 function buildCreatorSummaryActionRow(playIntentId: string) {
@@ -1268,7 +1149,8 @@ function buildRecipientVoiceChannelValue(
   )
 }
 
-function formatUpdatedFieldChange(field: string) {
+/** One changed field as a short sentence, for the "Call changed" log line. */
+export function formatPlayIntentUpdatedFieldChange(field: string) {
   switch (field) {
     case 'time':
       return 'Timing changed.'
@@ -1283,67 +1165,6 @@ function formatUpdatedFieldChange(field: string) {
     default:
       return `${field.charAt(0).toUpperCase()}${field.slice(1)} changed.`
   }
-}
-
-export function buildPlayIntentUpdatedReplyMessage(
-  updatedFields: string[],
-  options: {
-    requiresFreshResponse?: boolean
-  } = {},
-) {
-  return buildDiscordPlainMessage(
-    buildDiscordMessageHeading('ℹ️ Call Updated'),
-    [
-      ...updatedFields.map(formatUpdatedFieldChange),
-      options.requiresFreshResponse
-        ? 'Your previous response was cleared because the timing or game selection changed.'
-        : null,
-    ],
-    {
-      trailingSubtext: options.requiresFreshResponse
-        ? 'Use the buttons on the original invite above to respond again.'
-        : 'The original invite above now shows the latest details.',
-    },
-  )
-}
-
-// Go-time replies are fresh messages (they must raise a push notification),
-// so they name the creator in plain text: Android notifications render <@id>
-// mention markup literally. The original invite above carries the mention.
-export function buildGoTimeReminderReplyMessage(options: {
-  creatorDisplayName?: string | null
-}) {
-  const creatorLabel = options.creatorDisplayName?.trim() || 'The creator'
-
-  return buildDiscordPlainMessage(
-    buildDiscordMessageHeading('⏰ Go Time'),
-    [`${creatorLabel} confirmed this session is still on.`],
-    {
-      trailingSubtext:
-        'See original invite above for details or to change your response.',
-    },
-  )
-}
-
-export function buildGoTimeConfirmedReplyMessage(options: {
-  creatorDisplayName?: string | null
-  voiceChannel?: {
-    channelId: string | null
-    channelName: string | null
-    recipientSharesServer: boolean
-  } | null
-  discordSpace?: PlayIntentDiscordSpaceRecipientContext | null
-}) {
-  const creatorLabel = options.creatorDisplayName?.trim() || 'The creator'
-
-  return buildDiscordPlainMessage(
-    buildDiscordMessageHeading('⏰ Go Time'),
-    [
-      `${creatorLabel} confirmed the session is starting now.`,
-      'See original invite above for details or to change your response.',
-    ],
-    {},
-  )
 }
 
 function resolveRecipientPlayIntentHeadline(
@@ -1631,6 +1452,12 @@ export function buildPlayIntentDirectMessageEmbeds(
                 inline: false,
               },
             ]),
+        // The call's update log lives here, on the invite, newest first.
+        {
+          name: fieldName('Updates'),
+          value: options.intentDetails?.updatesBox ?? null,
+          inline: false,
+        },
       ]),
     )
     .setFooter(
@@ -1869,27 +1696,16 @@ export function buildPlayIntentNotificationPromptPreview(options: {
   intentDetails?: RecipientPlayIntentDetails
   summaryStatus?: AudiencePlayIntentSummaryStatus
 }): DirectMessagePreviewPayload {
+  // Go-time rows are a record only: the person hears it as a line in their
+  // invite's Updates list (see `play-intent-call-events.ts`), so the admin
+  // preview says so rather than drawing a message that is never sent.
   if (
     options.notificationType ===
-    NotificationType.SCHEDULED_PLAY_INTENT_CONFIRMED
-  ) {
-    return {
-      content: buildGoTimeConfirmedReplyMessage({
-        creatorDisplayName: options.creatorDisplayName,
-        voiceChannel: options.voiceChannel,
-        discordSpace: options.discordSpace,
-      }),
-      components: [],
-    }
-  }
-
-  if (
+      NotificationType.SCHEDULED_PLAY_INTENT_CONFIRMED ||
     options.notificationType === NotificationType.SCHEDULED_PLAY_INTENT_REMINDER
   ) {
     return {
-      content: buildGoTimeReminderReplyMessage({
-        creatorDisplayName: options.creatorDisplayName,
-      }),
+      content: `Go time (no message of its own): shown as "${goTimeCallEventTitle}" in the invite's Updates list.`,
       components: [],
     }
   }
@@ -2466,6 +2282,8 @@ function buildCreatorPlayIntentSummaryEmbeds(
   snapshot: CreatorPlayIntentSummarySnapshot,
   currentTime = new Date(),
   compactForCallCard: CallCardModel | true | null = null,
+  /** The host's update log for the box (`buildPlayIntentUpdatesBoxValue`). */
+  updatesBox: string | null = null,
 ) {
   // `true` (admin previews) means a card that shows everything it can.
   const cardModel = compactForCallCard === true ? null : compactForCallCard
@@ -2556,6 +2374,12 @@ function buildCreatorPlayIntentSummaryEmbeds(
                   inline: false,
                 },
               ]),
+          // The call's update log lives here, on the summary, newest first.
+          {
+            name: fieldName('Updates'),
+            value: updatesBox,
+            inline: false,
+          },
         ]),
       )
       .setFooter(
@@ -2579,6 +2403,7 @@ function buildCreatorPlayIntentSummaryEmbeds(
 async function loadCreatorSummaryCallCard(
   snapshot: CreatorPlayIntentSummarySnapshot,
   currentTime = new Date(),
+  updatesBox: string | null = null,
 ): Promise<CallCardEmbedSource | undefined> {
   const model = (
     await loadPlayIntentCallCards([
@@ -2612,6 +2437,7 @@ async function loadCreatorSummaryCallCard(
       snapshot,
       currentTime,
       enriched,
+      updatesBox,
     ),
   }
 }
@@ -2687,6 +2513,8 @@ export function buildCreatorPlayIntentSummaryPreview(snapshot: {
    * URL, as the bot sends it while the call is active.
    */
   callCardImageUrl?: string | null
+  /** The host's "Updates" list for the box, as the live summary shows it. */
+  updatesBox?: string | null
 }): DirectMessagePreviewPayload {
   const currentTime = snapshot.currentTime ?? new Date()
   const startsAtLabel = formatPlayIntentDateLabel(
@@ -2704,6 +2532,7 @@ export function buildCreatorPlayIntentSummaryPreview(snapshot: {
       typedSnapshot,
       currentTime,
       snapshot.callCardImageUrl ? true : null,
+      snapshot.updatesBox ?? null,
     ),
     ...(snapshot.callCardImageUrl
       ? { previewImageUrl: snapshot.callCardImageUrl }
@@ -2870,6 +2699,8 @@ async function getCreatorPlayIntentSummarySnapshot(playIntentId: string) {
 
 type CreatorPlayIntentSummarySyncOptions = {
   notifyOnActiveChange?: boolean
+  /** Re-send the summary with this event as its text (see `resendLiveCallMessage`). */
+  announceEventLine?: string
 }
 
 async function deleteUntrackedCreatorSummaryReplies(options: {
@@ -2909,10 +2740,8 @@ async function deleteUntrackedCreatorSummaryReplies(options: {
 
 async function sendOrEditCreatorPlayIntentSummary(
   playIntentId: string,
-  _options: CreatorPlayIntentSummarySyncOptions = {},
+  options: CreatorPlayIntentSummarySyncOptions = {},
 ) {
-  void _options
-
   const snapshot = await getCreatorPlayIntentSummarySnapshot(playIntentId)
 
   if (!snapshot) {
@@ -2943,13 +2772,66 @@ async function sendOrEditCreatorPlayIntentSummary(
     snapshot.user.timezoneId,
   )
   const content = buildCreatorPlayIntentSummaryHeading(startsAtLabel)
-  const embeds = buildCreatorPlayIntentSummaryEmbeds(snapshot)
+  const updatesBox = buildPlayIntentUpdatesBoxValue(
+    await loadPlayIntentUpdatesLogEntries(playIntentId, snapshot.user.id),
+  )
+  const embeds = buildCreatorPlayIntentSummaryEmbeds(
+    snapshot,
+    new Date(),
+    null,
+    updatesBox,
+  )
   const components = buildCreatorPlayIntentSummaryComponents(
     playIntentId,
     isActive,
     isScheduled,
     hasCreatorDeletableDiscordSpace(snapshot),
   )
+  const callCard = await loadCreatorSummaryCallCard(
+    snapshot,
+    new Date(),
+    updatesBox,
+  )
+
+  // A new event re-sends the summary so the host's push shows just that
+  // event; everything else edits it quietly.
+  if (
+    options.announceEventLine &&
+    snapshot.creatorDiscordDmChannelId &&
+    snapshot.creatorDiscordDmMessageId
+  ) {
+    const previous = {
+      channelId: snapshot.creatorDiscordDmChannelId,
+      messageId: snapshot.creatorDiscordDmMessageId,
+    }
+    const resent = await resendLiveCallMessage({
+      // Taken only if the summary is still the copy being replaced; an end
+      // or delete flow may have moved it meanwhile.
+      storeIds: async (live) =>
+        (
+          await prisma.playIntent.updateMany({
+            where: {
+              id: playIntentId,
+              creatorDiscordDmMessageId: previous.messageId,
+            },
+            data: {
+              creatorDiscordDmChannelId: live.channelId,
+              creatorDiscordDmMessageId: live.messageId,
+            },
+          })
+        ).count > 0,
+      playIntentId,
+      userId: snapshot.user.id,
+      discordUserId: creatorDiscordUserId,
+      previous,
+      eventLine: options.announceEventLine,
+      payload: { content, embeds, components, callCard },
+    })
+
+    if (resent) {
+      return
+    }
+  }
 
   const trackedResult = await syncTrackedDiscordDirectMessage({
     tracked: {
@@ -2960,11 +2842,13 @@ async function sendOrEditCreatorPlayIntentSummary(
     content,
     embeds,
     components,
-    callCard: await loadCreatorSummaryCallCard(snapshot),
+    callCard,
     onMissingTrackedMessage: async () => {
-      await prisma.playIntent.update({
+      // Only clear the ids this edit tried: a re-send may have replaced them.
+      await prisma.playIntent.updateMany({
         where: {
           id: playIntentId,
+          creatorDiscordDmMessageId: snapshot.creatorDiscordDmMessageId,
         },
         data: {
           creatorDiscordDmChannelId: null,
@@ -3013,7 +2897,18 @@ export async function syncCreatorPlayIntentSummaryMessages(
   const uniquePlayIntentIds = [...new Set(playIntentIds.filter(Boolean))]
 
   for (const playIntentId of uniquePlayIntentIds) {
-    await sendOrEditCreatorPlayIntentSummary(playIntentId, options)
+    const hostUserId = (
+      await prisma.playIntent.findUnique({
+        where: { id: playIntentId },
+        select: { userId: true },
+      })
+    )?.userId
+
+    // Queued with the host's other live-message work for this call.
+    await withLiveCallMessageQueue(
+      liveCallMessageKey(playIntentId, hostUserId ?? ''),
+      () => sendOrEditCreatorPlayIntentSummary(playIntentId, options),
+    )
   }
 }
 
@@ -3054,12 +2949,24 @@ export async function refreshTrackedCreatorPlayIntentSummaryMessages() {
       snapshot.windowStartsAt,
       snapshot.user.timezoneId,
     )
+    const updatesBox = buildPlayIntentUpdatesBoxValue(
+      await loadPlayIntentUpdatesLogEntries(snapshot.id, snapshot.user.id),
+    )
     const result = await editDiscordDirectMessage({
       channelId: snapshot.creatorDiscordDmChannelId,
       messageId: snapshot.creatorDiscordDmMessageId,
       content: buildCreatorPlayIntentSummaryHeading(startsAtLabel),
-      embeds: buildCreatorPlayIntentSummaryEmbeds(snapshot, currentTime),
-      callCard: await loadCreatorSummaryCallCard(snapshot, currentTime),
+      embeds: buildCreatorPlayIntentSummaryEmbeds(
+        snapshot,
+        currentTime,
+        null,
+        updatesBox,
+      ),
+      callCard: await loadCreatorSummaryCallCard(
+        snapshot,
+        currentTime,
+        updatesBox,
+      ),
       components: buildCreatorPlayIntentSummaryComponents(
         snapshot.id,
         snapshot.expiresAt > currentTime,
@@ -3072,9 +2979,11 @@ export async function refreshTrackedCreatorPlayIntentSummaryMessages() {
       result.status === 'failed' &&
       isMissingDiscordMessageError(result.error)
     ) {
-      await prisma.playIntent.update({
+      // Only clear the ids this edit tried: a re-send may have replaced them.
+      await prisma.playIntent.updateMany({
         where: {
           id: playIntentId,
+          creatorDiscordDmMessageId: snapshot.creatorDiscordDmMessageId,
         },
         data: {
           creatorDiscordDmChannelId: null,
@@ -3096,6 +3005,96 @@ export function buildRuntimeNotificationDirectMessagePreview(
   return preview
 }
 
+/**
+ * Tell one person about the newest update on a call: re-send their live call
+ * message (the host's summary, or their invite) with that update as its text,
+ * so the push shows only the new event and the full log sits in the box.
+ * Someone with no tracked live message falls back to the older separate
+ * update-log message, so nobody silently stops getting updates.
+ */
+export async function announcePlayIntentUpdate(options: {
+  playIntentId: string
+  recipientUserId: string
+  discordUserId: string
+  /**
+   * The update being announced. Passed in rather than read back as the
+   * newest log entry, so two updates a moment apart each push their own.
+   */
+  event: { title: string; body: string }
+}) {
+  const eventLine = buildPlayIntentUpdateEventLine({
+    ...options.event,
+    timestampLabel: '',
+  })
+
+  // The update now reaches them in their live message's box, which counts
+  // as delivered (the admin timeline reads this).
+  await prisma.notification.updateMany({
+    where: {
+      playIntentId: options.playIntentId,
+      userId: options.recipientUserId,
+      type: NotificationType.SYSTEM,
+      deliveredAt: null,
+    },
+    data: { deliveredAt: new Date() },
+  })
+  const call = await prisma.playIntent.findUnique({
+    where: { id: options.playIntentId },
+    select: {
+      userId: true,
+      expiresAt: true,
+      creatorDiscordDmMessageId: true,
+      notifications: {
+        where: {
+          userId: options.recipientUserId,
+          type: NotificationType.FRIEND_PLAYING,
+          discordDmMessageId: { not: null },
+        },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  })
+
+  // An ended call's messages belong to the archive flow; a re-send now would
+  // bring back a live-looking copy.
+  if (!call || call.expiresAt <= new Date()) {
+    return
+  }
+
+  if (
+    call.userId === options.recipientUserId &&
+    call.creatorDiscordDmMessageId
+  ) {
+    await syncCreatorPlayIntentSummaryMessages([options.playIntentId], {
+      announceEventLine: eventLine,
+    })
+    return
+  }
+
+  if (
+    call.userId !== options.recipientUserId &&
+    call.notifications.length > 0
+  ) {
+    await refreshTrackedPlayIntentNotificationDirectMessages({
+      playIntentIds: [options.playIntentId],
+      userIds: [options.recipientUserId],
+      announce: {
+        playIntentId: options.playIntentId,
+        userId: options.recipientUserId,
+        eventLine,
+      },
+    })
+    return
+  }
+
+  await syncPlayIntentUpdatesLogDirectMessage({
+    playIntentId: options.playIntentId,
+    recipientUserId: options.recipientUserId,
+    discordUserId: options.discordUserId,
+  })
+}
+
 export async function refreshTrackedPlayIntentNotificationDirectMessages(
   options: {
     playIntentIds?: string[]
@@ -3107,6 +3106,13 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
      * state itself once the confirmation flash clears.
      */
     excludeNotificationIds?: string[]
+    /**
+     * Re-send one person's invite for a new event instead of editing it:
+     * the new copy's text is `eventLine` (what their push notification shows),
+     * the old copy and any old update-log message are deleted, and the text
+     * is swapped back to the invite's heading a moment later.
+     */
+    announce?: { playIntentId: string; userId: string; eventLine: string }
   } = {},
 ) {
   const targetPlayIntentIds =
@@ -3123,6 +3129,14 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
       },
       discordDmMessageId: {
         not: null,
+      },
+      // Go-time rows no longer have a message of their own; one sent before
+      // that change is left exactly as it was.
+      type: {
+        notIn: [
+          NotificationType.SCHEDULED_PLAY_INTENT_CONFIRMED,
+          NotificationType.SCHEDULED_PLAY_INTENT_REMINDER,
+        ],
       },
       ...(targetPlayIntentIds.length > 0
         ? {
@@ -3152,6 +3166,18 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
       runningLateMinutes: true,
       discordDmChannelId: true,
       discordDmMessageId: true,
+      user: {
+        select: {
+          identities: {
+            where: {
+              provider: AuthProvider.DISCORD,
+            },
+            select: {
+              providerUserId: true,
+            },
+          },
+        },
+      },
       game: {
         select: {
           title: true,
@@ -3308,13 +3334,15 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
   // Tracked SYSTEM DMs render the recipient's full updates log, so collect the
   // sibling SYSTEM entries (which mostly carry no DM refs of their own) for
   // every (playIntent, recipient) pair being refreshed.
+  // Invites carry the same log in their box, so include their pairs too.
   const systemLogPairKeys = new Set(
     notifications
       .filter(
         (notification) =>
-          notification.type === NotificationType.SYSTEM &&
           notification.playIntentId &&
-          notification.title !== callToPlayEndedSystemNotification.title,
+          (notification.type === NotificationType.FRIEND_PLAYING ||
+            (notification.type === NotificationType.SYSTEM &&
+              notification.title !== callToPlayEndedSystemNotification.title)),
       )
       .map(
         (notification) => `${notification.playIntentId}:${notification.userId}`,
@@ -3538,6 +3566,8 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
     }
   }
 
+  const announcedPairKeys = new Set<string>()
+
   for (const notification of notifications) {
     if (!notification.discordDmChannelId || !notification.discordDmMessageId) {
       continue
@@ -3658,6 +3688,14 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
                     playIntentCallCardKey(playIntent.id, notification.userId),
                   )
                 : undefined,
+            updatesBox:
+              notification.type === NotificationType.FRIEND_PLAYING
+                ? buildPlayIntentUpdatesBoxValue(
+                    systemLogEntriesByPairKey.get(
+                      `${playIntent.id}:${notification.userId}`,
+                    ) ?? [],
+                  )
+                : null,
           }
         : undefined,
       actorDisplayName: actor?.displayName ?? null,
@@ -3679,32 +3717,195 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
     }
 
     const preview = buildRuntimeNotificationDirectMessagePreview(previewOptions)
-
-    const embeds = preview.embeds
-
-    const result = await editDiscordDirectMessage({
-      channelId: notification.discordDmChannelId,
-      messageId: notification.discordDmMessageId,
-      content: preview.content,
-      embeds,
-      components: preview.components,
-      callCard: preview.callCard,
-    })
-
-    if (
-      result.status === 'failed' &&
-      isMissingDiscordMessageError(result.error)
-    ) {
-      await prisma.notification.update({
-        where: {
-          id: notification.id,
-        },
-        data: {
-          discordDmChannelId: null,
-          discordDmMessageId: null,
-        },
-      })
+    // Only one copy per person is re-sent, even if they somehow hold two
+    // tracked invites for the call; any other is quietly edited.
+    const isAnnouncedInvite =
+      notification.type === NotificationType.FRIEND_PLAYING &&
+      options.announce?.playIntentId === notification.playIntentId &&
+      options.announce?.userId === notification.userId &&
+      !announcedPairKeys.has(
+        `${notification.playIntentId}:${notification.userId}`,
+      )
+    if (isAnnouncedInvite) {
+      announcedPairKeys.add(
+        `${notification.playIntentId}:${notification.userId}`,
+      )
     }
+    await withLiveCallMessageQueue(
+      liveCallMessageKey(notification.playIntentId ?? '', notification.userId),
+      async () => {
+        // Read the stored copy only now, inside the queue: a re-send queued
+        // ahead of this one may have replaced it since the rows were loaded.
+        const current = await prisma.notification.findUnique({
+          where: { id: notification.id },
+          select: { discordDmChannelId: true, discordDmMessageId: true },
+        })
+        const trackedMessage = {
+          channelId: current?.discordDmChannelId ?? null,
+          messageId: current?.discordDmMessageId ?? null,
+        }
+
+        if (!trackedMessage.channelId || !trackedMessage.messageId) {
+          return
+        }
+
+        if (isAnnouncedInvite && options.announce) {
+          const sent = await resendLiveCallMessage({
+            storeIds: (live) =>
+              prisma.notification.update({
+                where: { id: notification.id },
+                data: {
+                  discordDmChannelId: live.channelId,
+                  discordDmMessageId: live.messageId,
+                },
+              }),
+            playIntentId: options.announce.playIntentId,
+            userId: notification.userId,
+            discordUserId:
+              notification.user.identities[0]?.providerUserId ?? null,
+            previous: trackedMessage,
+            eventLine: options.announce.eventLine,
+            payload: {
+              content: preview.content,
+              embeds: preview.embeds,
+              components: preview.components,
+              callCard: preview.callCard,
+            },
+          })
+
+          if (sent) {
+            return
+          }
+        }
+
+        const result = await editDiscordDirectMessage({
+          channelId: trackedMessage.channelId,
+          messageId: trackedMessage.messageId,
+          content: preview.content,
+          embeds: preview.embeds,
+          components: preview.components,
+          callCard: preview.callCard,
+        })
+
+        if (
+          result.status === 'failed' &&
+          isMissingDiscordMessageError(result.error)
+        ) {
+          // Only clear the ids this edit tried: a re-send may have already
+          // replaced them with a live copy.
+          await prisma.notification.updateMany({
+            where: {
+              id: notification.id,
+              discordDmMessageId: trackedMessage.messageId,
+            },
+            data: {
+              discordDmChannelId: null,
+              discordDmMessageId: null,
+            },
+          })
+        }
+      },
+    )
+  }
+}
+
+/**
+ * Re-send a person's live call message (their invite, or the host's
+ * summary) for a new event: send the new copy with the event as its text
+ * (the push notification shows just that), point the stored ids at it,
+ * delete the old copy and any old update-log messages for this call, and swap
+ * the text back to the heading shortly after (`resendLiveCallMessageSteps`).
+ * Runs inside that person's live-message queue.
+ *
+ * @returns Whether the new copy was sent; on false the caller edits the old
+ *   copy in place instead, so the box still updates.
+ */
+async function resendLiveCallMessage(options: {
+  /** Point the stored ids (invite row, or the call's summary) at the new copy. */
+  storeIds: (live: LiveCallMessageRef) => Promise<unknown>
+  playIntentId: string
+  userId: string
+  discordUserId: string | null
+  previous: { channelId: string | null; messageId: string | null }
+  eventLine: string
+  payload: Omit<DiscordDirectMessagePayload, 'discordUserId'>
+}) {
+  const discordUserId = options.discordUserId
+
+  if (!discordUserId) {
+    return false
+  }
+
+  const result = await resendLiveCallMessageSteps({
+    send: async () => {
+      const [sent] = await sendDiscordDirectMessages([
+        { ...options.payload, discordUserId, content: options.eventLine },
+      ])
+      return sent?.status === 'sent' && sent.channelId && sent.messageId
+        ? { channelId: sent.channelId, messageId: sent.messageId }
+        : null
+    },
+    storeIds: options.storeIds,
+    deleteOld: () => deleteReplacedLiveCallMessages(options),
+    discardNew: (live) => deleteDiscordDirectMessage(live),
+    // Once the push is out, the message reads as the invite again, with the
+    // same spacing a fresh send gives its text.
+    restoreHeading: (live) =>
+      editDiscordDirectMessageText({
+        ...live,
+        content: formatDiscordDirectMessageContent(
+          options.payload.content,
+          options.payload.embeds,
+        ),
+      }),
+  })
+
+  return result.sent
+}
+
+/**
+ * Delete the copy a re-send replaced, plus any separate update-log messages
+ * from before the log moved into the box, and forget their ids.
+ */
+async function deleteReplacedLiveCallMessages(options: {
+  playIntentId: string
+  userId: string
+  previous: { channelId: string | null; messageId: string | null }
+}) {
+  const oldLogMessages = await prisma.notification.findMany({
+    where: {
+      playIntentId: options.playIntentId,
+      userId: options.userId,
+      type: NotificationType.SYSTEM,
+      discordDmMessageId: { not: null },
+    },
+    select: { id: true, discordDmChannelId: true, discordDmMessageId: true },
+  })
+  const previous =
+    options.previous.channelId && options.previous.messageId
+      ? [
+          {
+            channelId: options.previous.channelId,
+            messageId: options.previous.messageId,
+          },
+        ]
+      : []
+
+  await Promise.all([
+    ...previous.map((message) => deleteDiscordDirectMessage(message)),
+    ...oldLogMessages.map((row) =>
+      deleteDiscordDirectMessage({
+        channelId: row.discordDmChannelId as string,
+        messageId: row.discordDmMessageId as string,
+      }),
+    ),
+  ])
+
+  if (oldLogMessages.length > 0) {
+    await prisma.notification.updateMany({
+      where: { id: { in: oldLogMessages.map((row) => row.id) } },
+      data: { discordDmChannelId: null, discordDmMessageId: null },
+    })
   }
 }
 
@@ -3964,6 +4165,8 @@ async function upsertCreatorResponseSystemNotification(
       userId: options.recipientUserId,
       triggeredByUserId: options.triggeredByUserId,
       type: NotificationType.SYSTEM,
+      // Call events (go time, changes) are their own log lines.
+      title: { notIn: callEventTitles },
     },
     orderBy: {
       createdAt: 'desc',
@@ -4299,10 +4502,11 @@ async function fanOutAudienceResponseNotifications(options: {
         return Promise.resolve()
       }
 
-      return syncPlayIntentUpdatesLogDirectMessage({
+      return announcePlayIntentUpdate({
         playIntentId: options.playIntentId,
         recipientUserId: user.id,
         discordUserId,
+        event: options.audienceCopy,
       })
     }),
   )
@@ -4311,6 +4515,8 @@ async function fanOutAudienceResponseNotifications(options: {
 async function applyRecipientResponseToPlayIntentNotification(options: {
   notification: ResolvablePlayIntentNotification
   response: PlayIntentRecipientResponse
+  /** Where they answered: a tap in Discord means they're looking at the invite. */
+  source: 'app' | 'discord'
 }) {
   const { notification, response } = options
 
@@ -4400,10 +4606,11 @@ async function applyRecipientResponseToPlayIntentNotification(options: {
     })
 
     if (shouldNotifyPass && creatorDiscordUserId) {
-      await syncPlayIntentUpdatesLogDirectMessage({
+      await announcePlayIntentUpdate({
         playIntentId: playIntent.id,
         recipientUserId: playIntent.user.id,
         discordUserId: creatorDiscordUserId,
+        event: creatorNotificationCopy,
       })
     }
 
@@ -4499,10 +4706,11 @@ async function applyRecipientResponseToPlayIntentNotification(options: {
   })
 
   if (responseTransition.shouldNotifyResponseChange && creatorDiscordUserId) {
-    await syncPlayIntentUpdatesLogDirectMessage({
+    await announcePlayIntentUpdate({
       playIntentId: playIntent.id,
       recipientUserId: playIntent.user.id,
       discordUserId: creatorDiscordUserId,
+      event: creatorNotificationCopy,
     })
   }
 
@@ -4519,19 +4727,12 @@ async function applyRecipientResponseToPlayIntentNotification(options: {
   const recipientDiscordUserId =
     notification.user.identities?.[0]?.providerUserId ?? null
 
-  if (
-    discordSpace?.inviteUrl &&
-    !discordSpace.recipientInServer &&
-    recipientDiscordUserId
-  ) {
-    await sendPlayIntentDiscordSpaceInviteDirectMessage({
+  if (discordSpace?.inviteUrl && !discordSpace.recipientInServer) {
+    await recordPlayIntentDiscordSpaceJoinStep({
       playIntentId: playIntent.id,
       recipientUserId: notification.userId,
       discordUserId: recipientDiscordUserId,
-      creatorDisplayName: playIntent.user.displayName,
-      inviteUrl: discordSpace.inviteUrl,
-      textChannelName: discordSpace.textChannelName,
-      voiceChannelName: discordSpace.voiceChannelName,
+      announce: options.source === 'app',
     })
   }
 
@@ -4650,10 +4851,11 @@ async function applyRunningLateToPlayIntentNotification(options: {
   })
 
   if (creatorDiscordUserId) {
-    await syncPlayIntentUpdatesLogDirectMessage({
+    await announcePlayIntentUpdate({
       playIntentId: playIntent.id,
       recipientUserId: playIntent.user.id,
       discordUserId: creatorDiscordUserId,
+      event: creatorNotificationCopy,
     })
   }
 
@@ -4771,6 +4973,7 @@ export async function respondToPlayIntentFromWeb(options: {
   const result = await applyRecipientResponseToPlayIntentNotification({
     notification,
     response: options.response,
+    source: 'app',
   })
 
   await refreshTrackedPlayIntentNotificationDirectMessages({
@@ -5886,6 +6089,7 @@ export async function handlePlayIntentNotificationInteraction(
     await applyRecipientResponseToPlayIntentNotification({
       notification: responseNotification,
       response: action.response,
+      source: 'discord',
     })
   }
   const preservedResponseChoice = action.response
@@ -5967,6 +6171,16 @@ export async function handlePlayIntentNotificationInteraction(
               ])
             ).get(playIntentCallCardKey(playIntent.id, notification.userId))
           : undefined,
+      // Keep the clicker's own update log in their invite's box.
+      updatesBox:
+        notification.type === NotificationType.FRIEND_PLAYING
+          ? buildPlayIntentUpdatesBoxValue(
+              await loadPlayIntentUpdatesLogEntries(
+                playIntent.id,
+                notification.userId,
+              ),
+            )
+          : null,
     },
   })
 
@@ -6008,6 +6222,22 @@ export async function handlePlayIntentNotificationInteraction(
     // The recipient may have dismissed or navigated away from the DM before the
     // flash cleared. The next tracked refresh restores the steady prompt, so the
     // failed edit is safe to ignore.
+  }
+
+  // A tap on a copy that a re-send has since replaced still counts; bring the
+  // live copy up to date, since the refresh above skipped this row.
+  const tracked = await prisma.notification.findUnique({
+    where: { id: notification.id },
+    select: { discordDmMessageId: true },
+  })
+  if (
+    tracked?.discordDmMessageId &&
+    tracked.discordDmMessageId !== interaction.message.id
+  ) {
+    await refreshTrackedPlayIntentNotificationDirectMessages({
+      playIntentIds: [playIntent.id],
+      userIds: [notification.userId],
+    })
   }
 }
 
@@ -6165,8 +6395,10 @@ export async function handleCreatorPlayIntentSummaryInteraction(
 
     await acknowledgeDiscordAction(interaction)
 
+    // Adopt the tapped copy only when no live summary is tracked: a tapped
+    // copy can be a stale one that a re-send is about to replace.
     if (
-      playIntent.creatorDiscordDmChannelId !== interaction.channelId ||
+      !playIntent.creatorDiscordDmMessageId &&
       playIntent.creatorDiscordDmMessageId !== interaction.message.id
     ) {
       await prisma.playIntent.update({
@@ -6234,15 +6466,32 @@ export async function handleCreatorPlayIntentSummaryInteraction(
     playIntent.id,
   )
   const currentTime = new Date()
+  const updatesBox = refreshedSnapshot
+    ? buildPlayIntentUpdatesBoxValue(
+        await loadPlayIntentUpdatesLogEntries(
+          refreshedSnapshot.id,
+          refreshedSnapshot.user.id,
+        ),
+      )
+    : null
 
   await updateDiscordActionMessage(interaction, {
     content: refreshedSnapshot ? '' : 'This call to play already ended.',
     embeds: refreshedSnapshot
-      ? buildCreatorPlayIntentSummaryEmbeds(refreshedSnapshot, currentTime)
+      ? buildCreatorPlayIntentSummaryEmbeds(
+          refreshedSnapshot,
+          currentTime,
+          null,
+          updatesBox,
+        )
       : [],
     // An ended call keeps its card, themed as ended by its status.
     callCard: refreshedSnapshot
-      ? await loadCreatorSummaryCallCard(refreshedSnapshot, currentTime)
+      ? await loadCreatorSummaryCallCard(
+          refreshedSnapshot,
+          currentTime,
+          updatesBox,
+        )
       : undefined,
     components: refreshedSnapshot
       ? buildCreatorPlayIntentSummaryComponents(
