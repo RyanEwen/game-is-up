@@ -765,7 +765,7 @@ export function DmLifecycleSimulatorDialog({
           infoLines: [
             'The original auto-play prompt is the retained anchor for the prompt flow.',
             'Picking a duration edits that anchor into the audience step instead of sending a separate second prompt.',
-            'Closed prompt outcomes keep the anchor in place and explain the stop reason in a reply underneath it.',
+            'A prompt that closes (Not now, the game closing, or prompts turned off) is edited in place to say why; there is no separate reply.',
           ],
           emptyTitle: 'No prompt thread yet',
           emptyBody:

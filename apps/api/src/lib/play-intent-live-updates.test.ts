@@ -6,7 +6,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { APIEmbed } from 'discord.js'
-import { NotificationType } from '../generated/prisma/client.js'
+import {
+  DiscordAutoPlayPromptStatus,
+  NotificationType,
+} from '../generated/prisma/client.js'
+import { buildDiscordAutoPlayPromptPreview } from './discord-auto-play-prompts.js'
 import {
   buildPlayIntentUpdateEventLine,
   buildPlayIntentUpdatesBoxValue,
@@ -395,4 +399,47 @@ test('an ended summary notes when its host never answered the check-in, and only
 
   assert.match(statusOf(unconfirmed) ?? '', /Ended unconfirmed/)
   assert.equal(statusOf(normal), undefined)
+})
+
+test('a closed auto-play prompt shows why it closed, in place, with only archive and app buttons', () => {
+  const closed = buildDiscordAutoPlayPromptPreview({
+    promptId: 'prompt-1',
+    status: DiscordAutoPlayPromptStatus.EXPIRED,
+    gameTitle: 'Helldivers 2',
+    durationMinutes: null,
+    notifyScope: null,
+    friendRecipientCount: 2,
+    networkRecipientCount: 5,
+    statusDetail:
+      'Closed because we are no longer seeing the user in Helldivers 2.',
+    deliveredCount: 0,
+    forceInteractive: true,
+  })!
+  const declined = buildDiscordAutoPlayPromptPreview({
+    promptId: 'prompt-1',
+    status: DiscordAutoPlayPromptStatus.DECLINED,
+    gameTitle: 'Helldivers 2',
+    durationMinutes: null,
+    notifyScope: null,
+    friendRecipientCount: 2,
+    networkRecipientCount: 5,
+    statusDetail: null,
+    deliveredCount: 0,
+    forceInteractive: true,
+  })!
+  const statusOf = (preview: typeof closed) =>
+    (preview.embeds as { toJSON(): APIEmbed }[])
+      .flatMap((embed) => embed.toJSON().fields ?? [])
+      .find((field) => field.name.includes('Status'))?.value
+
+  assert.match(closed.content, /Helldivers 2 Prompt Closed/)
+  // The reason drawn at close time survives a later redraw.
+  assert.doesNotMatch(statusOf(closed) ?? '', /closed before you answered/)
+  assert.match(statusOf(closed) ?? '', /Helldivers 2/)
+  assert.match(statusOf(declined) ?? '', /You chose not to/)
+  assert.ok(
+    !buttonsOf(closed)
+      .map((button) => button.label)
+      .some((label) => label === 'Create call to play'),
+  )
 })

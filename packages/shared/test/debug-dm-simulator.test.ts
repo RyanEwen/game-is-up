@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
+  buildSimulatedAutoPlayDmMessages,
   buildSimulatedDmMessages,
   simulatedDmActionIds,
 } from '../src/debug-dm-simulator.js'
@@ -10,9 +11,11 @@ import {
   buildSimulatedThreadMessageMetaById,
 } from '../src/debug-dm-simulator-history.js'
 import {
+  applyAutoPlayObservationEnded,
   applyScheduledStartReached,
   applySimulatorLifecycleAction,
   applySimulatorPreviewAction,
+  buildInitialAutoPlayDialogState,
   buildInitialSimulatorDialogState,
 } from '../src/debug-dm-simulator-state.js'
 
@@ -506,5 +509,34 @@ test('at start time the host summary asks, then goes quiet once answered', () =>
   assert.equal(
     meta['creator-summary']?.editedAt,
     confirmed.history[2]?.occurredAt,
+  )
+})
+
+test('an auto-play prompt that closes is edited in place to say why, with no reply', () => {
+  const autoPlayDraft = {
+    creatorName: 'Ryan',
+    gameTitle: 'Helldivers 2',
+    friendRecipientCount: 2,
+    networkRecipientCount: 5,
+  }
+  const closed = applyAutoPlayObservationEnded(
+    buildInitialAutoPlayDialogState({ draft: autoPlayDraft }),
+    autoPlayDraft,
+  )
+  const { promptMessages } = buildSimulatedAutoPlayDmMessages(
+    autoPlayDraft,
+    closed,
+  )
+  const prompt = promptMessages.find(
+    (message) => message.id === 'auto-play-anchor',
+  )
+
+  assert.equal(promptMessages.length, 1)
+  assert.match(prompt?.preview.content ?? '', /Helldivers 2 Prompt Closed/)
+  assert.match(
+    prompt?.preview.embeds[0]?.fields.find((field) =>
+      field.name.includes('Status'),
+    )?.value ?? '',
+    /Helldivers 2/,
   )
 })

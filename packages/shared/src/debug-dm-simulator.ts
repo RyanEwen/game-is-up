@@ -5,8 +5,6 @@ import {
 } from './play-intent-players.js'
 import {
   buildAutoPlayInactiveObservationClosedReason,
-  buildDecoratedSectionHeading,
-  buildDiscordNotice,
   decorateFieldLabel,
 } from './discord-formatting.js'
 
@@ -226,24 +224,6 @@ function buildSimulatorPlainMessage(
   }
 
   return blocks.join('\n\n')
-}
-
-function buildSimulatorNotice(
-  title: string,
-  sections: Array<string | null>,
-  subtext?: string | null,
-) {
-  return buildDiscordNotice(title, sections, subtext)
-}
-
-function buildSimulatorPromptSection(label: string, value: string) {
-  const trimmed = value.trim()
-
-  if (trimmed.length === 0) {
-    return null
-  }
-
-  return `${buildDecoratedSectionHeading(label)}\n${trimmed}`
 }
 
 export function formatSimulatorDurationLabel(durationMinutes: number) {
@@ -916,8 +896,13 @@ function buildSimulatorAutoPlayAudiencePreview(
   }
 }
 
-function buildSimulatorAutoPlayDeclinedPreview(
+/**
+ * A closed prompt, drawn in place of the prompt: why it closed, with the
+ * archive controls. Not now and every other close share it.
+ */
+function buildSimulatorAutoPlayClosedPreview(
   draft: SimulatedAutoPlayPromptDraft,
+  status: string,
 ): SimulatorDebugDmPreview {
   return {
     content: `🛑 ${draft.gameTitle} Prompt Closed`,
@@ -934,7 +919,7 @@ function buildSimulatorAutoPlayDeclinedPreview(
           },
           {
             name: decorateFieldLabel('Status'),
-            value: `You chose not to create a call to play for ${draft.gameTitle} right now.`,
+            value: status,
             inline: false,
           },
         ],
@@ -1014,20 +999,6 @@ function buildSimulatorAutoPlayCreatedSummaryPreview(
       },
     ],
     buttonRows: buildSimulatorAutoPlaySummaryButtons(state.status),
-  }
-}
-
-function buildSimulatorAutoPlayClosedReplyPreview(
-  reason: string,
-): SimulatorDebugDmPreview {
-  return {
-    content: buildSimulatorNotice(
-      '🛑 Prompt Closed',
-      [buildSimulatorPromptSection('Status', reason)],
-      'Open the app if you still want to create or edit a call to play.',
-    ),
-    embeds: [],
-    buttonRows: [],
   }
 }
 
@@ -1149,7 +1120,10 @@ export function buildSimulatedAutoPlayDmMessages(
     promptMessages.push({
       id: 'auto-play-anchor',
       label: 'Declined auto-play prompt',
-      preview: buildSimulatorAutoPlayDeclinedPreview(draft),
+      preview: buildSimulatorAutoPlayClosedPreview(
+        draft,
+        `You chose not to create a call to play for ${draft.gameTitle} right now.`,
+      ),
       explanation: [
         'Declining the prompt rewrites the original anchor in place into a closed state with cleanup controls.',
         'The closed prompt stays put until the user archives it.',
@@ -1161,37 +1135,17 @@ export function buildSimulatedAutoPlayDmMessages(
   if (state.status === 'expired') {
     promptMessages.push({
       id: 'auto-play-anchor',
-      label: 'Closed auto-play prompt anchor',
-      preview:
-        state.durationMinutes != null
-          ? buildSimulatorAutoPlayAudiencePreview(
-              draft,
-              state.durationMinutes,
-              { includeCleanup: true },
-            )
-          : {
-              ...buildSimulatorAutoPlayInitialPreview(draft),
-              buttonRows: buildSimulatorAutoPlayCleanupButtons(),
-            },
+      label: 'Closed auto-play prompt',
+      preview: buildSimulatorAutoPlayClosedPreview(
+        draft,
+        state.closedReason ?? 'This prompt closed before you answered.',
+      ),
       explanation: [
-        'Closed auto-play outcomes freeze the original prompt anchor in place and leave cleanup controls on it.',
-        'The specific close reason moves to a dangling reply beneath that retained anchor.',
+        'A prompt that closes (the game closed, or prompts turned off) is edited in place to say why, with cleanup controls.',
+        'There is no separate reply or notification.',
       ],
       isInteractive: true,
     })
-
-    if (state.closedReason) {
-      promptMessages.push({
-        id: 'auto-play-closed-reply',
-        label: 'Closed auto-play reply',
-        preview: buildSimulatorAutoPlayClosedReplyPreview(state.closedReason),
-        explanation: [
-          'This dangling reply explains why the prompt closed after the original prompt was frozen.',
-          'Archiving the prompt should clear both the retained anchor and this reply together.',
-        ],
-        isInteractive: false,
-      })
-    }
   }
 
   if (state.status === 'created' || state.status === 'created-ended') {

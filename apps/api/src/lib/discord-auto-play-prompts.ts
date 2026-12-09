@@ -10,8 +10,9 @@
  * prompted, so a bot outage cannot release a backlog of stale prompts. This
  * module owns prompt creation, per-user cooldown enforcement, the prompt button-response flow
  * (which hands off to the shared composer),
- * and the closed-state retention pattern (the original prompt DM stays as the
- * anchor; the closure reason is sent as a reply rather than replacing it).
+ * and the closed state: a prompt that closes (Not now, the game closing, or
+ * prompts turned off) is edited in place to say why, with no separate reply
+ * or notification.
  */
 import { scopeLabels } from './discord-ctp-composer-policy.js'
 import { launchAutoPlayCtpComposer } from './discord-auto-play-composer.js'
@@ -244,7 +245,11 @@ function buildDeclinedMessage(gameTitle: string) {
   return buildDiscordMessageHeading(`🛑 ${gameTitle} Prompt Closed`)
 }
 
-function buildDeclinedEmbeds(gameTitle: string) {
+/**
+ * A closed prompt's box: the game and why it closed. Shared by Not now and
+ * every other close, so a prompt always ends as an edit of itself.
+ */
+function buildClosedPromptEmbeds(gameTitle: string, status: string) {
   return [
     new EmbedBuilder()
       .setColor(autoPlayEmbedColors.danger)
@@ -257,7 +262,7 @@ function buildDeclinedEmbeds(gameTitle: string) {
           },
           {
             name: formatPromptEmbedFieldName('Status'),
-            value: `You chose not to create a call to play for ${gameTitle} right now.`,
+            value: status,
             inline: false,
           },
         ]),
@@ -310,37 +315,61 @@ function buildInactiveObservationClosedReason(gameTitle: string) {
   return buildAutoPlayInactiveObservationClosedReason(gameTitle)
 }
 
-export function buildClosedAutoPlayPromptReplyMessage(reason: string) {
-  return buildPromptNotice(
-    '🛑 Prompt Closed',
-    [buildPromptSection('Status', reason)],
-    'Open the app if you still want to create or edit a call to play.',
-  )
+/** Stored (admin) detail: closed because the person stopped playing. */
+function buildNoLongerPlayingDetail(gameTitle: string) {
+  return `Closed because we are no longer seeing the user in ${gameTitle}.`
 }
 
-export function buildInactiveObservationClosedReplyMessage(gameTitle: string) {
-  return buildClosedAutoPlayPromptReplyMessage(
-    buildInactiveObservationClosedReason(gameTitle),
-  )
+/** Stored (admin) detail: closed because automatic prompts were turned off. */
+const promptsTurnedOffDetail =
+  'The user turned off automatic Discord prompts before responding.'
+
+/** What a person reads when automatic prompts were turned off. */
+const promptsTurnedOffReason =
+  'Automatic Discord prompts are turned off in your profile now.'
+
+/**
+ * The reason a closed prompt shows, recovered from its stored detail so a
+ * later redraw (the startup refresh) keeps the reason drawn at close time.
+ */
+function describeClosedPromptReason(
+  statusDetail: string | null,
+  gameTitle: string,
+) {
+  if (statusDetail === buildNoLongerPlayingDetail(gameTitle)) {
+    return buildInactiveObservationClosedReason(gameTitle)
+  }
+
+  if (statusDetail === promptsTurnedOffDetail) {
+    return promptsTurnedOffReason
+  }
+
+  return 'This prompt closed before you answered.'
 }
 
-async function sendClosedAutoPlayPromptReply(options: {
-  discordUserId: string
-  channelId: string
-  messageId: string
+/** Why a prompt closed when the person chose Not now. */
+function buildDeclinedStatus(gameTitle: string) {
+  return `You chose not to create a call to play for ${gameTitle} right now.`
+}
+
+/**
+ * A closed prompt, drawn in place of the prompt itself: the closed heading,
+ * the reason, and the archive and app buttons. No reply or notification;
+ * the person either just tapped it or has stopped playing.
+ */
+function buildClosedAutoPlayPromptPreview(options: {
+  promptId: string
+  gameTitle: string
   reason: string
-}) {
-  await sendDiscordDirectMessages([
-    {
-      discordUserId: options.discordUserId,
-      content: buildClosedAutoPlayPromptReplyMessage(options.reason),
-      components: [],
-      replyTo: {
-        channelId: options.channelId,
-        messageId: options.messageId,
-      },
-    },
-  ])
+  forceInteractive?: boolean
+}): DirectMessagePreviewPayload {
+  return {
+    content: buildDeclinedMessage(options.gameTitle),
+    embeds: buildClosedPromptEmbeds(options.gameTitle, options.reason),
+    components: buildDeclinedPromptRows(options.promptId, {
+      forceInteractive: options.forceInteractive,
+    }),
+  }
 }
 
 async function deleteClosedAutoPlayPromptThread(options: {
@@ -441,7 +470,7 @@ export async function expireDiscordAutoPlayPromptsForInactiveObservations(
         data: {
           status: DiscordAutoPlayPromptStatus.EXPIRED,
           respondedAt: new Date(),
-          statusDetail: `Closed because we are no longer seeing the user in ${prompt.game.title}.`,
+          statusDetail: buildNoLongerPlayingDetail(prompt.game.title),
         },
       })
 
@@ -453,42 +482,20 @@ export async function expireDiscordAutoPlayPromptsForInactiveObservations(
         return
       }
 
-      const lockedPreview = buildLockedAutoPlayPromptPreview({
+      // They stopped playing: the prompt quietly shows why it closed.
+      const closedPreview = buildClosedAutoPlayPromptPreview({
         promptId: prompt.id,
         gameTitle: prompt.game.title,
-        durationMinutes: prompt.durationMinutes,
-        friendRecipientCount: prompt.friendRecipientCount,
-        networkRecipientCount: prompt.networkRecipientCount,
-        includeCleanup: true,
+        reason: buildInactiveObservationClosedReason(prompt.game.title),
       })
 
       await editDiscordDirectMessage({
         channelId: prompt.discordDmChannelId,
         messageId: prompt.discordDmMessageId,
-        content: lockedPreview.content,
-        embeds: lockedPreview.embeds,
-        components: lockedPreview.components,
+        content: closedPreview.content,
+        embeds: closedPreview.embeds,
+        components: closedPreview.components,
       })
-
-      const discordUserId = prompt.user.identities[0]?.providerUserId
-
-      if (!discordUserId) {
-        return
-      }
-
-      await sendDiscordDirectMessages([
-        {
-          discordUserId,
-          content: buildInactiveObservationClosedReplyMessage(
-            prompt.game.title,
-          ),
-          components: [],
-          replyTo: {
-            channelId: prompt.discordDmChannelId,
-            messageId: prompt.discordDmMessageId,
-          },
-        },
-      ])
     }),
   )
 }
@@ -561,21 +568,20 @@ export function buildDiscordAutoPlayPromptPreview(options: {
         forceInteractive: options.forceInteractive,
       })
     case DiscordAutoPlayPromptStatus.DECLINED:
-      return {
-        content: buildDeclinedMessage(options.gameTitle),
-        embeds: buildDeclinedEmbeds(options.gameTitle),
-        components: buildDeclinedPromptRows(options.promptId, {
-          forceInteractive: options.forceInteractive,
-        }),
-      }
-    case DiscordAutoPlayPromptStatus.EXPIRED:
-      return buildLockedAutoPlayPromptPreview({
+      return buildClosedAutoPlayPromptPreview({
         promptId: options.promptId,
         gameTitle: options.gameTitle,
-        durationMinutes: options.durationMinutes,
-        friendRecipientCount: options.friendRecipientCount,
-        networkRecipientCount: options.networkRecipientCount,
-        includeCleanup: true,
+        reason: buildDeclinedStatus(options.gameTitle),
+        forceInteractive: options.forceInteractive,
+      })
+    case DiscordAutoPlayPromptStatus.EXPIRED:
+      return buildClosedAutoPlayPromptPreview({
+        promptId: options.promptId,
+        gameTitle: options.gameTitle,
+        reason: describeClosedPromptReason(
+          options.statusDetail,
+          options.gameTitle,
+        ),
         forceInteractive: options.forceInteractive,
       })
     case DiscordAutoPlayPromptStatus.ACCEPTED:
@@ -1336,8 +1342,7 @@ export async function handleDiscordAutoPlayPromptInteraction(
   }
 
   if (!prompt.user.discordAutoPromptPlayIntent) {
-    const closedReason =
-      'Automatic Discord prompts are turned off in your profile now.'
+    const closedReason = promptsTurnedOffReason
 
     await prisma.discordAutoPlayPrompt.update({
       where: {
@@ -1346,31 +1351,20 @@ export async function handleDiscordAutoPlayPromptInteraction(
       data: {
         status: DiscordAutoPlayPromptStatus.EXPIRED,
         respondedAt: new Date(),
-        statusDetail:
-          'The user turned off automatic Discord prompts before responding.',
+        statusDetail: promptsTurnedOffDetail,
       },
     })
 
-    const lockedPreview = buildLockedAutoPlayPromptPreview({
+    const closedPreview = buildClosedAutoPlayPromptPreview({
       promptId: prompt.id,
       gameTitle: prompt.game.title,
-      durationMinutes: prompt.durationMinutes,
-      friendRecipientCount: prompt.friendRecipientCount,
-      networkRecipientCount: prompt.networkRecipientCount,
-      includeCleanup: true,
+      reason: closedReason,
     })
 
     await updateDiscordActionMessage(interaction, {
-      content: lockedPreview.content,
-      embeds: lockedPreview.embeds,
-      components: lockedPreview.components,
-    })
-
-    await sendClosedAutoPlayPromptReply({
-      discordUserId: interaction.user.id,
-      channelId: interaction.channelId,
-      messageId: interaction.message.id,
-      reason: closedReason,
+      content: closedPreview.content,
+      embeds: closedPreview.embeds,
+      components: closedPreview.components,
     })
 
     return
@@ -1384,30 +1378,20 @@ export async function handleDiscordAutoPlayPromptInteraction(
       data: {
         status: DiscordAutoPlayPromptStatus.EXPIRED,
         respondedAt: new Date(),
-        statusDetail: `Closed because we are no longer seeing the user in ${prompt.game.title}.`,
+        statusDetail: buildNoLongerPlayingDetail(prompt.game.title),
       },
     })
 
-    const lockedPreview = buildLockedAutoPlayPromptPreview({
+    const closedPreview = buildClosedAutoPlayPromptPreview({
       promptId: prompt.id,
       gameTitle: prompt.game.title,
-      durationMinutes: prompt.durationMinutes,
-      friendRecipientCount: prompt.friendRecipientCount,
-      networkRecipientCount: prompt.networkRecipientCount,
-      includeCleanup: true,
+      reason: buildInactiveObservationClosedReason(prompt.game.title),
     })
 
     await updateDiscordActionMessage(interaction, {
-      content: lockedPreview.content,
-      embeds: lockedPreview.embeds,
-      components: lockedPreview.components,
-    })
-
-    await sendClosedAutoPlayPromptReply({
-      discordUserId: interaction.user.id,
-      channelId: interaction.channelId,
-      messageId: interaction.message.id,
-      reason: buildInactiveObservationClosedReason(prompt.game.title),
+      content: closedPreview.content,
+      embeds: closedPreview.embeds,
+      components: closedPreview.components,
     })
 
     return
@@ -1426,7 +1410,10 @@ export async function handleDiscordAutoPlayPromptInteraction(
     })
     await updateDiscordActionMessage(interaction, {
       content: buildDeclinedMessage(prompt.game.title),
-      embeds: buildDeclinedEmbeds(prompt.game.title),
+      embeds: buildClosedPromptEmbeds(
+        prompt.game.title,
+        buildDeclinedStatus(prompt.game.title),
+      ),
       components: buildDeclinedPromptRows(prompt.id),
     })
     return
