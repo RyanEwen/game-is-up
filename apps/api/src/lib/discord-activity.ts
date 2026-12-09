@@ -14,6 +14,7 @@
  * identifier stored.
  */
 
+import { logger } from './logger.js'
 import type { DiscoveryPerson } from '@game-is-up/shared'
 import {
   AuthProvider,
@@ -293,9 +294,17 @@ export async function recordDiscordPresence(
     // The auto-play prompt waits until the game has been running a little while
     // (see discord-auto-play-prompts.ts).
     scheduleDiscordAutoPlayPromptForObservation(createdObservation.id)
+    // Not awaited, so a slow Discord send never holds up presence recording;
+    // caught, so a failure is logged instead of becoming an unhandled
+    // rejection (which stops the process).
     void maybeSendPlayIntentLaunchNotificationsForObservation(
       createdObservation.id,
-    )
+    ).catch((error: unknown) => {
+      logger.error('Could not send game launch notifications', {
+        observationId: createdObservation.id,
+        error,
+      })
+    })
   }
 
   if (!userId) {
