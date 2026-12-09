@@ -747,7 +747,7 @@ export function DmLifecycleSimulatorDialog({
           badgeLabel: committedDraft?.creatorName ?? 'Creator',
           infoLines: [
             'The creator keeps one retained summary message that updates in place.',
-            'Scheduled calls can also produce a separate go-time check-in prompt before the creator confirms the session is still on.',
+            'At start time the summary itself asks whether the call is still on: its buttons become Still on and End call to play.',
             "Audience answers, launches and voice joins are lines in the summary's Updates list, and each re-sends it.",
           ],
           emptyTitle: state?.creatorThreadArchived
@@ -755,7 +755,7 @@ export function DmLifecycleSimulatorDialog({
             : 'No creator thread yet',
           emptyBody: state?.creatorThreadArchived
             ? 'The creator archived only their retained summary thread. The audience thread can remain until it is archived separately.'
-            : 'Start a scenario to generate the retained creator summary, check-in prompt, and follow-up messages.',
+            : 'Start a scenario to generate the retained creator summary.',
           messages: orderedCreatorMessages,
         }
       : {

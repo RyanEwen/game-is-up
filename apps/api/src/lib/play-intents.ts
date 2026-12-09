@@ -1784,6 +1784,7 @@ export async function clearCurrentPlayIntent(
 
   await expirePendingPlayIntentNotifications(activeIntentIds, {
     publishInvalidation: false,
+    endedEarly: true,
   })
 
   if (activeIntentIds.length > 0) {
@@ -2730,6 +2731,22 @@ export async function upsertCurrentPlayIntent(
     activeIntent = serializeActivePlayIntent(savedIntent, [])
     activeIntentId = savedIntent.id
   })
+
+  // A moved start time asks the host again at the new time: an unanswered
+  // start-time check-in is dropped, so the sweep creates a fresh one then.
+  if (
+    activeIntentId &&
+    existingIntent &&
+    existingIntent.windowStartsAt.getTime() !== startsAt.getTime()
+  ) {
+    await prisma.notification.deleteMany({
+      where: {
+        playIntentId: activeIntentId,
+        type: NotificationType.SCHEDULED_PLAY_INTENT_CHECK_IN,
+        respondedAt: null,
+      },
+    })
+  }
 
   const outboundRecipientUserIds = [
     ...new Set(

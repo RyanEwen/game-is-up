@@ -41,6 +41,12 @@ function buildSimulatedUpdateLine(
         return `🎙 ${audienceName} joined the voice channel.`
       case 'audience-launched-game':
         return `🎮 ${audienceName} launched ${gameTitle}.`
+      case 'scheduled-start-reached':
+        return state.creatorCheckInState === 'pending'
+          ? "⏰ It's start time. Is your call still on?"
+          : null
+      case 'creator-check-in-confirmed':
+        return "✅ You confirmed it's still on, and let everyone know."
       default:
         return null
     }

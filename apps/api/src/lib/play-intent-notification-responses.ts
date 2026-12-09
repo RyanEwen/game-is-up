@@ -6,15 +6,16 @@
  * (interested / pass / decline / join) to the notification row, refreshing
  * the recipient's tracked DM, recording creator/audience SYSTEM status
  * notifications, and resetting state when a substantive play-intent edit
- * invalidates prior responses. Also handles the scheduled go-time check-in
- * flow that converts a prior 'interested' response into 'join' once the call
- * actually starts.
+ * invalidates prior responses. Also handles the scheduled start-time check-in,
+ * which is asked on the host's own summary (its buttons switch to Still on /
+ * End call to play while it is unanswered) rather than in a message of its
+ * own, and go time once the host confirms.
  *
- * SYSTEM status updates are not individual DMs: each recipient has a single
- * per-intent updates-log DM owned by `play-intent-updates-log.ts`, which is
- * deleted and re-sent on every new event so Discord raises a push
- * notification. This module only creates/updates the notification rows and
- * asks the log module to sync.
+ * SYSTEM status updates are not individual DMs: each person's live call
+ * message (invite or summary) lists them under Updates, and a new one
+ * re-sends that message with just the event as its text
+ * (`announcePlayIntentUpdate`). The separate log DM in
+ * `play-intent-updates-log.ts` is only a fallback.
  */
 import {
   findPlayIntentAudienceResponseId,
@@ -109,10 +110,16 @@ import {
   markPlayIntentDiscordSpacesRetained,
   type PlayIntentDiscordSpaceRecipientContext,
 } from './play-intent-discord-spaces.js'
+import { buildDiscordNoticeReply } from './discord-notices.js'
+import { logger } from './logger.js'
 import { recordPlayIntentDiscordSpaceJoinStep } from './play-intent-discord-space-join-step.js'
 import {
   buildGoTimeCallEventBody,
   callEventTitles,
+  checkInCallEventBody,
+  checkInCallEventTitle,
+  checkInConfirmedCallEventBody,
+  checkInConfirmedCallEventTitle,
   goTimeCallEventTitle,
   recordCallEvent,
 } from './play-intent-call-events.js'
@@ -124,7 +131,6 @@ import {
   buildPlayIntentUpdatesLogContent,
   loadPlayIntentUpdatesLogEntries,
   buildPlayIntentUpdatesLogEntry,
-  getCreatorPlayIntentSummaryReplyReference,
   getPendingResponsePlayIntentPairKeys,
   refreshPlayIntentUpdatesLogDirectMessage,
   syncPlayIntentUpdatesLogDirectMessage,
@@ -348,6 +354,8 @@ type CreatorPlayIntentSummarySnapshot = {
     }
   }[]
   notifications: {
+    /** Present on live snapshots; admin previews may leave it out. */
+    id?: string
     userId: string
     type: NotificationType
     respondedAt: Date | null
@@ -402,6 +410,12 @@ const defaultPlayIntentHeadline = 'Call to play'
 
 type ExpirePendingPlayIntentNotificationsOptions = {
   publishInvalidation?: boolean
+  /**
+   * The host ended the call before its end time. A pending start-time
+   * check-in then counts as answered with an end (CANCELED), not as left
+   * unanswered (EXPIRED), so the ended summary doesn't say "unconfirmed".
+   */
+  endedEarly?: boolean
 }
 
 export class PlayIntentNotificationResponseError extends Error {
@@ -859,11 +873,11 @@ function buildScheduledCheckInResponseRow(notificationId: string) {
         `${scheduledPlayIntentCheckInPrefix}:${notificationId}:confirm`,
       )
       .setLabel('Still on')
-      .setStyle(ButtonStyle.Primary),
+      .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
       .setCustomId(`${scheduledPlayIntentCheckInPrefix}:${notificationId}:end`)
       .setLabel('End call to play')
-      .setStyle(ButtonStyle.Secondary),
+      .setStyle(ButtonStyle.Danger),
   )
 }
 
@@ -1987,10 +2001,20 @@ function buildCreatorPlayIntentSummaryComponents(
   hasDeletableDiscordSpace: boolean,
   options: {
     forceInteractive?: boolean
+    /** An unanswered start-time check-in: the summary asks whether it's still on. */
+    pendingCheckInId?: string | null
   } = {},
 ) {
   if (!(options.forceInteractive ?? supportsDiscordInteractiveMessages())) {
     return [buildLinkRow(playIntentId)]
+  }
+
+  if (isActive && options.pendingCheckInId) {
+    return appendOpenInAppButton(
+      [buildScheduledCheckInResponseRow(options.pendingCheckInId)],
+      buildPlayAppUrl(playIntentId),
+      'Open in App',
+    )
   }
 
   return appendOpenInAppButton(
@@ -2237,6 +2261,34 @@ function getCreatorSummaryRecipientStats(
     passedCount,
     waitingCount,
   }
+}
+
+/**
+ * The host's unanswered check-in once the start time has come, if any. While
+ * it is pending, the summary's buttons ask whether the call is still on.
+ */
+function findPendingCreatorCheckInId(
+  snapshot: Pick<
+    CreatorPlayIntentSummarySnapshot,
+    'windowStartsAt' | 'notifications'
+  >,
+  currentTime: Date,
+) {
+  // Notifications are newest first, so this is the latest check-in.
+  const latestCheckIn = snapshot.notifications.find(
+    (notification) =>
+      notification.type === NotificationType.SCHEDULED_PLAY_INTENT_CHECK_IN,
+  )
+
+  if (
+    !latestCheckIn?.id ||
+    latestCheckIn.respondedAt ||
+    snapshot.windowStartsAt > currentTime
+  ) {
+    return null
+  }
+
+  return latestCheckIn.id
 }
 
 function getCreatorSummaryStatus(
@@ -2495,6 +2547,8 @@ export function buildCreatorPlayIntentSummaryPreview(snapshot: {
     }
   }[]
   notifications: {
+    /** Lets a pending start-time check-in draw its buttons on the summary. */
+    id?: string
     userId: string
     type: NotificationType
     respondedAt: Date | null
@@ -2544,6 +2598,10 @@ export function buildCreatorPlayIntentSummaryPreview(snapshot: {
       hasCreatorDeletableDiscordSpace(typedSnapshot),
       {
         forceInteractive: true,
+        pendingCheckInId: findPendingCreatorCheckInId(
+          typedSnapshot,
+          currentTime,
+        ),
       },
     ),
   }
@@ -2645,6 +2703,7 @@ async function getCreatorPlayIntentSummarySnapshot(playIntentId: string) {
           createdAt: 'desc',
         },
         select: {
+          id: true,
           userId: true,
           type: true,
           respondedAt: true,
@@ -2786,6 +2845,7 @@ async function sendOrEditCreatorPlayIntentSummary(
     isActive,
     isScheduled,
     hasCreatorDeletableDiscordSpace(snapshot),
+    { pendingCheckInId: findPendingCreatorCheckInId(snapshot, new Date()) },
   )
   const callCard = await loadCreatorSummaryCallCard(
     snapshot,
@@ -2972,6 +3032,9 @@ export async function refreshTrackedCreatorPlayIntentSummaryMessages() {
         snapshot.expiresAt > currentTime,
         isScheduledPlayIntentWindow(snapshot.windowStartsAt, currentTime),
         hasCreatorDeletableDiscordSpace(snapshot),
+        {
+          pendingCheckInId: findPendingCreatorCheckInId(snapshot, currentTime),
+        },
       ),
     })
 
@@ -4079,18 +4142,6 @@ function buildCreatorEndedMessage() {
   )
 }
 
-function buildCreatorCheckInAlreadyHandledMessage(
-  responseChoice: NotificationResponseChoice | null,
-) {
-  return buildDiscordPlainMessage('ℹ️ Already Handled', [
-    responseChoice === NotificationResponseChoice.CONFIRMED
-      ? 'You already confirmed that this call to play is still on.'
-      : responseChoice === NotificationResponseChoice.CANCELED
-        ? 'You already ended this call to play.'
-        : 'This check-in was already handled earlier.',
-  ])
-}
-
 function buildGoTimeCopy(creatorDisplayName: string, message: string) {
   return {
     title: `${creatorDisplayName} confirmed the session is on`,
@@ -4116,30 +4167,6 @@ function buildPassResultMessage(message: string) {
   return buildDiscordPlainMessage(passAcknowledgementHeading, [message], {
     trailingSubtext: passAcknowledgementSubtext,
   })
-}
-
-async function sendCreatorPlayIntentSummaryReply(options: {
-  playIntentId: string
-  discordUserId: string
-  content: string
-  components?: MessageCreateOptions['components']
-  embeds?: MessageCreateOptions['embeds']
-}) {
-  const replyTo = await getCreatorPlayIntentSummaryReplyReference(
-    options.playIntentId,
-  )
-
-  return (
-    await sendDiscordDirectMessages([
-      {
-        discordUserId: options.discordUserId,
-        content: options.content,
-        embeds: options.embeds,
-        components: options.components,
-        replyTo,
-      },
-    ])
-  )[0]
 }
 
 /**
@@ -5369,37 +5396,56 @@ export async function sweepScheduledPlayIntentCreatorCheckIns() {
       continue
     }
 
-    await syncCreatorPlayIntentSummaryMessages([intent.id], {
-      notifyOnActiveChange: false,
-    })
+    // The check-in is the host's summary asking (its buttons switch to Still
+    // on / End): a line in their Updates list, with the summary re-sent so
+    // the push asks the question. With no tracked summary, a fresh one is
+    // sent instead, which is its own push. One host's failure is logged and
+    // never stops the others in this pass.
+    try {
+      const hasTrackedSummary = Boolean(
+        (
+          await prisma.playIntent.findUnique({
+            where: { id: intent.id },
+            select: { creatorDiscordDmMessageId: true },
+          })
+        )?.creatorDiscordDmMessageId,
+      )
 
-    const promptEmbeds = buildScheduledCheckInEmbeds(intent.user.displayName)
-
-    const dmResult = await sendCreatorPlayIntentSummaryReply({
-      playIntentId: intent.id,
-      discordUserId: creatorIdentity.providerUserId,
-      content: buildDiscordMessageHeading('⏰ Go-Time Check-In'),
-      embeds: promptEmbeds,
-      components: buildScheduledPlayIntentCheckInComponents(
-        checkInNotification.id,
-        {
-          playIntentId: intent.id,
-        },
-      ),
-    })
-
-    if (dmResult?.status === 'sent' && !dmResult.emulated) {
-      await prisma.notification.update({
-        where: {
-          id: checkInNotification.id,
-        },
-        data: {
-          deliveredAt: new Date(),
-          discordDmChannelId: dmResult.channelId,
-          discordDmMessageId: dmResult.messageId,
-        },
+      await recordCallEvent({
+        playIntentId: intent.id,
+        triggeredByUserId: intent.userId,
+        recipients: [
+          {
+            userId: intent.userId,
+            discordUserId: creatorIdentity.providerUserId,
+          },
+        ],
+        title: checkInCallEventTitle,
+        bodyFor: () => checkInCallEventBody,
+        announce: hasTrackedSummary,
       })
+
+      if (!hasTrackedSummary) {
+        await syncCreatorPlayIntentSummaryMessages([intent.id], {
+          notifyOnActiveChange: false,
+        })
+      }
+    } catch (error) {
+      logger.error('Could not ask a host the start-time check-in', {
+        playIntentId: intent.id,
+        error,
+      })
+      continue
     }
+
+    await prisma.notification.update({
+      where: {
+        id: checkInNotification.id,
+      },
+      data: {
+        deliveredAt: new Date(),
+      },
+    })
   }
 }
 
@@ -5466,7 +5512,12 @@ export async function expirePendingPlayIntentNotifications(
         },
         data: {
           respondedAt: new Date(),
-          responseChoice: NotificationResponseChoice.EXPIRED,
+          responseChoice:
+            options.endedEarly &&
+            notification.type ===
+              NotificationType.SCHEDULED_PLAY_INTENT_CHECK_IN
+              ? NotificationResponseChoice.CANCELED
+              : NotificationResponseChoice.EXPIRED,
         },
       })
 
@@ -5499,20 +5550,8 @@ export async function expirePendingPlayIntentNotifications(
           components: [],
         })
 
-        const creatorDiscordUserId =
-          notification.playIntent?.user.identities?.[0]?.providerUserId
-
-        if (creatorDiscordUserId && notification.playIntentId) {
-          await sendCreatorPlayIntentSummaryReply({
-            playIntentId: notification.playIntentId,
-            discordUserId: creatorDiscordUserId,
-            content: buildExpiredMessage(
-              'This call to play expired before you confirmed.',
-            ),
-            components: [],
-          })
-        }
-
+        // No separate expiry message: the ended summary carries a quiet
+        // "ended unconfirmed" note (see discord-dm-cleanup.ts).
         return
       }
 
@@ -5642,23 +5681,21 @@ export async function handleScheduledPlayIntentCheckInInteraction(
     }),
   ])
 
+  // The buttons sit on the host's summary, so every outcome redraws the
+  // summary rather than replacing it with a notice.
   if (!notification || !identity || identity.userId !== notification.userId) {
-    await updateDiscordActionMessage(interaction, {
-      content: buildExpiredMessage(
-        'This scheduled call-to-play check-in is not available for your account anymore.',
-      ),
-      components: [buildLinkRow(notification?.playIntentId ?? undefined)],
-    })
+    await acknowledgeDiscordAction(interaction)
     return
   }
 
   if (notification.respondedAt) {
-    await updateDiscordActionMessage(interaction, {
-      content: buildCreatorCheckInAlreadyHandledMessage(
-        notification.responseChoice,
-      ),
-      components: [buildLinkRow(notification.playIntentId ?? undefined)],
-    })
+    // Already answered (another device, or a double tap): show its state.
+    await acknowledgeDiscordAction(interaction)
+    if (notification.playIntentId) {
+      await syncCreatorPlayIntentSummaryMessages([notification.playIntentId], {
+        notifyOnActiveChange: false,
+      })
+    }
     return
   }
 
@@ -5666,10 +5703,8 @@ export async function handleScheduledPlayIntentCheckInInteraction(
     !notification.playIntent ||
     notification.playIntent.expiresAt <= new Date()
   ) {
-    await updateDiscordActionMessage(interaction, {
-      content: buildExpiredMessage('This call to play is no longer active.'),
-      components: [buildLinkRow(notification.playIntentId ?? undefined)],
-    })
+    // Ended calls belong to the archive flow, which redraws the summary.
+    await acknowledgeDiscordAction(interaction)
     return
   }
 
@@ -5721,29 +5756,10 @@ export async function handleScheduledPlayIntentCheckInInteraction(
       return
     }
 
-    if (!endResult.notificationEnded) {
-      await updateDiscordActionMessage(interaction, {
-        content: buildCreatorCheckInAlreadyHandledMessage(
-          NotificationResponseChoice.CANCELED,
-        ),
-        components: [buildLinkRow(notification.playIntentId ?? undefined)],
-      })
-      return
-    }
-
-    const preservedPrompt = buildScheduledCheckInPromptPreview({
-      notificationId: notification.id,
-      playIntentId: notification.playIntent.id,
-      creatorDiscordUserId:
-        notification.playIntent.user.identities[0]?.providerUserId ?? null,
-      creatorDisplayName: notification.playIntent.user.displayName,
-      resolved: true,
-    })
-
-    await updateDiscordActionMessage(interaction, {
-      content: preservedPrompt.content,
-      embeds: preservedPrompt.embeds,
-      components: preservedPrompt.components,
+    // Answered meanwhile: redraw the summary in its current state.
+    await acknowledgeDiscordAction(interaction)
+    await syncCreatorPlayIntentSummaryMessages([notification.playIntent.id], {
+      notifyOnActiveChange: false,
     })
     return
   }
@@ -5769,12 +5785,12 @@ export async function handleScheduledPlayIntentCheckInInteraction(
     return createScheduledGoTimeAudienceNotifications(transaction, playIntent)
   })
 
+  await acknowledgeDiscordAction(interaction)
+
   if (!result) {
-    await updateDiscordActionMessage(interaction, {
-      content: buildCreatorCheckInAlreadyHandledMessage(
-        NotificationResponseChoice.CONFIRMED,
-      ),
-      components: [buildLinkRow()],
+    // Answered meanwhile: redraw the summary in its current state.
+    await syncCreatorPlayIntentSummaryMessages([playIntent.id], {
+      notifyOnActiveChange: false,
     })
     return
   }
@@ -5784,18 +5800,20 @@ export async function handleScheduledPlayIntentCheckInInteraction(
     result,
   })
 
-  const preservedPrompt = buildScheduledCheckInPromptPreview({
-    notificationId: notification.id,
+  // A quiet line for the host, who just tapped (the summary below redraws
+  // with it, and with the live buttons back).
+  await recordCallEvent({
     playIntentId: playIntent.id,
-    creatorDiscordUserId: playIntent.user.identities[0]?.providerUserId ?? null,
-    creatorDisplayName: playIntent.user.displayName,
-    resolved: true,
-  })
-
-  await updateDiscordActionMessage(interaction, {
-    content: preservedPrompt.content,
-    embeds: preservedPrompt.embeds,
-    components: preservedPrompt.components,
+    triggeredByUserId: notification.userId,
+    recipients: [
+      {
+        userId: notification.userId,
+        discordUserId: playIntent.user.identities[0]?.providerUserId ?? null,
+      },
+    ],
+    title: checkInConfirmedCallEventTitle,
+    bodyFor: () => checkInConfirmedCallEventBody,
+    announce: false,
   })
 
   await refreshTrackedPlayIntentNotificationDirectMessages({
@@ -6424,9 +6442,19 @@ export async function handleCreatorPlayIntentSummaryInteraction(
       await startScheduledPlayIntentNow(playIntent.id, identity.userId)
     } catch (error) {
       if (error instanceof ScheduledPlayIntentStartError) {
-        await updateDiscordActionMessage(interaction, {
-          content: error.message,
-          components: [buildLinkRow(playIntent.id)],
+        // Say why privately and keep the summary (its list and buttons)
+        // intact, redrawn in its current state.
+        await acknowledgeDiscordAction(interaction)
+        await interaction
+          .followUp(
+            buildDiscordNoticeReply({
+              severity: 'info',
+              message: error.message,
+            }),
+          )
+          .catch(() => undefined)
+        await syncCreatorPlayIntentSummaryMessages([playIntent.id], {
+          notifyOnActiveChange: false,
         })
         return
       }
@@ -6450,7 +6478,9 @@ export async function handleCreatorPlayIntentSummaryInteraction(
       },
     })
 
-    await expirePendingPlayIntentNotifications([playIntent.id])
+    await expirePendingPlayIntentNotifications([playIntent.id], {
+      endedEarly: true,
+    })
     return
   } else if (action.action === 'end') {
     await acknowledgeDiscordAction(interaction)
@@ -6502,6 +6532,12 @@ export async function handleCreatorPlayIntentSummaryInteraction(
             currentTime,
           ),
           hasCreatorDeletableDiscordSpace(refreshedSnapshot),
+          {
+            pendingCheckInId: findPendingCreatorCheckInId(
+              refreshedSnapshot,
+              currentTime,
+            ),
+          },
         )
       : [buildLinkRow()],
   })

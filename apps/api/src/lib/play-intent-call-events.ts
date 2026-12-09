@@ -1,7 +1,7 @@
 /**
  * Call events that used to be their own Discord replies (go time, the call
- * changing, the join-the-server step) and are now lines in each person's
- * update log, shown in the "Updates" list on their live call message.
+ * changing, the join-the-server step, the host's start-time check-in) and
+ * are now lines in each person's update log, shown in the "Updates" list on their live call message.
  *
  * Invariants:
  * - An event is a SYSTEM notification row per person, like every other log
@@ -27,13 +27,24 @@ export type CallEventRecipient = {
 export const goTimeCallEventTitle = '⏰ Go time'
 export const callChangedCallEventTitle = '✏️ Call changed'
 export const joinServerCallEventTitle = '🎟 Join the server'
+export const checkInCallEventTitle = '⏰ Start time'
+export const checkInConfirmedCallEventTitle = '✅ Still on'
 
 /** Titles only these events use (see the module invariants). */
 export const callEventTitles = [
   goTimeCallEventTitle,
   callChangedCallEventTitle,
   joinServerCallEventTitle,
+  checkInCallEventTitle,
+  checkInConfirmedCallEventTitle,
 ]
+
+/** The host's start-time check-in, asked by their summary's buttons. */
+export const checkInCallEventBody = "It's start time. Is your call still on?"
+
+/** The host's answer to the check-in, shown quietly (they just tapped it). */
+export const checkInConfirmedCallEventBody =
+  "You confirmed it's still on, and let everyone know."
 
 /**
  * What go time says to one person.

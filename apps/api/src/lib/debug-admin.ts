@@ -40,7 +40,6 @@ import {
   buildPlayIntentNotificationPromptPreview,
   buildCreatorPlayIntentSummaryPreview,
   buildNotificationDirectMessagePreview,
-  buildScheduledCheckInPromptPreview,
 } from './play-intent-notification-responses.js'
 import { callToPlayEndedSystemNotification } from './play-intent-system-notifications.js'
 import {
@@ -120,6 +119,7 @@ function getLatestRevisionPreview(
 
 function toCreatorSummaryNotificationsAtTime(
   notifications: Array<{
+    id?: string
     userId: string
     type: NotificationType
     respondedAt: Date | null
@@ -140,6 +140,7 @@ function toCreatorSummaryNotificationsAtTime(
     )
     .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
     .map((notification) => ({
+      id: notification.id,
       userId: notification.userId,
       type: notification.type,
       respondedAt:
@@ -222,6 +223,7 @@ function buildCreatorSummaryRevisions(
       }
     }>
     notifications: Array<{
+      id?: string
       userId: string
       type: NotificationType
       respondedAt: Date | null
@@ -1180,6 +1182,7 @@ export async function buildDebugAdminSnapshot() {
             timezoneId: intent.user.timezoneId,
           },
           notifications: intent.notifications.map((notification) => ({
+            id: notification.id,
             userId: notification.userId,
             type: notification.type,
             respondedAt: notification.respondedAt,
@@ -1475,14 +1478,12 @@ export async function buildDebugAdminSnapshot() {
           : false
       const previewPayload =
         notification.type === NotificationType.SCHEDULED_PLAY_INTENT_CHECK_IN
-          ? buildScheduledCheckInPromptPreview({
-              notificationId: notification.id,
-              playIntentId: notification.playIntentId ?? undefined,
-              creatorDiscordUserId:
-                playIntent?.user.identities[0]?.providerUserId ?? null,
-              creatorDisplayName: playIntent?.user.displayName ?? null,
-              resolved: Boolean(notification.responseChoice),
-            })
+          ? {
+              // A record only: the host is asked on their summary, whose
+              // buttons are Still on / End call to play while it is open.
+              content: `Start-time check-in (no message of its own): asked on the host's summary. Answer: ${notification.responseChoice ?? 'none yet'}.`,
+              components: [],
+            }
           : notification.type === NotificationType.FRIEND_PLAYING ||
               notification.type ===
                 NotificationType.SCHEDULED_PLAY_INTENT_REMINDER ||

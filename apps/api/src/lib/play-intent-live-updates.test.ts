@@ -11,7 +11,11 @@ import {
   buildPlayIntentUpdateEventLine,
   buildPlayIntentUpdatesBoxValue,
 } from './play-intent-updates-log.js'
-import { buildPlayIntentNotificationPromptPreview } from './play-intent-notification-responses.js'
+import {
+  buildCreatorPlayIntentSummaryPreview,
+  buildPlayIntentNotificationPromptPreview,
+} from './play-intent-notification-responses.js'
+import { buildArchivedCreatorPlayIntentPreview } from './discord-dm-cleanup.js'
 import {
   buildCallChangedCallEventBody,
   buildGoTimeCallEventBody,
@@ -286,4 +290,109 @@ test('a re-send whose ids were taken by another flow removes its own copy and ke
 
   await result.restored
   assert.deepEqual(calls, ['discard new-1'])
+})
+
+/** A scheduled call's summary at a moment, with or without a check-in row. */
+function summaryAt(
+  currentTime: string,
+  checkIn: { respondedAt: Date | null } | null,
+) {
+  return buildCreatorPlayIntentSummaryPreview({
+    id: 'play-intent-1',
+    headline: 'Raid night',
+    note: '',
+    selectionMode: 'SELECTED_GAMES',
+    scope: 'FRIENDS_ONLY',
+    windowStartsAt: new Date('2026-04-25T20:00:00.000Z'),
+    windowEndsAt: new Date('2026-04-25T22:00:00.000Z'),
+    expiresAt: new Date('2026-04-25T22:00:00.000Z'),
+    voiceChannelName: null,
+    user: { displayName: 'Ryan', timezoneId: 'UTC' },
+    targetDiscordServers: [],
+    targetFriends: [],
+    games: [],
+    notifications: checkIn
+      ? [
+          {
+            id: 'check-in-1',
+            userId: 'host-1',
+            type: NotificationType.SCHEDULED_PLAY_INTENT_CHECK_IN,
+            respondedAt: checkIn.respondedAt,
+            responseChoice: null,
+            deliveredAt: null,
+            createdAt: new Date('2026-04-25T20:00:00.000Z'),
+          },
+        ]
+      : [],
+    currentTime: new Date(currentTime),
+  })
+}
+
+/** Every button's label and custom id on a preview. */
+function buttonsOf(preview: { components?: unknown[] }) {
+  return (preview.components ?? []).flatMap(
+    (row) =>
+      (
+        row as {
+          toJSON: () => {
+            components?: { label?: string; custom_id?: string }[]
+          }
+        }
+      ).toJSON().components ?? [],
+  )
+}
+
+test('at start time the summary itself asks whether the call is still on', () => {
+  const buttons = buttonsOf(
+    summaryAt('2026-04-25T20:01:00.000Z', { respondedAt: null }),
+  )
+
+  assert.deepEqual(
+    buttons.map((button) => button.label),
+    ['Still on', 'End call to play', 'Open in App'],
+  )
+  assert.ok(buttons[0]?.custom_id?.includes('check-in-1'))
+})
+
+test('once answered, or before start time, the summary has its usual buttons', () => {
+  const answered = buttonsOf(
+    summaryAt('2026-04-25T20:05:00.000Z', {
+      respondedAt: new Date('2026-04-25T20:02:00.000Z'),
+    }),
+  ).map((button) => button.label)
+  const beforeStart = buttonsOf(
+    summaryAt('2026-04-25T19:00:00.000Z', null),
+  ).map((button) => button.label)
+
+  assert.ok(!answered.includes('Still on'))
+  assert.ok(answered.includes('End call to play'))
+  assert.ok(!beforeStart.includes('Still on'))
+  assert.ok(beforeStart.includes('Start now'))
+})
+
+test('an ended summary notes when its host never answered the check-in, and only then', () => {
+  const call = {
+    selectionMode: 'SELECTED_GAMES' as const,
+    windowStartsAt: new Date('2026-04-25T20:00:00.000Z'),
+    windowEndsAt: new Date('2026-04-25T22:00:00.000Z'),
+    user: { displayName: 'Ryan' },
+    games: [{ game: { title: 'Helldivers 2' } }],
+  }
+  const unconfirmed = buildArchivedCreatorPlayIntentPreview(
+    'call-1',
+    call,
+    'UTC',
+    [],
+    {
+      endedUnconfirmed: true,
+    },
+  )
+  const normal = buildArchivedCreatorPlayIntentPreview('call-1', call, 'UTC')
+  const statusOf = (preview: typeof normal) =>
+    preview.linkEmbeds
+      .flatMap((embed) => embed.toJSON().fields ?? [])
+      .find((field) => field.name === 'Status')?.value
+
+  assert.match(statusOf(unconfirmed) ?? '', /Ended unconfirmed/)
+  assert.equal(statusOf(normal), undefined)
 })

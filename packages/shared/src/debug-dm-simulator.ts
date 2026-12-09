@@ -397,6 +397,11 @@ function buildSimulatorCreatorSummaryButtons(
     return buildSimulatorArchiveButtons(simulatedDmActionIds.creatorCleanup)
   }
 
+  // At start time the summary itself asks whether the call is still on.
+  if (state.creatorCheckInState === 'pending') {
+    return buildSimulatorCreatorCheckInButtons()
+  }
+
   const primaryRow: SimulatorDebugDmPreviewButton[] = []
 
   if (state.stage === 'scheduled') {
@@ -433,6 +438,7 @@ function buildSimulatorCreatorCheckInButtons(): SimulatorDebugDmPreview['buttonR
     [
       {
         label: 'Still on',
+        // Green in Discord; admin previews have no green style.
         style: 'primary',
         disabled: false,
         url: null,
@@ -440,7 +446,7 @@ function buildSimulatorCreatorCheckInButtons(): SimulatorDebugDmPreview['buttonR
       },
       {
         label: 'End call to play',
-        style: 'secondary',
+        style: 'danger',
         disabled: false,
         url: null,
         customId: simulatedDmActionIds.creatorEnd,
@@ -659,60 +665,6 @@ export function buildSimulatorAudienceFollowUpPreview(
   return null
 }
 
-export function buildSimulatorCreatorCheckInPreview(
-  draft: SimulatedScenarioDraft,
-  state: SimulatedLifecycleState,
-): SimulatorDebugDmPreview | null {
-  if (!state.creatorCheckInState || state.stage === 'ended') {
-    return null
-  }
-
-  if (state.creatorCheckInState === 'confirmed') {
-    return {
-      content: buildSimulatorPlainMessage('✅ Call Confirmed', [
-        'I let everyone know your call to play is still on.',
-        'I reminded anyone who had not answered yet.',
-      ]),
-      embeds: [],
-      buttonRows: [],
-    }
-  }
-
-  if (state.creatorCheckInState === 'canceled') {
-    return {
-      content: buildSimulatorPlainMessage('🛑 Call Ended', [
-        'I ended this call to play.',
-        'I let your audience know it ended.',
-      ]),
-      embeds: [],
-      buttonRows: buildSimulatorOpenInAppButtons(),
-    }
-  }
-
-  return {
-    content: '⏰ Go-Time Check-In',
-    embeds: [
-      {
-        title: null,
-        description: `Your scheduled call to play is starting now, @${draft.creatorName}.`,
-        color: 0xf59e0b,
-        fields: [
-          {
-            name: 'Status',
-            value:
-              'Confirm if it is still on, or end the call if plans changed.',
-            inline: false,
-          },
-        ],
-        footerText: 'Use the buttons below for the fastest response.',
-        imageUrl: null,
-        thumbnailUrl: null,
-      },
-    ],
-    buttonRows: buildSimulatorCreatorCheckInButtons(),
-  }
-}
-
 export function buildSimulatedDmMessages(
   draft: SimulatedScenarioDraft,
   state: SimulatedLifecycleState,
@@ -732,27 +684,6 @@ export function buildSimulatedDmMessages(
         'Audience answers, voice joins and launches are lines in its Updates list; each one re-sends the summary so the push shows just that line.',
       ],
       isInteractive: true,
-    })
-  }
-
-  const creatorCheckInPreview = buildSimulatorCreatorCheckInPreview(
-    draft,
-    state,
-  )
-
-  if (creatorCheckInPreview && !state.creatorThreadArchived) {
-    creatorMessages.push({
-      id: 'creator-check-in',
-      label:
-        state.creatorCheckInState === 'pending'
-          ? 'Creator go-time check-in'
-          : 'Creator resolved check-in',
-      preview: creatorCheckInPreview,
-      explanation: [
-        'This appears when a scheduled start time is reached before the creator has confirmed the session is still on.',
-        'The prompt itself edits in place to a resolved state once the creator confirms or ends the call.',
-      ],
-      isInteractive: state.creatorCheckInState === 'pending',
     })
   }
 

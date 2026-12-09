@@ -320,8 +320,17 @@ function formatArchivedInterestedLabels(labels: string[]) {
 function buildArchivedCreatorDetailLines(
   discordSpace: ArchivedCreatorDiscordSpace | null | undefined,
   interestedLabels: string[],
+  endedUnconfirmed = false,
 ) {
   const lines: string[] = []
+
+  // The quiet note for a host who never answered the start-time check-in
+  // (no notification: they were asked at start time, and it simply ran out).
+  if (endedUnconfirmed) {
+    lines.push(
+      "Status: Ended unconfirmed (you didn't answer the start-time check-in)",
+    )
+  }
 
   if (interestedLabels.length > 0) {
     lines.push(
@@ -373,11 +382,16 @@ export function buildArchivedCreatorPlayIntentPreview(
   },
   timezoneId: string,
   interestedLabels: string[] = [],
+  options: {
+    /** The host never answered the start-time check-in. */
+    endedUnconfirmed?: boolean
+  } = {},
 ) {
   const summary = buildArchivedPlayIntentSummary(playIntent, timezoneId)
   const detailLines = buildArchivedCreatorDetailLines(
     playIntent.discordSpace,
     interestedLabels,
+    options.endedUnconfirmed,
   )
   const summaryBody =
     detailLines.length > 0
@@ -1593,6 +1607,24 @@ export async function archivePlayIntentDirectMessages(options: {
   const interestedUsersByPlayIntentId = await getInterestedUsersByPlayIntentId(
     playIntents.map((playIntent) => playIntent.id),
   )
+  // Calls whose host never answered the start-time check-in. Looked up apart
+  // from the tracked rows above: the check-in has no message of its own.
+  const endedUnconfirmedPlayIntentIds = new Set(
+    (
+      await prisma.notification.findMany({
+        where: {
+          playIntentId: { in: playIntents.map((playIntent) => playIntent.id) },
+          type: NotificationType.SCHEDULED_PLAY_INTENT_CHECK_IN,
+          // Expired, or still unanswered if this runs before expiry marks it.
+          OR: [
+            { responseChoice: NotificationResponseChoice.EXPIRED },
+            { respondedAt: null },
+          ],
+        },
+        select: { playIntentId: true },
+      })
+    ).map((row) => row.playIntentId),
+  )
   // Each kept message shows its viewer's final call card, themed as ended.
   const endedCallCards = await loadPlayIntentCallCards(
     playIntents.flatMap((playIntent) => [
@@ -1630,6 +1662,7 @@ export async function archivePlayIntentDirectMessages(options: {
       playIntent,
       playIntent.user.timezoneId,
       interestedLabels,
+      { endedUnconfirmed: endedUnconfirmedPlayIntentIds.has(playIntent.id) },
     )
     const creatorCandidates: ArchivedCreatorCandidate[] = []
 

@@ -10,6 +10,7 @@ import {
   buildSimulatedThreadMessageMetaById,
 } from '../src/debug-dm-simulator-history.js'
 import {
+  applyScheduledStartReached,
   applySimulatorLifecycleAction,
   applySimulatorPreviewAction,
   buildInitialSimulatorDialogState,
@@ -39,12 +40,12 @@ function playScenario(
   })
 
   actions.forEach((action, index) => {
-    state = applySimulatorLifecycleAction(
-      state,
-      action,
-      draft,
-      new Date(start + (index + 1) * 60_000),
-    )
+    const at = new Date(start + (index + 1) * 60_000)
+    // Start time is reached by the clock, not by a button.
+    state =
+      action === 'scheduled-start-reached'
+        ? applyScheduledStartReached(state, draft, at)
+        : applySimulatorLifecycleAction(state, action, draft, at)
   })
 
   return { state, history: [...state.history].reverse() }
@@ -463,4 +464,47 @@ test('simulator ignores creator game launch activity until the audience is inter
   )
 
   assert.equal(launchState, initialState)
+})
+
+test('at start time the host summary asks, then goes quiet once answered', () => {
+  const asked = playScenario(['scheduled-start-reached'], 'scheduled')
+  const askedSummary = buildSimulatedCallToPlayMessagesForHistory(
+    asked.history,
+  ).creatorMessages.find((message) => message.id === 'creator-summary')
+
+  assert.equal(asked.state.creatorCheckInState, 'pending')
+  assert.match(updatesOf(askedSummary) ?? '', /^⏰ It's start time/m)
+  assert.deepEqual(
+    askedSummary?.preview.buttonRows[0]?.map((button) => button.label),
+    ['Still on', 'End call to play', 'Open in App'],
+  )
+
+  const confirmed = playScenario(
+    ['scheduled-start-reached', 'creator-check-in-confirmed'],
+    'scheduled',
+  )
+  const { creatorMessages } = buildSimulatedCallToPlayMessagesForHistory(
+    confirmed.history,
+  )
+  const summary = creatorMessages.find(
+    (message) => message.id === 'creator-summary',
+  )
+  const meta = buildSimulatedThreadMessageMetaById(confirmed.state.history)
+
+  assert.equal(creatorMessages.length, 1)
+  assert.match(updatesOf(summary) ?? '', /^✅ You confirmed it's still on/m)
+  assert.ok(
+    !summary?.preview.buttonRows[0]?.some(
+      (button) => button.label === 'Still on',
+    ),
+  )
+  // Re-sent when asked, then edited in place when answered.
+  assert.equal(
+    meta['creator-summary']?.sentAt,
+    confirmed.history[1]?.occurredAt,
+  )
+  assert.equal(
+    meta['creator-summary']?.editedAt,
+    confirmed.history[2]?.occurredAt,
+  )
 })

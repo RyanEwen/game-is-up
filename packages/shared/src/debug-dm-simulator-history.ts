@@ -152,6 +152,13 @@ function shouldTreatSimulatorMessageChangeAsReplacement(options: {
     return false
   }
 
+  // The host's own Still on tap adds a line quietly: they are looking at it.
+  const latest = options.nextHistory[options.nextHistory.length - 1] as
+    SimulatedLifecycleEntryWithAction | undefined
+  if (side === 'creator' && latest?.action === 'creator-check-in-confirmed') {
+    return false
+  }
+
   return (
     buildSimulatedUpdateLines(
       options.nextHistory as SimulatedLifecycleEntryWithAction[],
