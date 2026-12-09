@@ -139,7 +139,13 @@ export function buildDiscordAuthorizationUrl(state: string): string {
   return url.toString()
 }
 
-export function buildDiscordBotInstallUrl(): string | null {
+/**
+ * The link that adds the bot user (and its commands) to a server.
+ *
+ * @param serverId Preselect this server in Discord's picker, for a reply
+ *   inside a server the bot is missing from.
+ */
+export function buildDiscordBotInstallUrl(serverId?: string): string | null {
   if (!env.DISCORD_CLIENT_ID) {
     return null
   }
@@ -148,6 +154,10 @@ export function buildDiscordBotInstallUrl(): string | null {
   url.searchParams.set('client_id', env.DISCORD_CLIENT_ID)
   url.searchParams.set('scope', DISCORD_BOT_SCOPES.join(' '))
   url.searchParams.set('permissions', DISCORD_BOT_PERMISSIONS)
+
+  if (serverId) {
+    url.searchParams.set('guild_id', serverId)
+  }
 
   return url.toString()
 }

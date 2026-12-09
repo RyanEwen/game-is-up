@@ -641,7 +641,7 @@ test('details the image shows leave the text: the note, badged games and who inv
   assert.equal(compact?.description, undefined)
 })
 
-test('beside the image, voice links become their own side-by-side fields', () => {
+test('beside the image, voice links become their own full-width fields, one per line', () => {
   const preview = buildPlayIntentNotificationPromptPreview({
     notificationId: 'notification-1',
     notificationType: NotificationType.FRIEND_PLAYING,
@@ -674,5 +674,5 @@ test('beside the image, voice links become their own side-by-side fields', () =>
   const voice = compact?.fields?.find((field) => field.name === 'Voice channel')
 
   assert.equal(voice?.value, '<#123>')
-  assert.equal(voice?.inline, true)
+  assert.equal(voice?.inline, false)
 })

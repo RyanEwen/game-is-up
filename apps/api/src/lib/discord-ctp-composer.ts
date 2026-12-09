@@ -117,6 +117,12 @@ import {
   isAutoPlayComposerPromptAvailable,
 } from './discord-ctp-composer-policy.js'
 import { logger } from './logger.js'
+import { requireBotServer } from './discord-server-command-guard.js'
+import {
+  botLockOverwrite,
+  memberLockOverwrite,
+  prepareGamesUpChannel,
+} from './games-up-post-channel.js'
 
 const composerCustomIdPrefix = 'guild-ctp:'
 /** One stable name, so each composer update replaces the previous step's image. */
@@ -2320,24 +2326,15 @@ async function applyLaunchChannelLock(
       const botMember = channel.guild.members.me
 
       if (botMember) {
-        await channel.permissionOverwrites.edit(
-          botMember,
-          {
-            SendMessages: true,
-            EmbedLinks: true,
-          },
-          { reason },
-        )
+        // Including Attach Files, which the post's picture needs.
+        await channel.permissionOverwrites.edit(botMember, botLockOverwrite(), {
+          reason,
+        })
       }
 
       await channel.permissionOverwrites.edit(
         channel.guild.roles.everyone,
-        {
-          SendMessages: false,
-          SendMessagesInThreads: false,
-          CreatePublicThreads: false,
-          CreatePrivateThreads: false,
-        },
+        memberLockOverwrite(true),
         { reason },
       )
 
@@ -2346,12 +2343,7 @@ async function applyLaunchChannelLock(
 
     await channel.permissionOverwrites.edit(
       channel.guild.roles.everyone,
-      {
-        SendMessages: null,
-        SendMessagesInThreads: null,
-        CreatePublicThreads: null,
-        CreatePrivateThreads: null,
-      },
+      memberLockOverwrite(false),
       { reason },
     )
 
@@ -2367,23 +2359,17 @@ async function applyLaunchChannelLock(
  * invoking channel and records its location on the DiscordServer row so a
  * later re-run can replace the previous post instead of stacking duplicates.
  * The optional `lock-channel` option denies member sends in the channel so
- * the post stays visible (or lifts that lock when false).
+ * the post stays visible (or lifts that lock when false); `new-channel`
+ * instead posts in a read-only #games-up channel (`games-up-post-channel.ts`).
  */
 export async function handleSetupCtpPostCommand(
   interaction: ChatInputCommandInteraction,
 ) {
-  const serverId = interaction.guildId
-  const guild = interaction.guild
-
-  if (!serverId || !guild) {
-    await interaction.reply(
-      buildDiscordNoticeReply({
-        severity: 'error',
-        message: 'This command only works in a server.',
-      }),
-    )
+  const botServer = await requireBotServer(interaction)
+  if (!botServer) {
     return
   }
+  const { serverId, guild } = botServer
 
   if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
     await interaction.reply(
@@ -2411,7 +2397,29 @@ export async function handleSetupCtpPostCommand(
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral })
 
-  const targetChannel = channel as GuildTextBasedChannel
+  // `new-channel: true` posts in a read-only #games-up channel instead.
+  const wantsNewChannel = interaction.options.getBoolean('new-channel') === true
+  let targetChannel = channel as GuildTextBasedChannel
+  let gamesUpChannelNote: string | null = null
+
+  if (wantsNewChannel) {
+    const prepared = await prepareGamesUpChannel(guild, targetChannel)
+
+    if ('error' in prepared) {
+      await interaction.editReply(
+        buildDiscordNoticeMessage({
+          severity: 'error',
+          message: prepared.error,
+        }),
+      )
+      return
+    }
+
+    targetChannel = prepared.channel
+    gamesUpChannelNote = prepared.created
+      ? `I created ${prepared.channel}, where members can read the post but not send messages.`
+      : `I used the existing ${prepared.channel} and made it read-only for members.`
+  }
 
   if (
     targetChannel.isThread() &&
@@ -2529,7 +2537,10 @@ export async function handleSetupCtpPostCommand(
     },
   })
 
-  const lockChannel = interaction.options.getBoolean('lock-channel')
+  // A new #games-up channel is already read-only, so lock-channel is moot there.
+  const lockChannel = wantsNewChannel
+    ? null
+    : interaction.options.getBoolean('lock-channel')
   const lockNote =
     lockChannel !== null
       ? await applyLaunchChannelLock(targetChannel, lockChannel)
@@ -2539,7 +2550,8 @@ export async function handleSetupCtpPostCommand(
     buildDiscordNoticeMessage({
       severity: 'success',
       message: [
-        `Done. The Game's Up post now lives in this channel${server.ctpComposerMessageId ? ' (the previous post was removed)' : ''}.`,
+        `Done. The Game's Up post now lives in ${wantsNewChannel ? targetChannel : 'this channel'}${server.ctpComposerMessageId ? ' (the previous post was removed)' : ''}.`,
+        gamesUpChannelNote,
         lockNote,
         targetChannel.isThread()
           ? 'Heads up: threads auto-archive after inactivity, which hides this post - a regular text channel keeps the button visible.'

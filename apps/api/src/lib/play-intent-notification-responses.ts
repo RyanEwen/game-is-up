@@ -1098,7 +1098,9 @@ function splitLinkFields(value: string | null): DiscordEmbedFieldInput[] {
       return {
         name: linkFieldNames[label] ?? label,
         value: separator > 0 ? line.slice(separator + 2) : line,
-        inline: true,
+        // Full width, one per line: channel links (server > channel) are
+        // long and wrap badly side by side on phones.
+        inline: false,
       }
     })
 }

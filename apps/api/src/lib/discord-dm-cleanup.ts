@@ -272,7 +272,8 @@ function buildArchivedLinkEmbeds(detailLines: string[]) {
               {
                 name: line.slice(0, separator),
                 value: line.slice(separator + 2),
-                inline: true,
+                // One per line, like the live message's links.
+                inline: false,
               },
             ]
           : []

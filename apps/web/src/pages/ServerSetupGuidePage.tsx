@@ -173,8 +173,17 @@ export function ServerSetupGuidePage() {
             The bot needs <strong>View Channel</strong>,{' '}
             <strong>Send Messages</strong> (or{' '}
             <strong>Send Messages in Threads</strong> in a thread) and{' '}
-            <strong>Embed Links</strong> in that channel. If one is missing, the
-            command tells you which.
+            <strong>Embed Links</strong> in that channel, plus{' '}
+            <strong>Attach Files</strong> for the post&apos;s picture (without
+            it, the post is plain text). If one is missing, the command tells
+            you which.
+          </Point>
+          <Point>
+            Or add <Command>new-channel: true</Command> to have the bot create a
+            read-only <strong>#games-up</strong> channel next to this one and
+            put the post there (it reuses an existing #games-up). This needs the
+            bot to have <strong>Manage Channels</strong> and{' '}
+            <strong>Manage Roles</strong>.
           </Point>
           <Point>
             Add <Command>lock-channel: true</Command> to stop members posting in

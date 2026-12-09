@@ -51,6 +51,7 @@ import {
   buildDiscordNoticeMessage,
   buildDiscordNoticeReply,
 } from './discord-notices.js'
+import { requireBotServer } from './discord-server-command-guard.js'
 
 const slashCommands = [
   helpSlashCommand,
@@ -88,6 +89,14 @@ const slashCommands = [
         .setName('lock-channel')
         .setDescription(
           "True keeps the Game's Up post visible by stopping member posts; false lifts an earlier lock.",
+        )
+        .setRequired(false),
+    )
+    .addBooleanOption((option) =>
+      option
+        .setName('new-channel')
+        .setDescription(
+          'True creates a read-only #games-up channel (or reuses one) and puts the post there.',
         )
         .setRequired(false),
     )
@@ -231,18 +240,12 @@ async function resolveLinkedAppUser(discordUserId: string) {
 async function handleInviteUserCommand(
   interaction: ChatInputCommandInteraction,
 ) {
-  const serverId = interaction.guildId
   const targetUser = interaction.options.getUser('user', true)
-
-  if (!serverId) {
-    await interaction.reply(
-      buildDiscordNoticeReply({
-        severity: 'error',
-        message: 'This command only works in a server.',
-      }),
-    )
+  const server = await requireBotServer(interaction)
+  if (!server) {
     return
   }
+  const { serverId } = server
 
   if (targetUser.bot) {
     await interaction.reply(
@@ -312,17 +315,11 @@ async function handleInviteUserCommand(
 async function handleInviteLinkCommand(
   interaction: ChatInputCommandInteraction,
 ) {
-  const serverId = interaction.guildId
-
-  if (!serverId) {
-    await interaction.reply(
-      buildDiscordNoticeReply({
-        severity: 'error',
-        message: 'This command only works in a server.',
-      }),
-    )
+  const server = await requireBotServer(interaction)
+  if (!server) {
     return
   }
+  const { serverId } = server
 
   const snapshot = await buildServerAppMemberSnapshot(serverId)
   const memberCount = snapshot.appMembers.length
@@ -360,17 +357,11 @@ async function handleInviteLinkCommand(
 async function handleAppMembersCommand(
   interaction: ChatInputCommandInteraction,
 ) {
-  const serverId = interaction.guildId
-
-  if (!serverId) {
-    await interaction.reply(
-      buildDiscordNoticeReply({
-        severity: 'error',
-        message: 'This command only works in a server.',
-      }),
-    )
+  const server = await requireBotServer(interaction)
+  if (!server) {
     return
   }
+  const { serverId } = server
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral })
 
@@ -425,17 +416,11 @@ async function handleAppMembersCommand(
 async function handleServerCtpsCommand(
   interaction: ChatInputCommandInteraction,
 ) {
-  const serverId = interaction.guildId
-
-  if (!serverId) {
-    await interaction.reply(
-      buildDiscordNoticeReply({
-        severity: 'error',
-        message: 'This command only works in a server.',
-      }),
-    )
+  const server = await requireBotServer(interaction)
+  if (!server) {
     return
   }
+  const { serverId } = server
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral })
 
