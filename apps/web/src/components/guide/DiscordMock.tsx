@@ -42,7 +42,7 @@ export function DiscordWindow({
   history = true,
   children,
 }: {
-  /** "# game-night" for a channel, "@ Game's Up" for a DM, as Discord titles them. */
+  /** "# game-night" for a channel, "@ Game's Up! Bot" for a DM, as Discord titles them. */
   heading: string
   /** Faded earlier messages above, so what follows reads as the latest in a conversation. */
   history?: boolean
@@ -109,9 +109,10 @@ export function DiscordPrivateNote() {
 
 /** One message: avatar, author with an APP tag for the bot, then its parts. */
 export function DiscordMessage({
-  author = "Game's Up",
+  // The bot's Discord name and avatar (assets/brand/extras/discord-bot-avatar.svg).
+  author = "Game's Up! Bot",
   isApp = true,
-  avatarSrc = '/icon.svg',
+  avatarSrc = '/discord-bot-avatar.svg',
   privateReply = false,
   children,
 }: {
@@ -434,7 +435,7 @@ export function DiscordSlashCommand({
           >
             <Box
               component="img"
-              src="/icon.svg"
+              src="/discord-bot-avatar.svg"
               alt=""
               sx={{ width: 22, height: 22, borderRadius: '50%', flexShrink: 0 }}
             />
@@ -451,7 +452,7 @@ export function DiscordSlashCommand({
             <Typography
               sx={{ color: discord.muted, fontSize: '0.7rem', flexShrink: 0 }}
             >
-              Game&apos;s Up
+              Game&apos;s Up! Bot
             </Typography>
           </Stack>
         </Box>

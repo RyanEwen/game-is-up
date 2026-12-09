@@ -121,7 +121,7 @@ export function InviteMessageMock({
   showMissingGames?: boolean
 }) {
   return (
-    <DiscordWindow heading="@ Game's Up">
+    <DiscordWindow heading="@ Game's Up! Bot">
       <DiscordMessage>
         <DiscordText>{inviteHeading}</DiscordText>
         <DiscordImage
@@ -221,7 +221,7 @@ export function ServerCallsMock() {
 /** An invite DM sent with `/invite-user`, with its opt-out button. */
 export function ServerInviteMock() {
   return (
-    <DiscordWindow heading="@ Game's Up">
+    <DiscordWindow heading="@ Game's Up! Bot">
       <DiscordMessage>
         <DiscordCard title="Join Game's Up through Game Night">
           <DiscordMuted>Avery invited you to join Game&apos;s Up.</DiscordMuted>
