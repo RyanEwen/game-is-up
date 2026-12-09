@@ -61,13 +61,13 @@ test('the before-send hook cleans the URL and the referrer and keeps the rest', 
       url: `/play/${callId}?x=1`,
       referrer:
         'https://discord.com/channels/123456789012345678/987654321098765432?foo=bar',
-      title: "Friday raid night \u2022 Game's Up",
+      title: "Friday raid night \u2022 Game's Up!",
     }),
     {
       website: 'site',
       url: '/play/:id',
       referrer: 'https://discord.com/channels/:id/:id',
-      title: "Game's Up",
+      title: "Game's Up!",
     },
   )
 })
@@ -103,20 +103,20 @@ test('the tracker tag carries every privacy setting', () => {
 
 test("only the app's fixed page titles are tracked; a call's own title never is", () => {
   assert.equal(
-    analytics.sanitizeTrackedTitle("Game's Up \u2022 Library"),
-    "Game's Up \u2022 Library",
+    analytics.sanitizeTrackedTitle("Game's Up! \u2022 Library"),
+    "Game's Up! \u2022 Library",
   )
-  assert.equal(analytics.sanitizeTrackedTitle("Game's Up"), "Game's Up")
+  assert.equal(analytics.sanitizeTrackedTitle("Game's Up!"), "Game's Up!")
   assert.equal(
-    analytics.sanitizeTrackedTitle("Game's Up \u2022 Invite Accepted"),
-    "Game's Up \u2022 Invite Accepted",
-  )
-  assert.equal(
-    analytics.sanitizeTrackedTitle("Late-night Helldivers \u2022 Game's Up"),
-    "Game's Up",
+    analytics.sanitizeTrackedTitle("Game's Up! \u2022 Invite Accepted"),
+    "Game's Up! \u2022 Invite Accepted",
   )
   assert.equal(
-    analytics.sanitizeTrackedTitle("Game's Up \u2022 Somebody's private call"),
-    "Game's Up",
+    analytics.sanitizeTrackedTitle("Late-night Helldivers \u2022 Game's Up!"),
+    "Game's Up!",
+  )
+  assert.equal(
+    analytics.sanitizeTrackedTitle("Game's Up! \u2022 Somebody's private call"),
+    "Game's Up!",
   )
 })

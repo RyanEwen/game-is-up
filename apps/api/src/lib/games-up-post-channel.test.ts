@@ -1,4 +1,4 @@
-/** The read-only #games-up channel for the Game's Up post, against a fake server. */
+/** The read-only #games-up channel for the Game's Up! post, against a fake server. */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {

@@ -1,6 +1,6 @@
 # Store and README assets
 
-Screenshots of Game's Up for the README (LIST-8). `manifest.json` lists each one with its raw source, theme, caption and alt text, in order; the README shows them in that order.
+Screenshots of Game's Up! for the README (LIST-8). `manifest.json` lists each one with its raw source, theme, caption and alt text, in order; the README shows them in that order.
 
 - `raw/web/` holds the full-resolution captures (2880 by 1800: a 1440 by 900 browser at 2x scale).
 - `readme/` holds the copies the README shows, scaled to 1440 pixels wide.

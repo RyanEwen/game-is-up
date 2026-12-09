@@ -221,14 +221,14 @@ export function GettingStartedPage() {
 
   return (
     <PublicDocumentPage
-      title="Getting started with Game's Up"
-      tabTitle={"Game's Up • Getting Started"}
+      title="Getting started with Game's Up!"
+      tabTitle={"Game's Up! • Getting Started"}
       subtitle="For players: set up once, then get games going with friends"
       width="wide"
     >
       <GuideViewProvider>
         <Typography level="body-lg">
-          Game&apos;s Up is a web app and a Discord bot that work together. It
+          Game&apos;s Up! is a web app and a Discord bot that work together. It
           shows which of your friends play the same games as you, and gets a
           game going with a call to play. Most things can be done in either
           place; each step below shows both.
@@ -268,10 +268,10 @@ export function GettingStartedPage() {
           }
         >
           <Typography level="body-md">
-            Open the Game&apos;s Up app and press{' '}
+            Open the Game&apos;s Up! app and press{' '}
             <strong>Sign in with Discord</strong> on the Overview page. In a
-            server that has the Game&apos;s Up post, its{' '}
-            <strong>Join Game&apos;s Up</strong> button takes you to the same
+            server that has the Game&apos;s Up! post, its{' '}
+            <strong>Join Game&apos;s Up!</strong> button takes you to the same
             place.
           </Typography>
           <Typography level="body-md">
@@ -279,7 +279,7 @@ export function GettingStartedPage() {
             computer from the Overview page.
           </Typography>
           <Button component="a" href="/" sx={{ alignSelf: 'flex-start' }}>
-            Open Game&apos;s Up
+            Open Game&apos;s Up!
           </Button>
         </GuideStep>
 
@@ -318,7 +318,7 @@ export function GettingStartedPage() {
             you can say whether you&apos;re playing it now or just interested.
           </Typography>
           <Typography level="body-md">
-            In Discord, press <strong>My games</strong> on the Game&apos;s Up
+            In Discord, press <strong>My games</strong> on the Game&apos;s Up!
             post to manage them right there. Only you can see it.
           </Typography>
         </GuideStep>
@@ -341,7 +341,7 @@ export function GettingStartedPage() {
             crew at once.
           </Typography>
           <Typography level="body-md">
-            In Discord, press <strong>My friends</strong> on the Game&apos;s Up
+            In Discord, press <strong>My friends</strong> on the Game&apos;s Up!
             post, then <strong>Find friends</strong> to add people from your
             servers. Only you can see any of it.
           </Typography>
@@ -445,7 +445,7 @@ export function GettingStartedPage() {
                   <DiscordWindow heading="# game-night">
                     <DiscordSlashCommand
                       command="post-ctp"
-                      description="Post a Game's Up call to play with the guided composer."
+                      description="Post a Game's Up! call to play with the guided composer."
                     />
                   </DiscordWindow>
                   <GuideStepPicker
@@ -469,8 +469,8 @@ export function GettingStartedPage() {
           <Typography level="body-md">
             In Discord, type <code>/post-ctp</code> in any server with the bot
             or in a DM with it, or press{' '}
-            <strong>Send out a call to play</strong> on the Game&apos;s Up post.
-            A private composer walks you through the same steps (choose In
+            <strong>Send out a call to play</strong> on the Game&apos;s Up!
+            post. A private composer walks you through the same steps (choose In
             Discord above, then a step): its picture fills in as you go, with
             the current step marked <strong>NOW</strong>, and the buttons change
             at each step.
@@ -496,7 +496,7 @@ export function GettingStartedPage() {
             The invite turns red and says the call has ended, so an old invite
             is never mistaken for a live one, and the call moves to{' '}
             <strong>Ended calls to play</strong> on the app&apos;s Play tab.
-            Game&apos;s Up tidies its DMs away 12 hours later.
+            Game&apos;s Up! tidies its DMs away 12 hours later.
           </Typography>
           <GuideTip>
             Type <code>/help</code> in Discord any time for every command.

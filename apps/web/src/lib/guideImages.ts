@@ -10,7 +10,7 @@ export function guideCallCardUrl(sample: string) {
   return buildApiUrl(`/api/guide/call-cards/${sample}.png`)
 }
 
-/** URL of the Game's Up post's picture, rendered by the bot's own template. */
+/** URL of the Game's Up! post's picture, rendered by the bot's own template. */
 export function guideGamesUpPostImageUrl() {
   return buildApiUrl('/api/guide/games-up-post.png')
 }

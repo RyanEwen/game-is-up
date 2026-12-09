@@ -310,7 +310,9 @@ export function PlayIntentDetailView() {
   const loading = Boolean(playIntentId) && detailQuery.isFetching
 
   useEffect(() => {
-    document.title = intent ? `${intent.title} • Game's Up` : "Game's Up • Play"
+    document.title = intent
+      ? `${intent.title} • Game's Up!`
+      : "Game's Up! • Play"
   }, [intent])
 
   // Another call to play starts with its non-overlapping games hidden again.
@@ -347,7 +349,7 @@ export function PlayIntentDetailView() {
               Sign in to open this call to play
             </Typography>
             <Typography level="body-sm" sx={{ color: 'neutral.300' }}>
-              This dedicated view uses your Game&apos;s Up account to confirm
+              This dedicated view uses your Game&apos;s Up! account to confirm
               which people in your network the call reaches and which games
               actually overlap.
             </Typography>

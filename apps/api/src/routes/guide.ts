@@ -1,6 +1,6 @@
 /**
  * `/api/guide`: public assets for the setup guides: sample game covers, the
- * Game's Up post's picture, and call card images
+ * Game's Up! post's picture, and call card images
  * drawn by the bot's real template from fixed sample data (no real users or
  * calls; see `lib/guide-call-cards.ts`). Rendered images are cached in memory
  * by the renderer and by browsers for a day.
@@ -55,7 +55,7 @@ guideRouter.get('/call-cards/:file', async (request, response, next) => {
   }
 })
 
-/** The Game's Up post's picture, exactly as servers receive it. */
+/** The Game's Up! post's picture, exactly as servers receive it. */
 guideRouter.get('/games-up-post.png', async (_request, response, next) => {
   try {
     const image = await renderGamesUpPostImage()

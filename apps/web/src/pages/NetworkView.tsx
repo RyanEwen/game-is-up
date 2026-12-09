@@ -76,7 +76,7 @@ export function NetworkView() {
                 <Typography level="body-md" sx={{ color: 'neutral.300' }}>
                   Network management becomes available after Discord sign-in.
                   Once you are signed in, you can select Discord servers, browse
-                  members, and invite people into Game&apos;s Up.
+                  members, and invite people into Game&apos;s Up!
                 </Typography>
               </Stack>
             </Card>

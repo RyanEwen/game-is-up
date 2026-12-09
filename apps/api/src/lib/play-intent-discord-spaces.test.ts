@@ -273,8 +273,8 @@ test('guild member join upserts membership and clears creator recovery errors af
         },
         lastSyncError: {
           in: [
-            "The call-to-play creator is not currently in the Game's Up Discord server. Join the server to reveal the temporary Discord channel.",
-            "The call-to-play creator could not be granted the temporary Discord channel role. Check that the Game's Up bot can manage roles in the Discord server.",
+            "The call-to-play creator is not currently in the Game's Up! Discord server. Join the server to reveal the temporary Discord channel.",
+            "The call-to-play creator could not be granted the temporary Discord channel role. Check that the Game's Up! bot can manage roles in the Discord server.",
           ],
         },
       },

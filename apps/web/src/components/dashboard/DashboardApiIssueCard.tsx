@@ -4,7 +4,7 @@ import { EmptyState } from '@dynamic-solutions-canada/web-app-kit'
 
 export function DashboardApiIssueCard({
   error,
-  title = "Game's Up is temporarily unavailable",
+  title = "Game's Up! is temporarily unavailable",
 }: {
   error: string
   title?: string

@@ -1,5 +1,5 @@
 /**
- * Who may receive a Game's Up invite DM, and the recipient's way to stop them. Invite DMs reach
+ * Who may receive a Game's Up! invite DM, and the recipient's way to stop them. Invite DMs reach
  * people who have not signed up (from `/invite-user` and the web app's server invite picker), so
  * every invite path goes through `screenDiscordInviteRecipients` in `sendDiscordGuildInvites`.
  *
@@ -118,7 +118,7 @@ export async function screenDiscordInviteRecipients(
     if (optedOutIds.has(memberId)) {
       screened.push({
         memberId,
-        reason: "They have turned off Game's Up invites.",
+        reason: "They have turned off Game's Up! invites.",
       })
       continue
     }
@@ -162,7 +162,7 @@ export async function handleDiscordInviteOptOutInteraction(
       await interaction.reply(
         buildDiscordNoticeReply({
           severity: 'success',
-          message: "Game's Up invites are on again.",
+          message: "Game's Up! invites are on again.",
         }),
       )
       return
@@ -183,7 +183,7 @@ export async function handleDiscordInviteOptOutInteraction(
             blocks: [
               {
                 kind: 'text',
-                text: "You won't get any more Game's Up invites, from anyone. Changed your mind? Use the button below.",
+                text: "You won't get any more Game's Up! invites, from anyone. Changed your mind? Use the button below.",
               },
               { kind: 'controls', rows: [buildAllowInvitesRow()] },
             ],

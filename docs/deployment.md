@@ -1,6 +1,6 @@
 # Deployment
 
-How Game's Up runs in production: the Docker Compose stack, the SSH deploy script, and the data it keeps. Local development is in [development.md](development.md).
+How Game's Up! runs in production: the Docker Compose stack, the SSH deploy script, and the data it keeps. Local development is in [development.md](development.md).
 
 ## Production Docker
 
@@ -9,7 +9,7 @@ Production runs `compose.server.yml` (tracked) in a checkout on the server, with
 To set up a server checkout:
 
 1. Copy `.env.server.example` to `.env` and set `POSTGRES_PASSWORD`, `SESSION_SECRET`, `DISCORD_TOKEN_KEY` (generate with `openssl rand -base64 32`; see [Discord token key](#discord-token-key)), `CLIENT_ORIGIN` (the public URL) and `DISCORD_CALLBACK_URL` (`${CLIENT_ORIGIN}/api/auth/discord/callback`). Compose refuses to start without them.
-2. If Play composer calls should create a temporary Discord space in the Game's Up Discord server, also set `DISCORD_SERVER_ID` to that server's guild id.
+2. If Play composer calls should create a temporary Discord space in the Game's Up! Discord server, also set `DISCORD_SERVER_ID` to that server's guild id.
 3. Leave `VITE_API_BASE_URL` empty, so the web app calls the API on the same origin.
 4. Make sure the `nginx_default` network and the nginx container exist, then deploy (below). For a first manual start: `docker compose -f compose.server.yml up --build -d`.
 
@@ -66,7 +66,7 @@ The same order applies when moving an existing deployment off the old built-in d
 
 ## Data and privacy
 
-Game's Up collects no crash reports. When `UMAMI_SCRIPT_URL` and `UMAMI_WEBSITE_ID` are set, the web app counts page views with the self-hosted, cookieless Umami (`apps/web/src/lib/analytics.ts`): it sends the page address with its query, hash and any identifying path segment removed, only the app's fixed page titles, the referrer without its query, and the screen size and language, and it honours Do Not Track. Nothing else leaves the server. The public privacy policy is `apps/web/src/pages/PrivacyPage.tsx`, at `/privacy`; keep it in step with this section.
+Game's Up! collects no crash reports. When `UMAMI_SCRIPT_URL` and `UMAMI_WEBSITE_ID` are set, the web app counts page views with the self-hosted, cookieless Umami (`apps/web/src/lib/analytics.ts`): it sends the page address with its query, hash and any identifying path segment removed, only the app's fixed page titles, the referrer without its query, and the screen size and language, and it honours Do Not Track. Nothing else leaves the server. The public privacy policy is `apps/web/src/pages/PrivacyPage.tsx`, at `/privacy`; keep it in step with this section.
 
 ### What is stored
 

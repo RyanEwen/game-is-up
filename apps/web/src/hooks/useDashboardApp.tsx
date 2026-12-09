@@ -320,7 +320,7 @@ export function useDashboardApp() {
         setAuthNotice({
           tone: 'danger',
           message:
-            "Discord sign-in was canceled. Game's Up needs your Discord connection to sync servers and keep your network current.",
+            "Discord sign-in was canceled. Game's Up! needs your Discord connection to sync servers and keep your network current.",
         })
         return
       }
@@ -969,7 +969,7 @@ export function useDashboardApp() {
                 ? `${latestInviteAttribution.inviterLabel} invited you through ${latestInviteAttribution.serverName}. Add your games and connect with the people already there so calls to play can start finding you.`
                 : latestInviteAttribution.serverName
                   ? `You came in through ${latestInviteAttribution.serverName}. Add your games and start building connections with the people already there.`
-                  : "You arrived from a Discord invite. Add your games and connect with people already on Game's Up so the app can start matching you."}
+                  : "You arrived from a Discord invite. Add your games and connect with people already on Game's Up! so the app can start matching you."}
           </Typography>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
             {!inviterAlreadyFriend && latestInviteAttribution.inviterUserId ? (
@@ -1007,6 +1007,12 @@ export function useDashboardApp() {
         onSignIn: handleDiscordLogin,
         onSignOut: handleLogout,
       },
+      // The top bar's install icon: signed in, and the app can be installed
+      // here but isn't yet (installSupport is null once installed).
+      install:
+        isSignedIn && installSupport
+          ? { pending: installPromptPending, onInstall: handleInstallApp }
+          : undefined,
       showDebugView,
       onboarding:
         inviteAttributionOnboarding || showSignedInOnboarding ? (

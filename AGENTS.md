@@ -1,6 +1,6 @@
-# Game's Up: Agent Instructions
+# Game's Up!: Agent Instructions
 
-Game's Up is a friends-first game-discovery PWA: people sign in with Discord, keep a game library, see which friends share their games, and send calls to play that a Discord bot delivers as DMs and server posts. It is a web-only npm-workspaces monorepo (React web app, Express API, shared contracts package) deployed with Docker Compose to a self-hosted server, and it builds on devkit for the local development stack.
+Game's Up! is a friends-first game-discovery PWA: people sign in with Discord, keep a game library, see which friends share their games, and send calls to play that a Discord bot delivers as DMs and server posts. It is a web-only npm-workspaces monorepo (React web app, Express API, shared contracts package) deployed with Docker Compose to a self-hosted server, and it builds on devkit for the local development stack.
 
 ## Standards
 
@@ -22,7 +22,7 @@ Nested `AGENTS.md` files hold area rules. List them with `git ls-files '*AGENTS.
 - A play intent targets a selected subset of one to five games. Keep clients and shared contracts aligned with that limit.
 - Title-only play-intent edits are quiet changes. Do not re-notify recipients unless the audience, timing, or other substantive call-to-play details changed.
 - There is no user-to-user chat; do not add it unless the task explicitly calls for it. Automated Discord notifications and call-to-play DMs are established product surfaces.
-- Setup follows one order everywhere: sign in, servers (Network), games (Library), friends, Discover, then calls to play. The app's tabs, the Quick Start checklist, the getting-started guide's steps and the Game's Up post's buttons all use it; change them together.
+- Setup follows one order everywhere: sign in, servers (Network), games (Library), friends, Discover, then calls to play. The app's tabs, the Quick Start checklist, the getting-started guide's steps and the Game's Up! post's buttons all use it; change them together.
 
 ## Conventions and gotchas
 

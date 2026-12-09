@@ -85,7 +85,7 @@ export function buildInviteButtonRow(url: string) {
   return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new ButtonBuilder()
       .setStyle(ButtonStyle.Link)
-      .setLabel("Join Game's Up")
+      .setLabel("Join Game's Up!")
       .setURL(url),
   )
 }

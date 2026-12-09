@@ -25,7 +25,7 @@ const developmentSeededDiscordHandleAliases = new Map([
   ['technicallyreal', 'technicallyreal'],
 ])
 
-// No `email` scope: Game's Up has no use for the address, so it never asks Discord for it.
+// No `email` scope: Game's Up! has no use for the address, so it never asks Discord for it.
 export const DISCORD_REQUESTED_SCOPES = ['identify', 'guilds'] as const
 
 type DiscordTokenResponse = {

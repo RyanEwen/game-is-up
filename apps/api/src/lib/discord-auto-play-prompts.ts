@@ -524,7 +524,7 @@ function buildAcceptedEmbeds(
             value:
               deliveredCount > 0
                 ? `${deliveredCount} Discord DM${deliveredCount === 1 ? ' was' : 's were'} delivered right away.`
-                : "No Discord DMs were delivered right away, but the call is active in Game's Up.",
+                : "No Discord DMs were delivered right away, but the call is live in Game's Up!",
             inline: false,
           },
         ]),

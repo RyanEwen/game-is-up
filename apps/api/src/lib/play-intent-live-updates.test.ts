@@ -273,7 +273,7 @@ test('call event lines read as push text: an emoji, then plain words', () => {
   })
 
   assert.equal(line, "⏰ Ryan says it's starting now.")
-  assert.doesNotMatch(buildJoinServerCallEventBody("Game's Up"), /<@|\*\*|^-#/)
+  assert.doesNotMatch(buildJoinServerCallEventBody("Game's Up!"), /<@|\*\*|^-#/)
   assert.equal(new Set(callEventTitles).size, callEventTitles.length)
 })
 

@@ -68,7 +68,7 @@ export async function renderFriendsPanel(
   return panelView(
     'My friends',
     [
-      "These are your one-way Game's Up follows. Adding or removing one does not change Discord friendships.",
+      "These are your one-way Game's Up! follows. Adding or removing one does not change Discord friendships.",
       friends.length
         ? `Choose a friend below. Page ${page + 1} of ${pageCount}.`
         : 'No friends added yet. Find people from your selected network servers, or finish network setup in the App.',
@@ -133,7 +133,7 @@ async function renderDiscovery(
     ),
   )
   return panelView(
-    "Find Game's Up friends",
+    "Find Game's Up! friends",
     people.length
       ? `Choose a person to add as a one-way follow. Page ${page + 1} of ${pageCount}.`
       : 'No eligible people found. Try another search or select your network Discord servers in the App. People who block you, or whom you block, are excluded.',
@@ -181,7 +181,7 @@ export async function handleFriendsPanel(
   }
   if (action === 'friend-search' && interaction.isButton()) {
     await interaction.showModal(
-      panelModal(actor, 'friend-search-save', "Find Game's Up friends", [
+      panelModal(actor, 'friend-search-save', "Find Game's Up! friends", [
         {
           id: 'query',
           label: 'Name or handle (blank shows everyone)',
@@ -222,7 +222,7 @@ export async function handleFriendsPanel(
     }
     return panelView(
       'Remove friend?',
-      `Remove ${friend.displayName} (@${friend.handle}) from your Game's Up follows? They will also stop appearing in your reusable lists. Sent calls are unchanged.`,
+      `Remove ${friend.displayName} (@${friend.handle}) from your Game's Up! follows? They will also stop appearing in your reusable lists. Sent calls are unchanged.`,
       [
         panelRow(
           panelButton(

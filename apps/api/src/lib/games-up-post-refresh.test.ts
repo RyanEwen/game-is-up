@@ -1,4 +1,4 @@
-/** The startup refresh of existing Game's Up posts, against a fake Discord client. */
+/** The startup refresh of existing Game's Up! posts, against a fake Discord client. */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Client } from 'discord.js'

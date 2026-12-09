@@ -1,6 +1,6 @@
 /**
  * Building blocks for the bot's server-rendered images (call cards, the
- * Game's Up post): Satori element helpers and the app's gold palette. Pure:
+ * Game's Up! post): Satori element helpers and the app's gold palette. Pure:
  * no fonts, network or database, so templates built from these stay cheap
  * to test. `card-image-render.ts` turns a finished tree into a PNG.
  */

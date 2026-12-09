@@ -3,7 +3,7 @@ name: deploy
 description: Review, document, commit, push, and deploy this repository when the user asks to deploy changes.
 ---
 
-# Deploy Game's Up
+# Deploy Game's Up!
 
 Invoking this skill is the request for its own commit, push, and production deploy, end to end, with no second confirmation. It authorizes nothing else: work that is not part of this deploy is not committed with it, so if the tree holds unrelated uncommitted changes, stop and ask which are in scope. Stop on any failed validation, commit, push, or deploy step.
 

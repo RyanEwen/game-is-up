@@ -1,7 +1,7 @@
 /**
  * The bot surfaces the setup guides picture, each drawn once from the bot's
  * real wording so the member and admin guides agree. Keep the labels in step
- * with the bot: the Game's Up post (apps/api/src/lib/discord-account-hub-post.ts),
+ * with the bot: the Game's Up! post (apps/api/src/lib/discord-account-hub-post.ts),
  * invite buttons (play-intent-notification-responses.ts), the games-you-don't-
  * have dropdown (discord-game-invite-opt-outs.ts), the private panels
  * (discord-games-panel.ts) and server commands (discord-slash-commands.ts).
@@ -30,7 +30,7 @@ import {
 /** The bot's text line on an invite, also the push notification text. */
 const inviteHeading = '\u{1F3AE} Avery wants to play'
 
-/** The public Game's Up post that `/games-up-post` places in a channel. */
+/** The public Game's Up! post that `/games-up-post` places in a channel. */
 export function GamesUpPostMock() {
   return (
     <DiscordWindow heading="# game-night">
@@ -39,11 +39,11 @@ export function GamesUpPostMock() {
         <DiscordCard>
           <DiscordImage
             src={guideGamesUpPostImageUrl()}
-            alt="The Game's Up post: join, add your games and friends, and send out a call to play. Your interactions here are only visible to you."
+            alt="The Game's Up! post: join, add your games and friends, and send out a call to play. Your interactions here are only visible to you."
           />
           <DiscordButtons
             buttons={[
-              { label: "Join Game's Up", style: 'primary' },
+              { label: "Join Game's Up!", style: 'primary' },
               { label: 'My games', style: 'secondary' },
               { label: 'My friends', style: 'secondary' },
             ]}
@@ -61,7 +61,7 @@ export function GamesUpPostMock() {
   )
 }
 
-/** The private "My games" panel the Game's Up post opens. */
+/** The private "My games" panel the Game's Up! post opens. */
 export function GamesPanelMock() {
   return (
     <DiscordWindow heading="# game-night">
@@ -83,14 +83,14 @@ export function GamesPanelMock() {
   )
 }
 
-/** The private "My friends" panel the Game's Up post opens. */
+/** The private "My friends" panel the Game's Up! post opens. */
 export function FriendsPanelMock() {
   return (
     <DiscordWindow heading="# game-night">
       <DiscordMessage privateReply>
         <DiscordCard title="My friends">
           <DiscordMuted>
-            These are your one-way Game&apos;s Up follows. Adding or removing
+            These are your one-way Game&apos;s Up! follows. Adding or removing
             one does not change Discord friendships.
           </DiscordMuted>
           <DiscordSelect placeholder="Choose a friend to manage" />
@@ -220,7 +220,7 @@ export function ServerCallsMock() {
           </DiscordText>
           <DiscordMuted>This server · 2 interested</DiscordMuted>
           <DiscordButtons
-            buttons={[{ label: "Join Game's Up", style: 'link' }]}
+            buttons={[{ label: "Join Game's Up!", style: 'link' }]}
           />
         </DiscordCard>
       </DiscordMessage>
@@ -233,8 +233,8 @@ export function ServerInviteMock() {
   return (
     <DiscordWindow heading="@ Game's Up! Bot">
       <DiscordMessage>
-        <DiscordCard title="Join Game's Up through Game Night">
-          <DiscordMuted>Avery invited you to join Game&apos;s Up.</DiscordMuted>
+        <DiscordCard title="Join Game's Up! through Game Night">
+          <DiscordMuted>Avery invited you to join Game&apos;s Up!</DiscordMuted>
         </DiscordCard>
         <DiscordButtons
           buttons={[

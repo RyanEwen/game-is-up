@@ -47,7 +47,7 @@ export function AboutDialog({
         <Stack spacing={0.5}>
           <Typography level="title-lg">
             <Link href={productLinks.app} target="_blank" rel="noreferrer">
-              Game&apos;s Up
+              Game&apos;s Up!
             </Link>
           </Typography>
           <Typography level="body-sm" sx={{ color: 'neutral.400' }}>

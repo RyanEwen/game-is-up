@@ -35,16 +35,16 @@ export function PrivacyPage() {
   return (
     <PublicDocumentPage
       title="Privacy policy"
-      tabTitle={"Game's Up \u2022 Privacy"}
+      tabTitle={"Game's Up! \u2022 Privacy"}
       subtitle={`Last updated ${lastUpdated}`}
     >
       <Typography level="body-md">
-        Game&apos;s Up helps friends who play together on Discord see who shares
-        their games and get a game going. To do that it stores your Discord
-        profile, your game library, your friends and the calls to play you send
-        or answer. It does not sell your data, show ads, or use advertising
-        trackers. It counts page visits with a cookieless, self-hosted analytics
-        tool, described below.
+        Game&apos;s Up! helps friends who play together on Discord see who
+        shares their games and get a game going. To do that it stores your
+        Discord profile, your game library, your friends and the calls to play
+        you send or answer. It does not sell your data, show ads, or use
+        advertising trackers. It counts page visits with a cookieless,
+        self-hosted analytics tool, described below.
       </Typography>
 
       <Section title="What we collect">
@@ -55,7 +55,7 @@ export function PrivacyPage() {
           browser; there is no password.
         </Item>
         <Item label="Linked accounts.">
-          The Discord sign-in tokens that let Game&apos;s Up read the Discord
+          The Discord sign-in tokens that let Game&apos;s Up! read the Discord
           servers you are in, and the list of those servers. If you link Steam,
           your Steam account id and the games you choose to import.
         </Item>
@@ -72,7 +72,7 @@ export function PrivacyPage() {
           sent for it, so it can update and later delete them.
         </Item>
         <Item label="What the bot sees in Discord.">
-          In Discord servers the Game&apos;s Up bot shares with you, it sees
+          In Discord servers the Game&apos;s Up! bot shares with you, it sees
           which game you are playing. For people who have signed up, this is
           kept against their account and used for library suggestions, the
           trending row and prompts to start a call. People who have not signed
@@ -80,7 +80,7 @@ export function PrivacyPage() {
           with no Discord id or anything else that identifies them.
         </Item>
         <Item label="If you turn off invites.">
-          Invites to Game&apos;s Up sent by DM have a button to stop them. If
+          Invites to Game&apos;s Up! sent by DM have a button to stop them. If
           you press it, we keep your Discord user id and when you pressed it, so
           no one can invite you again. This applies even if you never sign up.
         </Item>
@@ -102,7 +102,7 @@ export function PrivacyPage() {
 
       <Section title="Analytics">
         <Typography level="body-md">
-          We count visits to the Game&apos;s Up web app with Umami, an
+          We count visits to the Game&apos;s Up! web app with Umami, an
           open-source analytics tool that we host ourselves; it is not a Google
           or Facebook service, and the data stays on our server. It sets no
           cookies and does not build a profile of you. For each page view it
@@ -124,7 +124,7 @@ export function PrivacyPage() {
 
       <Section title="Who your data is shared with">
         <Typography level="body-md">
-          Only the services Game&apos;s Up needs to work. We do not share data
+          Only the services Game&apos;s Up! needs to work. We do not share data
           with advertisers or data brokers.
         </Typography>
         <List marker="disc" sx={{ '--ListItem-paddingY': '2px' }}>
@@ -155,7 +155,7 @@ export function PrivacyPage() {
           </ListItem>
           <ListItem>
             <Typography level="body-md">
-              <strong>Other Game&apos;s Up users</strong>, as the app intends:
+              <strong>Other Game&apos;s Up! users</strong>, as the app intends:
               your friends see your profile and library, people in your network
               see the games you share, and the people a call goes to see the
               call and who is coming.

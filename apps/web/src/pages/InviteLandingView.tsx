@@ -55,7 +55,7 @@ function parseAuthState(url: URL): InviteAuthState {
     return {
       tone: 'success',
       title: 'Discord connected',
-      body: "Your Game's Up session is ready. Open the app to add friends, compare libraries, and jump into calls to play.",
+      body: "Your Game's Up! session is ready. Open the app to add friends, compare libraries, and jump into calls to play.",
     }
   }
 
@@ -72,14 +72,14 @@ function buildInviteHeadline(details: InviteLandingDetails) {
   }
 
   if (details.inviterLabel) {
-    return `${details.inviterLabel} invited you to Game's Up`
+    return `${details.inviterLabel} invited you to Game's Up!`
   }
 
   if (details.serverName) {
-    return `Join Game's Up through ${details.serverName}`
+    return `Join Game's Up! through ${details.serverName}`
   }
 
-  return "Join Game's Up"
+  return "Join Game's Up!"
 }
 
 function buildMemberCountCopy(
@@ -92,13 +92,13 @@ function buildMemberCountCopy(
 
   if (memberCount === 0) {
     return serverName
-      ? `Be the first person from ${serverName} on Game's Up.`
-      : "Be the first person from your group on Game's Up."
+      ? `Be the first person from ${serverName} on Game's Up!`
+      : "Be the first person from your group on Game's Up!"
   }
 
   return serverName
-    ? `${memberCount} ${memberCount === 1 ? 'person from' : 'people from'} ${serverName} already ${memberCount === 1 ? 'uses' : 'use'} Game's Up.`
-    : `${memberCount} ${memberCount === 1 ? 'person is' : 'people are'} already on Game's Up.`
+    ? `${memberCount} ${memberCount === 1 ? 'person from' : 'people from'} ${serverName} already ${memberCount === 1 ? 'uses' : 'use'} Game's Up!`
+    : `${memberCount} ${memberCount === 1 ? 'person is' : 'people are'} already on Game's Up!`
 }
 
 function stripAuthParams(url: URL) {
@@ -151,8 +151,8 @@ export function InviteLandingView() {
   useEffect(() => {
     document.title =
       authState?.tone === 'success'
-        ? "Game's Up • Invite Accepted"
-        : "Game's Up • Invite"
+        ? "Game's Up! • Invite Accepted"
+        : "Game's Up! • Invite"
   }, [authState])
 
   const isAuthenticated = Boolean(session?.authenticated)
@@ -251,7 +251,9 @@ export function InviteLandingView() {
                     )
                   }}
                 >
-                  {isAuthenticated ? "Open Game's Up" : 'Continue with Discord'}
+                  {isAuthenticated
+                    ? "Open Game's Up!"
+                    : 'Continue with Discord'}
                 </Button>
                 <Button
                   size="lg"
@@ -302,7 +304,7 @@ export function InviteLandingView() {
                     <Typography level="body-sm" sx={{ color: 'neutral.300' }}>
                       {details.serverName
                         ? `Shared through ${details.serverName}.`
-                        : "Shared from a Game's Up Discord invite flow."}
+                        : "Shared from a Game's Up! Discord invite flow."}
                     </Typography>
                     <Typography level="body-sm" sx={{ color: 'neutral.300' }}>
                       {sessionLoading

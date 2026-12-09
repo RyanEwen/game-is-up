@@ -277,16 +277,16 @@ function buildDiscordInviteEmbeds(options: {
 }) {
   const reachLabel =
     options.appMemberCount > 0
-      ? `${options.appMemberCount} ${options.appMemberCount === 1 ? 'person from this server already uses' : 'people from this server already use'} Game's Up.`
-      : "Be the first person from this server on Game's Up."
+      ? `${options.appMemberCount} ${options.appMemberCount === 1 ? 'person from this server already uses' : 'people from this server already use'} Game's Up!`
+      : "Be the first person from this server on Game's Up!"
 
   return [
     new EmbedBuilder()
       .setColor(0x22c55e)
-      .setTitle(`Join Game's Up through ${options.serverName}`)
+      .setTitle(`Join Game's Up! through ${options.serverName}`)
       .setDescription(
         [
-          `${options.inviterLabel} invited you to join Game's Up.`,
+          `${options.inviterLabel} invited you to join Game's Up!`,
           reachLabel,
           'Open the invite to sign in with Discord, compare libraries, and jump into calls to play.',
         ].join('\n\n'),
@@ -312,7 +312,7 @@ function buildDiscordInviteEmbeds(options: {
         },
       )
       .setFooter({
-        text: "Game's Up works best when your Discord group is already there.",
+        text: "Game's Up! works best when your Discord group is already there.",
       }),
   ]
 }
@@ -1064,7 +1064,7 @@ export async function sendDiscordGuildInvites(options: {
         knownMember,
         payload: {
           discordUserId: memberId,
-          content: `${inviteSender} invited you to Game's Up from ${memberList.serverName}.`,
+          content: `${inviteSender} invited you to Game's Up! from ${memberList.serverName}.`,
           embeds: buildDiscordInviteEmbeds({
             serverName: memberList.serverName,
             inviterLabel,
@@ -1240,7 +1240,7 @@ export async function startDiscordPresenceBot() {
     logger.info(
       `Discord presence bot connected as ${discordPresenceBotState.userTag ?? 'unknown-user'} across ${discordPresenceBotState.guildIds.length} guild(s).`,
     )
-    // Bring existing Game's Up posts up to the current layout. Gateway
+    // Bring existing Game's Up! posts up to the current layout. Gateway
     // (production) only: this client never runs in local REST mode.
     void refreshGamesUpPosts(client)
   })

@@ -194,8 +194,8 @@ function headerSection(model: CallCardModel, logo: string | null): Section {
         { flexGrow: 1 },
         eyebrow(
           model.steps
-            ? "GAME'S UP  ·  YOUR CALL TO PLAY"
-            : "GAME'S UP  ·  CALL TO PLAY",
+            ? "GAME'S UP!  ·  YOUR CALL TO PLAY"
+            : "GAME'S UP!  ·  CALL TO PLAY",
         ),
       ),
       model.status && status
@@ -831,7 +831,7 @@ function playersSection(
  *
  * @param model What to show; null sections become placeholders in the composer.
  * @param images Resolves source image URLs to loaded data URIs.
- * @param logo Data URI of the Game's Up mark, or null to leave it out.
+ * @param logo Data URI of the Game's Up! mark, or null to leave it out.
  * @param maximumGames The per-call game limit, so the composer stops offering empty slots.
  */
 export function buildCallCardTree(

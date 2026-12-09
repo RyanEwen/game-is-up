@@ -1,5 +1,5 @@
 /**
- * Brings every server's existing Game's Up post up to date after a release,
+ * Brings every server's existing Game's Up! post up to date after a release,
  * so admins do not have to re-run `/games-up-post` to get a new layout.
  *
  * Invariants:
@@ -76,13 +76,13 @@ async function editInOpenThread(
   }
 
   if (channel.locked) {
-    logger.info("Game's Up post is in a locked archived thread; skipping", {
+    logger.info("Game's Up! post is in a locked archived thread; skipping", {
       serverId,
     })
     return false
   }
 
-  await channel.setArchived(false, "Updating the Game's Up post")
+  await channel.setArchived(false, "Updating the Game's Up! post")
 
   try {
     await edit()
@@ -90,9 +90,9 @@ async function editInOpenThread(
     // Put it back the way it was; if that fails, Discord archives it again
     // after its normal inactivity period anyway.
     await channel
-      .setArchived(true, "Updating the Game's Up post")
+      .setArchived(true, "Updating the Game's Up! post")
       .catch((error: unknown) => {
-        logger.warn("Could not re-archive a Game's Up post thread", {
+        logger.warn("Could not re-archive a Game's Up! post thread", {
           serverId,
           error: error instanceof Error ? error.message : String(error),
         })
@@ -106,7 +106,7 @@ async function editInOpenThread(
 type RefreshOutcome = 'updated' | 'current' | 'skipped'
 
 /**
- * Refresh every tracked Game's Up post. Never throws.
+ * Refresh every tracked Game's Up! post. Never throws.
  *
  * @param client The connected gateway client.
  * @param render Draws the post picture; replaced only in tests.
@@ -145,9 +145,9 @@ export async function refreshGamesUpPosts(
       tally[outcome] += 1
     }
 
-    logger.info("Refreshed Game's Up posts", tally)
+    logger.info("Refreshed Game's Up! posts", tally)
   } catch (error) {
-    logger.error("Game's Up post refresh failed", { error })
+    logger.error("Game's Up! post refresh failed", { error })
   }
 }
 
@@ -168,7 +168,7 @@ async function refreshOnePost(
     const channel = await client.channels.fetch(channelId)
 
     if (!channel || !channel.isTextBased() || channel.isDMBased()) {
-      logger.info("Game's Up post channel is gone; skipping", { serverId })
+      logger.info("Game's Up! post channel is gone; skipping", { serverId })
       return 'skipped'
     }
 
@@ -208,7 +208,7 @@ async function refreshOnePost(
     return edited ? 'updated' : 'skipped'
   } catch (error) {
     // Most often the post was deleted (Unknown Message) or access was lost.
-    logger.warn("Could not refresh a Game's Up post; skipping", {
+    logger.warn("Could not refresh a Game's Up! post; skipping", {
       serverId,
       error: error instanceof Error ? error.message : String(error),
     })

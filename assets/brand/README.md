@@ -1,6 +1,6 @@
 # Brand masters
 
-The Game's Up mark's hand-authored masters live here (ASSET-1, ASSET-2): a gold-outlined speech bubble on ink `#17181D` holding "GAME'S" in white and "UP!" in gold `#F7B733`, with the wordmark set in Archivo Black and already converted to path outlines, so no font is needed to edit or render them. `npm run icons` (devkit-icons) writes every PWA icon, the apple-touch icon and the `assets/generated/` exports from them, and `npm run check:icons`, part of `validate`, fails when a committed icon no longer matches its master. `icons.json` says where the outputs go. Generated files are never edited by hand.
+The Game's Up! mark's hand-authored masters live here (ASSET-1, ASSET-2): a gold-outlined speech bubble on ink `#17181D` holding "GAME'S" in white and "UP!" in gold `#F7B733`, with the wordmark set in Archivo Black and already converted to path outlines, so no font is needed to edit or render them. `npm run icons` (devkit-icons) writes every PWA icon, the apple-touch icon and the `assets/generated/` exports from them, and `npm run check:icons`, part of `validate`, fails when a committed icon no longer matches its master. `icons.json` says where the outputs go. Generated files are never edited by hand.
 
 - `icon.svg`: the full mark, used for the manifest icons, the apple-touch icon, the in-app header logo and the README and promo exports.
 - `icon-maskable.svg`: the same art scaled to 80% so mask shapes never clip the bubble, used for the maskable manifest icons.

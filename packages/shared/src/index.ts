@@ -1,5 +1,5 @@
 /**
- * Shared HTTP, SSE, and serialization contracts for Game's Up.
+ * Shared HTTP, SSE, and serialization contracts for Game's Up!
  *
  * Both the Express API and the Vite web app import from this module to keep
  * request/response shapes in lock-step. The schemas below are organized into

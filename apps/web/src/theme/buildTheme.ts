@@ -34,8 +34,6 @@ export interface GameThemePalette {
     /** Brand spectrum wash (also tints the window-controls titlebar strip). */
     ambientSpectrum: string
     /** PWA install prompt card fill and border. */
-    installCardBackground: string
-    installCardBorder: string
     /** Sticky dashboard tab bar (TabList) treatment. */
     tabBarBackground: string
     tabBarBorder: string
@@ -94,8 +92,6 @@ export function buildChromeCssVars(
     '--gu-ambient-overlay-glow': chrome.ambientOverlayGlow,
     '--gu-ambient-highlight': chrome.ambientHighlight,
     '--gu-ambient-spectrum': chrome.ambientSpectrum,
-    '--gu-install-card-background': chrome.installCardBackground,
-    '--gu-install-card-border': chrome.installCardBorder,
     '--gu-tab-bar-background': chrome.tabBarBackground,
     '--gu-tab-bar-border': chrome.tabBarBorder,
     '--gu-tab-bar-shadow': chrome.tabBarShadow,

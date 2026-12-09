@@ -79,7 +79,7 @@ app.use(express.json())
 app.get('/api/bootstrap', (_request, response) => {
   response.json(
     clientBootstrapSchema.parse({
-      appName: "Game's Up",
+      appName: "Game's Up!",
       apiBaseUrl: getApiOrigin(),
       features: {
         pushNotifications: true,

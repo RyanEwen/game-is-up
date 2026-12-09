@@ -45,7 +45,7 @@ import {
 import { prisma } from './prisma.js'
 
 const discordSpaceGrantFailureMessage =
-  "Some Discord channel access grants could not be applied. Check that the Game's Up bot can manage roles in the Discord server."
+  "Some Discord channel access grants could not be applied. Check that the Game's Up! bot can manage roles in the Discord server."
 
 function serializeDiscordSpace(
   space: {

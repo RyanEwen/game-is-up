@@ -3,13 +3,13 @@
 Read when: building or changing any screen, dialog, or shared component in the web app.
 Governs: `apps/web/src/**`
 
-These are Game's Up's own UI conventions. The conventions shared across the app family are in the standards' [ui.md](https://github.com/Dynamic-Solutions-Canada/app-standards/blob/main/standards/ui.md); where this guide is silent, follow that file.
+These are this app's own UI conventions. The conventions shared across the app family are in the standards' [ui.md](https://github.com/Dynamic-Solutions-Canada/app-standards/blob/main/standards/ui.md); where this guide is silent, follow that file.
 
 ## Look and theming
 
 - Keep the established visual direction: a dark atmospheric shell, strong typography, and cards with clear information density.
 - Theming goes through the engine in `apps/web/src/theme/buildTheme.ts`: a theme is a Joy palette plus typed `chrome` slots emitted as `--gu-*` CSS variables, applied at the document root by `useChromeCssVars`.
-- Shell chrome (body background, ambient overlays, the top bar with the logo, tabs, account menu (`AccountMenu`) and theme picker, toasts, install card, modals) styles with `var(--gu-...)`. Never hardcode per-theme colours in shell components.
+- Shell chrome (body background, ambient overlays, the top bar with the logo, tabs, install icon (`InstallAppButton`), account menu (`AccountMenu`) and theme picker, toasts, modals) styles with `var(--gu-...)`. Icon controls at the top bar's right end share `topBarIconButtonSx`, and hide on phones like the account menu, since the bar needs that width for the tabs. Never hardcode per-theme colours in shell components.
 - To add a theme, define its palette and chrome in `themes.ts` and register it in `appThemeVariants`. The exhaustive record over `AppThemeId` fails typecheck if a registered id lacks a variant.
 - Per-device theme selection persists through `useDeviceTheme` (local storage). Brand surfaces such as the invite landing stay pinned to the default theme.
 - A public reading page outside the dashboard (the privacy policy, the server setup guide) is a `PublicDocumentPage` with `DocumentSection`s (`components/PublicDocumentPage.tsx`), which pins the default theme, sets the tab title and links back to the app. List its tab title in `lib/analytics.ts` so it is tracked by name.

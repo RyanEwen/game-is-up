@@ -73,7 +73,7 @@ function stubFetch(answer: (call: Call) => Response | Promise<Response>) {
   return calls
 }
 
-async function renderActions() {
+async function renderActions(refresh: () => Promise<void> = async () => {}) {
   const notices: unknown[] = []
   let refreshes = 0
   const client = await createTestQueryClient()
@@ -84,6 +84,7 @@ async function renderActions() {
       useDashboardNetworkActions({
         refreshAfterChange: async () => {
           refreshes += 1
+          await refresh()
         },
         setActionNotice: (notice) => {
           notices.push(typeof notice === 'function' ? notice(null) : notice)
@@ -167,4 +168,30 @@ test('choosing a Discord server sends the choice and refreshes', async () => {
   assert.match(calls[0]!.url, /\/api\/discord-servers\/me\/server-9$/)
   assert.deepEqual(JSON.parse(calls[0]!.body!), { selected: true })
   assert.equal(refreshes(), 1)
+})
+
+test('the person stays busy until the refreshed list arrives', async () => {
+  stubFetch(() => Promise.resolve(new Response(null, { status: 204 })))
+  let finishRefresh: () => void = () => {}
+  const { view } = await renderActions(
+    () =>
+      new Promise<void>((resolve) => {
+        finishRefresh = resolve
+      }),
+  )
+
+  let done: Promise<void> = Promise.resolve()
+  act(() => {
+    done = view.result.current.handleToggleFriend(person)
+  })
+  // The server has accepted the add, but the list has not caught up yet.
+  await waitFor(() =>
+    assert.equal(view.result.current.friendPendingId, 'person-1'),
+  )
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(view.result.current.friendPendingId, 'person-1')
+
+  finishRefresh()
+  await act(() => done)
+  await waitFor(() => assert.equal(view.result.current.friendPendingId, null))
 })

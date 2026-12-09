@@ -22,7 +22,7 @@ async function prepareStoredDiscordTokens(): Promise<void> {
 await prepareStoredDiscordTokens()
 
 app.listen(env.API_PORT, () => {
-  logger.info(`Game's Up API listening on http://localhost:${env.API_PORT}`)
+  logger.info(`Game's Up! API listening on http://localhost:${env.API_PORT}`)
   void (async () => {
     try {
       const repairResult = await repairNormalizedDuplicateGames()

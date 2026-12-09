@@ -19,7 +19,6 @@ import {
   Menu,
   MenuButton,
   MenuItem,
-  Sheet,
   Stack,
   Tab,
   TabList,
@@ -34,10 +33,15 @@ import { productLinks } from '../../lib/productLinks'
 import { AboutDialog } from './AboutDialog'
 import { AccountMenu, type AccountMenuProps } from './AccountMenu'
 import {
+  InstallAppButton,
+  type InstallAppButtonProps,
+} from './InstallAppButton'
+import {
   dashboardAccentTabSx,
   dashboardTabLabels,
   dashboardTabPaths,
   dashboardTabSx,
+  topBarIconButtonSx,
 } from './dashboardUtils'
 import { dashboardContentTopGap, topBarBottomVar } from './SectionNav.constants'
 import type { DashboardTab, DashboardToast } from './types'
@@ -79,8 +83,8 @@ const dashboardTabs: Array<{
 export const DashboardLayout = ({
   activeTab,
   onTabChange,
-  installPrompt,
   account,
+  install,
   toastNotices,
   onboarding,
   showDebugLink,
@@ -91,11 +95,8 @@ export const DashboardLayout = ({
   onTabChange: (tab: DashboardTab) => void
   /** The account menu at the top bar's right end; omitted, none is shown. */
   account?: AccountMenuProps
-  installPrompt?: {
-    label: string
-    pending: boolean
-    onInstall: () => void | Promise<void>
-  }
+  /** The install icon beside the account menu; omitted when not offered. */
+  install?: InstallAppButtonProps
   toastNotices: DashboardToast[]
   onboarding?: ReactNode
   showDebugLink: boolean
@@ -278,51 +279,6 @@ export const DashboardLayout = ({
         >
           {onboarding ?? null}
 
-          {installPrompt ? (
-            <Sheet
-              variant="soft"
-              color="primary"
-              sx={{
-                p: { xs: 2, md: 2.5 },
-                borderRadius: 'xl',
-                border: '1px solid var(--gu-install-card-border)',
-                background: 'var(--gu-install-card-background)',
-                boxShadow: 'none',
-              }}
-            >
-              <Stack
-                direction={{ xs: 'column', sm: 'row' }}
-                spacing={1.5}
-                sx={{
-                  alignItems: { xs: 'stretch', sm: 'center' },
-                  justifyContent: 'space-between',
-                }}
-              >
-                <Box>
-                  <Typography
-                    level="title-md"
-                    sx={{ color: 'primary.100', mb: 0.5 }}
-                  >
-                    Keep Game's Up on your home screen.
-                  </Typography>
-                  <Typography level="body-sm" sx={{ color: 'neutral.200' }}>
-                    Install it for faster launches and an app-like shell in
-                    supported browsers.
-                  </Typography>
-                </Box>
-                <Button
-                  size="md"
-                  color="primary"
-                  onClick={installPrompt.onInstall}
-                  loading={installPrompt.pending}
-                  sx={{ flexShrink: 0, minWidth: { sm: 150 } }}
-                >
-                  {installPrompt.label}
-                </Button>
-              </Stack>
-            </Sheet>
-          ) : null}
-
           <Tabs
             ref={tabsAnchorRef}
             value={activeTab}
@@ -350,7 +306,7 @@ export const DashboardLayout = ({
             >
               {/*
                 One compact bar: the mark, the tabs, then the theme picker. It
-                replaces the old hero card; Overview's "What is Game's Up?"
+                replaces the old hero card; Overview's "About Game's Up!"
                 section introduces the app instead.
               */}
               <Stack
@@ -373,7 +329,7 @@ export const DashboardLayout = ({
                 <Box
                   component="img"
                   src="/icon.svg"
-                  alt="Game's Up"
+                  alt="Game's Up!"
                   sx={{
                     width: 36,
                     height: 36,
@@ -434,6 +390,7 @@ export const DashboardLayout = ({
                     </Tab>
                   ))}
                 </TabList>
+                {install ? <InstallAppButton {...install} /> : null}
                 {account ? <AccountMenu {...account} /> : null}
                 {/* Only offered when there is more than one theme to choose. */}
                 {appThemeOptions.length > 1 ? (
@@ -444,16 +401,7 @@ export const DashboardLayout = ({
                       variant="plain"
                       color="neutral"
                       size="sm"
-                      sx={{
-                        flexShrink: 0,
-                        minWidth: 36,
-                        px: 0.75,
-                        color: 'var(--joy-palette-neutral-300)',
-                        '&:hover': {
-                          backgroundColor: 'var(--gu-tab-hover-background)',
-                          color: 'var(--gu-tab-hover-color)',
-                        },
-                      }}
+                      sx={topBarIconButtonSx}
                     >
                       <PaletteRoundedIcon fontSize="small" />
                     </MenuButton>

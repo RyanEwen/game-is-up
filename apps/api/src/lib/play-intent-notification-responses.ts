@@ -6277,7 +6277,8 @@ async function handlePlayIntentMuteInteraction(
 
   if (!identity) {
     await updateDiscordActionMessage(interaction, {
-      content: "Unable to verify your account. Please sign in to Game's Up.",
+      content:
+        'Unable to verify your account. Please sign in to the app first.',
       components: [buildLinkRow()],
     })
     return

@@ -36,11 +36,11 @@ const identifyingSegment =
  * A page added later without being listed is tracked under the app name, never its own title.
  */
 const trackableTitle =
-  /^Game's Up(?: \u2022 (?:Home|Network|Friends|Library|Play|Discovery|Admin and Debug|Invite|Invite Accepted|Privacy|Server Setup|Getting Started))?$/
+  /^Game's Up!(?: \u2022 (?:Home|Network|Friends|Library|Play|Discovery|Admin and Debug|Invite|Invite Accepted|Privacy|Server Setup|Getting Started))?$/
 
 /** The title to track for a page: its own when it is one of the app's fixed titles. */
 export function sanitizeTrackedTitle(title: string): string {
-  return trackableTitle.test(title) ? title : "Game's Up"
+  return trackableTitle.test(title) ? title : "Game's Up!"
 }
 
 /** The fields of an Umami event this app rewrites; the rest pass through unchanged. */

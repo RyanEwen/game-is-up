@@ -1,6 +1,6 @@
 /**
  * The read-only `#games-up` channel `/games-up-post new-channel:true` puts the
- * Game's Up post in, and the permission rules shared with the `lock-channel`
+ * Game's Up! post in, and the permission rules shared with the `lock-channel`
  * option.
  *
  * Invariants:
@@ -25,7 +25,7 @@ import { logger } from './logger.js'
 /** The channel's name, and how an existing one is recognised. */
 export const gamesUpChannelName = 'games-up'
 
-/** What members lose in a locked Game's Up channel (`@everyone` denies). */
+/** What members lose in a locked Game's Up! channel (`@everyone` denies). */
 export const lockedChannelMemberDenies = [
   PermissionFlagsBits.SendMessages,
   PermissionFlagsBits.SendMessagesInThreads,
@@ -33,7 +33,7 @@ export const lockedChannelMemberDenies = [
   PermissionFlagsBits.CreatePrivateThreads,
 ] as const
 
-/** What the bot keeps in a locked Game's Up channel, so it can post and refresh. */
+/** What the bot keeps in a locked Game's Up! channel, so it can post and refresh. */
 export const lockedChannelBotAllows = [
   PermissionFlagsBits.ViewChannel,
   PermissionFlagsBits.SendMessages,
@@ -41,7 +41,7 @@ export const lockedChannelBotAllows = [
   PermissionFlagsBits.AttachFiles,
 ] as const
 
-const reason = "Read-only channel for the Game's Up post"
+const reason = "Read-only channel for the Game's Up! post"
 
 /**
  * The `@everyone` overwrite that locks a channel (`lock: true`) or lifts
@@ -98,7 +98,7 @@ export async function prepareGamesUpChannel(
 
   if (missing.length > 0) {
     return {
-      error: `To create the #${gamesUpChannelName} channel, the Game's Up bot needs the ${missing.join(' and ')} permission${missing.length === 1 ? '' : 's'}. Grant ${missing.length === 1 ? 'it' : 'them'} in Server Settings > Roles, then try again.`,
+      error: `To create the #${gamesUpChannelName} channel, the Game's Up! bot needs the ${missing.join(' and ')} permission${missing.length === 1 ? '' : 's'}. Grant ${missing.length === 1 ? 'it' : 'them'} in Server Settings > Roles, then try again.`,
     }
   }
 
@@ -138,7 +138,7 @@ export async function prepareGamesUpChannel(
       type: ChannelType.GuildText,
       parent: parentId,
       topic:
-        "Find people to play with and send out a call to play. Use the buttons on the Game's Up post.",
+        "Find people to play with and send out a call to play. Use the buttons on the Game's Up! post.",
       permissionOverwrites,
       reason,
     })
@@ -147,7 +147,7 @@ export async function prepareGamesUpChannel(
   } catch (error) {
     logger.error('Failed to prepare the #games-up channel', { error })
     return {
-      error: `I couldn't set up the #${gamesUpChannelName} channel${error instanceof Error && error.message ? ` (Discord said: ${error.message})` : ''}. Check the Game's Up bot's Manage Channels and Manage Roles permissions, then try again.`,
+      error: `I couldn't set up the #${gamesUpChannelName} channel${error instanceof Error && error.message ? ` (Discord said: ${error.message})` : ''}. Check the Game's Up! bot's Manage Channels and Manage Roles permissions, then try again.`,
     }
   }
 }

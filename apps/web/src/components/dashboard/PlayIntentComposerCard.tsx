@@ -609,7 +609,7 @@ export function PlayIntentComposerCard({
 
           {playIntentVoiceMode === 'temporary' ? (
             <Typography level="body-xs" sx={{ color: 'neutral.300' }}>
-              Create a temporary private Discord voice channel in the Game's Up
+              Create a temporary private Discord voice channel in the Game's Up!
               Discord server. People already in that server will get access
               immediately, and others can join from the invite when needed.
             </Typography>

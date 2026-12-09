@@ -119,7 +119,7 @@ function buildInviteMemberDetail(member: InviteMember) {
       member.appDisplayName,
     )
   ) {
-    details.push(`Game's Up: ${member.appDisplayName}`)
+    details.push(`Game's Up!: ${member.appDisplayName}`)
   }
 
   return details.join(' • ')
@@ -389,7 +389,7 @@ function WhatIsGamesUpCard() {
     <Card variant="soft" sx={{ p: 3 }}>
       <Stack spacing={2}>
         <Typography level="body-md" sx={{ color: 'neutral.200' }}>
-          Game's Up is a web app that helps you find people who are interested
+          Game's Up! is a web app that helps you find people who are interested
           in the same games as you.
         </Typography>
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5}>
@@ -456,7 +456,7 @@ function InstallAppCard({
       >
         <Box>
           <Typography level="title-md" sx={{ color: 'primary.100', mb: 0.5 }}>
-            Keep Game's Up on your home screen.
+            Keep Game's Up! on your home screen.
           </Typography>
           <Typography level="body-sm" sx={{ color: 'neutral.200' }}>
             Install it for faster launches and an app-like shell in supported
@@ -595,8 +595,8 @@ export function DiscoveryServersSection({
                           sx={{ color: 'neutral.400' }}
                         >
                           {server.knownUserCount > 0
-                            ? `${server.knownUserCount} member${server.knownUserCount === 1 ? '' : 's'} on Game's Up.`
-                            : "No members on Game's Up yet."}
+                            ? `${server.knownUserCount} member${server.knownUserCount === 1 ? '' : 's'} on Game's Up!`
+                            : "No members on Game's Up! yet."}
                         </Typography>
                       </Stack>
                     </Stack>
@@ -634,7 +634,7 @@ export function DiscoveryServersSection({
       ) : hasSyncedServers ? (
         <EmptyState
           icon={<SmartToyRoundedIcon />}
-          title="No servers with the Game's Up bot available"
+          title="No servers with the Game's Up! bot available"
           description="You have selected Discord servers to form your network, but the bot is not running or is not installed on any of them."
         />
       ) : (
@@ -655,8 +655,8 @@ export function DiscoveryServersSection({
             <Stack spacing={1.25} sx={{ flex: 1, minWidth: 0 }}>
               <Typography level="title-sm">Not seeing a server?</Typography>
               <Typography level="body-sm" sx={{ color: 'neutral.300' }}>
-                The Game's Up bot must be on the Discord servers you want to use
-                for network discovery, member browsing, and invites.
+                The Game's Up! bot must be on the Discord servers you want to
+                use for network discovery, member browsing, and invites.
               </Typography>
             </Stack>
             <Box sx={{ flexShrink: 0 }}>
@@ -722,7 +722,7 @@ export function InviteUsersCard({
 
   return (
     <>
-      <DialogTitle sx={{ pr: 6 }}>Invite people to Game's Up</DialogTitle>
+      <DialogTitle sx={{ pr: 6 }}>Invite people to Game's Up!</DialogTitle>
       <DialogContent
         sx={{
           display: 'flex',
@@ -863,7 +863,7 @@ export function InviteUsersCard({
                                 sx={{ minHeight: 32, px: 1.25 }}
                               >
                                 {member.isAppUser
-                                  ? "Already on Game's Up"
+                                  ? "Already on Game's Up!"
                                   : isSelected
                                     ? 'Selected'
                                     : 'Select'}
@@ -1047,7 +1047,7 @@ function OverviewViewContent({
             {
               id: 'what-is-games-up',
               label: 'About',
-              desktopLabel: "What Is Game's Up?",
+              desktopLabel: "About Game's Up!",
             },
             {
               id: 'quick-start',
@@ -1086,7 +1086,7 @@ function OverviewViewContent({
         sx={{ scrollMarginTop: sectionScrollMarginTop }}
       >
         <Stack spacing={1.5}>
-          <Typography level="h2">What is Game's Up?</Typography>
+          <Typography level="h2">About Game's Up!</Typography>
           <WhatIsGamesUpCard />
         </Stack>
       </Box>
@@ -1106,7 +1106,7 @@ function OverviewViewContent({
           >
             <Typography level="h2">Quick start</Typography>
             <Typography level="body-sm">
-              New to Game&apos;s Up?{' '}
+              New here?{' '}
               <Typography
                 component="a"
                 href={productLinks.gettingStartedGuide}

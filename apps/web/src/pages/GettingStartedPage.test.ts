@@ -38,9 +38,9 @@ test('the guide renders without a session, titled and tracked by name', () => {
   render(createElement(GettingStartedPage))
 
   assert.ok(
-    screen.getByRole('heading', { name: "Getting started with Game's Up" }),
+    screen.getByRole('heading', { name: "Getting started with Game's Up!" }),
   )
-  assert.equal(document.title, "Game's Up • Getting Started")
+  assert.equal(document.title, "Game's Up! • Getting Started")
 })
 
 test('every step the Quick Start links to exists on the page', () => {

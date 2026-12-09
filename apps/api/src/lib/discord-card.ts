@@ -1,5 +1,5 @@
 /**
- * Game's Up cards: the one layout every Components V2 bot surface is built
+ * Game's Up! cards: the one layout every Components V2 bot surface is built
  * from. A surface describes its cards as plain data (title, text, game art,
  * controls) and `buildCardMessage` turns them into a Discord payload.
  *

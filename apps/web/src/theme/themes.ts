@@ -39,8 +39,6 @@ const GOLD_BUBBLE_CHROME: GameThemePalette['chrome'] = {
   ambientOverlayGlow: 'none',
   ambientHighlight: 'none',
   ambientSpectrum: 'none',
-  installCardBackground: '#241d0e',
-  installCardBorder: '#3f3a2c',
   tabBarBackground: '#17181d',
   tabBarBorder: '#353742',
   tabBarShadow: '0 1px 2px rgba(0, 0, 0, 0.3)',

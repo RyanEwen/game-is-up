@@ -212,7 +212,7 @@ type ComposerUser = {
   timezoneId: string
 }
 
-/** Every composer screen is a stack of Game's Up cards (Components V2). */
+/** Every composer screen is a stack of Game's Up! cards (Components V2). */
 type ComposerView = CardMessage
 
 export function isCtpComposerCustomId(customId: string) {
@@ -559,7 +559,7 @@ function buildVoiceSummary(draft: DiscordCtpComposerDraft) {
   }
 
   if (draft.voiceMode === DiscordCtpComposerVoiceMode.TEMPORARY_SPACE) {
-    return "Temporary Discord channel in the Game's Up server"
+    return "Temporary Discord channel in the Game's Up! server"
   }
 
   return 'None'
@@ -894,7 +894,7 @@ export async function renderComposerView(
 
       if (gameOptions.length === 0) {
         extraGuidance =
-          "Your Game's Up library has no playable games yet. Add games in the app first, then come back."
+          "Your Game's Up! library has no playable games yet. Add games in the app first, then come back."
         components.push(
           new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
             buildOpenInAppButton(buildPlayUrl(), 'App'),
@@ -1129,7 +1129,7 @@ export async function renderComposerView(
           durationSelect,
         ),
       )
-      extraGuidance = `Times are read in your Game's Up timezone (${user.timezoneId}).`
+      extraGuidance = `Times are read in your Game's Up! timezone (${user.timezoneId}).`
       stepActions.push(
         composerButton(
           'title-note:edit',
@@ -1163,7 +1163,7 @@ export async function renderComposerView(
                 new StringSelectMenuOptionBuilder()
                   .setLabel('Temporary Discord channel')
                   .setDescription(
-                    "A private channel in the Game's Up server, cleaned up afterward",
+                    "A private channel in the Game's Up! server, cleaned up afterward",
                   )
                   .setValue('space')
                   .setDefault(
@@ -1372,7 +1372,7 @@ async function buildPostedView(
         blocks: [
           {
             kind: 'text',
-            text: `${notifiedFriendCount} ${notifiedFriendCount === 1 ? 'person was' : 'people were'} notified. Responses show up in the app and in your Game's Up DMs.`,
+            text: `${notifiedFriendCount} ${notifiedFriendCount === 1 ? 'person was' : 'people were'} notified. Responses show up in the app and in your Game's Up! DMs.`,
           },
           { kind: 'divider' },
           ...summaryBlocks,
@@ -1497,11 +1497,11 @@ function buildUnlinkedView(interaction: ComposerEntryInteraction) {
   return buildCardMessage([
     {
       accentColor: cardAccentColors.brand,
-      title: "Connect to Game's Up first",
+      title: "Connect to Game's Up! first",
       blocks: [
         {
           kind: 'text',
-          text: "Sign in to Game's Up with your Discord account, then come back and send out your call to play.",
+          text: "Sign in to Game's Up! with your Discord account, then come back and send out your call to play.",
         },
         { kind: 'controls', rows: [buildInviteButtonRow(inviteUrl)] },
       ],
@@ -2318,8 +2318,8 @@ async function applyLaunchChannelLock(
   }
 
   const reason = lock
-    ? "Keep the Game's Up call-to-play post visible"
-    : "Reopen the Game's Up call-to-play channel"
+    ? "Keep the Game's Up! call-to-play post visible"
+    : "Reopen the Game's Up! call-to-play channel"
 
   try {
     if (lock) {
@@ -2350,7 +2350,7 @@ async function applyLaunchChannelLock(
     return 'Members can send messages in this channel again.'
   } catch (error) {
     logger.error('Failed to update the call-to-play channel lock', { error })
-    return `I could not ${lock ? 'lock' : 'unlock'} the channel - make sure the Game's Up bot has the Manage Roles permission here, then re-run the command.`
+    return `I could not ${lock ? 'lock' : 'unlock'} the channel - make sure the Game's Up! bot has the Manage Roles permission here, then re-run the command.`
   }
 }
 
@@ -2461,7 +2461,7 @@ export async function handleSetupCtpPostCommand(
     await interaction.editReply(
       buildDiscordNoticeMessage({
         severity: 'error',
-        message: `The Game's Up bot is missing the following permission${missingPermissionLabels.length === 1 ? '' : 's'} here: ${missingPermissionLabels.join(', ')}. Grant ${missingPermissionLabels.length === 1 ? 'it' : 'them'} on this channel${targetChannel.isThread() ? ' (or its parent channel)' : ''}, then try again.`,
+        message: `The Game's Up! bot is missing the following permission${missingPermissionLabels.length === 1 ? '' : 's'} here: ${missingPermissionLabels.join(', ')}. Grant ${missingPermissionLabels.length === 1 ? 'it' : 'them'} on this channel${targetChannel.isThread() ? ' (or its parent channel)' : ''}, then try again.`,
       }),
     )
     return
@@ -2499,7 +2499,7 @@ export async function handleSetupCtpPostCommand(
     await interaction.editReply(
       buildDiscordNoticeMessage({
         severity: 'error',
-        message: `I could not post in this channel${error instanceof Error && error.message ? ` (Discord said: ${error.message})` : ''}. Make sure the Game's Up bot can send messages and embeds here, then try again.`,
+        message: `I could not post in this channel${error instanceof Error && error.message ? ` (Discord said: ${error.message})` : ''}. Make sure the Game's Up! bot can send messages and embeds here, then try again.`,
       }),
     )
     return
@@ -2550,7 +2550,7 @@ export async function handleSetupCtpPostCommand(
     buildDiscordNoticeMessage({
       severity: 'success',
       message: [
-        `Done. The Game's Up post now lives in ${wantsNewChannel ? targetChannel : 'this channel'}${server.ctpComposerMessageId ? ' (the previous post was removed)' : ''}.`,
+        `Done. The Game's Up! post now lives in ${wantsNewChannel ? targetChannel : 'this channel'}${server.ctpComposerMessageId ? ' (the previous post was removed)' : ''}.`,
         gamesUpChannelNote,
         lockNote,
         targetChannel.isThread()

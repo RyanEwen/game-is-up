@@ -31,7 +31,7 @@ export type AccountPanelInteraction =
 
 export const accountHubPrefix = 'account-hub:'
 export const panelPageSize = 25
-/** Every private panel renders as Game's Up cards (Components V2). */
+/** Every private panel renders as Game's Up! cards (Components V2). */
 export type PanelView = CardMessage
 
 /** Compact timestamp tokens leave room for actor and record ids within Discord's 100-character limit. */

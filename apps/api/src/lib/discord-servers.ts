@@ -63,7 +63,7 @@ function formatDiscordInviteSender(
     return `@${normalizedHandle}`
   }
 
-  return "A Game's Up player"
+  return "A Game's Up! player"
 }
 
 export async function syncDiscordServersForUser(
@@ -612,7 +612,7 @@ export async function sendDiscordServerInvites(options: {
           displayName:
             member?.displayName ?? member?.username ?? 'Unknown member',
           status: 'failed' as const,
-          error: "Already on Game's Up.",
+          error: "Already on Game's Up!",
         }
       })
     const inviteResults =

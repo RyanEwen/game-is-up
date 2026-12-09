@@ -60,7 +60,7 @@ export class ErrorBoundary extends Component<Props, State> {
               Something went wrong
             </Typography>
             <Typography level="body-sm" sx={{ mb: 2 }}>
-              Game&apos;s Up hit an unexpected error. Reloading usually fixes
+              Game&apos;s Up! hit an unexpected error. Reloading usually fixes
               it.
             </Typography>
             <Button onClick={() => window.location.reload()}>Reload</Button>

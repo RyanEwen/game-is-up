@@ -1,6 +1,6 @@
 /**
- * The picture at the top of the Game's Up post (`/games-up-post`): the
- * brand, what Game's Up does, the three steps to get going, and that the
+ * The picture at the top of the Game's Up! post (`/games-up-post`): the
+ * brand, what Game's Up! does, the three steps to get going, and that the
  * post's panels are private.
  *
  * Invariants:
@@ -37,7 +37,7 @@ const tagline = 'Find your people and send out a call to play.'
 /** The getting-started steps, in the app's setup order. */
 export const gamesUpPostSteps = [
   {
-    title: "Join Game's Up",
+    title: "Join Game's Up!",
     detail: 'Tap Join below and sign in with Discord.',
   },
   {
@@ -76,7 +76,7 @@ function header(logo: string | null) {
         lineHeight: 1,
         color: colors.text,
       },
-      "Game's Up",
+      "Game's Up!",
     ),
   )
 }
@@ -145,7 +145,7 @@ function note() {
 /**
  * Lay out the post image.
  *
- * @param logo The Game's Up mark as a data URI, or null to leave it out.
+ * @param logo The Game's Up! mark as a data URI, or null to leave it out.
  */
 export function buildGamesUpPostTree(logo: string | null): {
   tree: CardImageElement
@@ -207,7 +207,7 @@ export function buildGamesUpPostTree(logo: string | null): {
 /** What a screen reader hears for the image. */
 export function describeGamesUpPostImage() {
   return [
-    `Game's Up. ${tagline}`,
+    `Game's Up! ${tagline}`,
     ...gamesUpPostSteps.map(
       (entry, index) => `${index + 1}. ${entry.title}: ${entry.detail}`,
     ),
@@ -248,7 +248,7 @@ export async function renderGamesUpPostImage(): Promise<GamesUpPostImage | null>
     )
 
     if (!png) {
-      logger.warn("Game's Up post image render timed out", {
+      logger.warn("Game's Up! post image render timed out", {
         timeoutMs: renderTimeoutMs,
       })
       return null
@@ -257,7 +257,7 @@ export async function renderGamesUpPostImage(): Promise<GamesUpPostImage | null>
     rendered = { png, description: describeGamesUpPostImage() }
     return rendered
   } catch (error) {
-    logger.error("Game's Up post image render failed", { error })
+    logger.error("Game's Up! post image render failed", { error })
     return null
   }
 }

@@ -1,5 +1,5 @@
 /**
- * Test helpers for reading Game's Up card payloads (Components V2): the cards'
+ * Test helpers for reading Game's Up! card payloads (Components V2): the cards'
  * colours, titles and text, and every control wherever it sits in the layout.
  * Assertions use these instead of reaching into the component tree by index,
  * so tests survive layout tweaks that do not change behaviour.

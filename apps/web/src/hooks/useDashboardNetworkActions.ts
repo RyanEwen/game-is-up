@@ -7,7 +7,7 @@
  * Notices read as they did before the move from `useDashboardApp`.
  */
 import type { Dispatch, SetStateAction } from 'react'
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import {
   deleteFriendsListResponseSchema,
@@ -33,6 +33,12 @@ export function useDashboardNetworkActions({
   refreshAfterChange: () => Promise<void>
   setActionNotice: Dispatch<SetStateAction<Notice | null>>
 }) {
+  // The person whose follow just changed, kept busy until the refreshed
+  // network arrives: otherwise their row shows the old Add/Remove button
+  // again between the server accepting the change and the list catching up.
+  const [refreshingFriendId, setRefreshingFriendId] = useState<string | null>(
+    null,
+  )
   const friendMutation = useMutation({
     mutationFn: (target: FriendTarget) =>
       apiRequest(
@@ -113,7 +119,15 @@ export function useDashboardNetworkActions({
           ? `${target.displayName} was added to your friends list.`
           : `${target.displayName} was removed from your friends list.`,
       })
-      await refreshAfterChange()
+      setRefreshingFriendId(target.id)
+      try {
+        await refreshAfterChange()
+      } finally {
+        // A later follow may own the busy state by now; leave theirs alone.
+        setRefreshingFriendId((current) =>
+          current === target.id ? null : current,
+        )
+      }
     },
     [friendMutation, refreshAfterChange, setActionNotice],
   )
@@ -228,7 +242,7 @@ export function useDashboardNetworkActions({
   return {
     friendPendingId: friendMutation.isPending
       ? (friendMutation.variables?.id ?? null)
-      : null,
+      : refreshingFriendId,
     friendsListMutationPending:
       saveFriendsListMutation.isPending || deleteFriendsListMutation.isPending,
     serverPreferencePendingId: serverPreferenceMutation.isPending

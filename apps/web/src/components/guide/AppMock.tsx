@@ -1,5 +1,5 @@
 /**
- * Mockups of the Game's Up web app for the setup guides: a browser-style frame
+ * Mockups of the Game's Up! web app for the setup guides: a browser-style frame
  * with the app's tab bar (read from the real tab list), and simplified
  * drawings of each page using the app's own headings, filters and button
  * labels (LibraryView, FriendsView, NetworkView, DiscoveryView, PlayView).

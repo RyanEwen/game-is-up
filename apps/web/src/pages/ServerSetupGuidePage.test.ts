@@ -95,12 +95,12 @@ test('the guide renders without a session and links the bot install', async () =
   renderGuide()
 
   assert.ok(
-    screen.getByRole('heading', { name: "Set up Game's Up in your server" }),
+    screen.getByRole('heading', { name: "Set up Game's Up! in your server" }),
   )
   const addLink = await screen.findByRole('link', { name: 'Add to Discord' })
   assert.equal(addLink.getAttribute('href'), installUrl)
   assert.match(document.body.textContent ?? '', /\/games-up-post/)
-  assert.equal(document.title, "Game's Up • Server Setup")
+  assert.equal(document.title, "Game's Up! • Server Setup")
 })
 
 test('without a bot to add, the guide says so instead of a dead button', async () => {

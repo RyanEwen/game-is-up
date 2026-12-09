@@ -57,13 +57,13 @@ const complementarySpaceActiveStatuses: PlayIntentDiscordSpaceStatus[] = [
 ]
 const complementarySpaceRetentionMs = 12 * 60 * 60 * 1000
 const discordSpaceGrantFailureMessage =
-  "Some Discord channel access grants could not be applied. Check that the Game's Up bot can manage roles in the Discord server."
+  "Some Discord channel access grants could not be applied. Check that the Game's Up! bot can manage roles in the Discord server."
 const discordSpaceCreatorMissingIdentityMessage =
   'The call-to-play creator no longer has a linked Discord account, so the temporary Discord channel access could not be granted.'
 const discordSpaceCreatorJoinServerMessage =
-  "The call-to-play creator is not currently in the Game's Up Discord server. Join the server to reveal the temporary Discord channel."
+  "The call-to-play creator is not currently in the Game's Up! Discord server. Join the server to reveal the temporary Discord channel."
 const discordSpaceCreatorGrantFailureMessage =
-  "The call-to-play creator could not be granted the temporary Discord channel role. Check that the Game's Up bot can manage roles in the Discord server."
+  "The call-to-play creator could not be granted the temporary Discord channel role. Check that the Game's Up! bot can manage roles in the Discord server."
 
 export function resolveComplementarySpaceDeleteAfter(
   baseTime: Date,
@@ -649,7 +649,7 @@ function describeDiscordRoleGrantError(error: unknown): DiscordRoleGrantResult {
       ok: false,
       reason: 'missing-access',
       message:
-        "The Game's Up bot does not have access to manage this Discord server.",
+        "The Game's Up! bot does not have access to manage this Discord server.",
     }
   }
 
@@ -662,7 +662,7 @@ function describeDiscordRoleGrantError(error: unknown): DiscordRoleGrantResult {
       ok: false,
       reason: 'missing-permissions',
       message:
-        "The Game's Up bot cannot assign the temporary role in this Discord server. Check Manage Roles permission and bot role hierarchy.",
+        "The Game's Up! bot cannot assign the temporary role in this Discord server. Check Manage Roles permission and bot role hierarchy.",
     }
   }
 
@@ -1225,7 +1225,7 @@ export async function provisionPlayIntentDiscordSpace(spaceId: string) {
       data: {
         status: PlayIntentDiscordSpaceStatus.PROVISION_FAILED,
         lastSyncError:
-          "Game's Up Discord server configuration is missing or does not match this space.",
+          "Game's Up! Discord server configuration is missing or does not match this space.",
       },
     })
     publishPlayIntentInvalidation()

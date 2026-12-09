@@ -161,7 +161,7 @@ async function renderNewList(userId: string, actor: string, requestedPage = 0) {
     'Create a friends list',
     friends.length
       ? 'Choose the first friend, then name the list. You can add more members afterwards.'
-      : "Add at least one Game's Up friend before creating a list.",
+      : "Add at least one Game's Up! friend before creating a list.",
     rows,
   )
 }

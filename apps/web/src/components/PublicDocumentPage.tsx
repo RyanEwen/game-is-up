@@ -60,7 +60,7 @@ export function PublicDocumentPage({
           {children}
 
           <Link href="/" level="body-sm">
-            Back to Game&apos;s Up
+            Back to Game&apos;s Up!
           </Link>
         </Stack>
       </Sheet>

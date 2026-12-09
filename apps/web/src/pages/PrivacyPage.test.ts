@@ -51,5 +51,5 @@ test('the policy renders with its contact and without collecting the email addre
     document.body.textContent ?? '',
     /We do not collect your email address/,
   )
-  assert.equal(document.title, "Game's Up • Privacy")
+  assert.equal(document.title, "Game's Up! • Privacy")
 })

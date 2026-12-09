@@ -4,7 +4,7 @@
  * (apps/api/src/lib/discord-help-command.ts) and the About dialog.
  *
  * Keep it factually in step with the bot: the install permissions in
- * apps/api/src/lib/discord-auth.ts, the Game's Up post command and the channel permissions it checks in
+ * apps/api/src/lib/discord-auth.ts, the Game's Up! post command and the channel permissions it checks in
  * apps/api/src/lib/discord-ctp-composer.ts, the command list in discord-slash-commands.ts, and
  * the invite rules in discord-invite-opt-outs.ts.
  */
@@ -99,16 +99,16 @@ function AddBotButton() {
 export function ServerSetupGuidePage() {
   return (
     <PublicDocumentPage
-      title="Set up Game's Up in your server"
-      tabTitle={"Game's Up • Server Setup"}
+      title="Set up Game's Up! in your server"
+      tabTitle={"Game's Up! • Server Setup"}
       subtitle="For Discord server admins"
       width="wide"
     >
       <Typography level="body-lg">
-        Game&apos;s Up shows your members which of their friends share their
+        Game&apos;s Up! shows your members which of their friends share their
         games, and lets them send a call to play that the bot delivers by DM.
         Setting it up takes a couple of minutes: add the bot, then place the
-        Game&apos;s Up post in a channel.
+        Game&apos;s Up! post in a channel.
       </Typography>
 
       <GuideFlow
@@ -120,7 +120,7 @@ export function ServerSetupGuidePage() {
           },
           {
             icon: <PushPinRoundedIcon />,
-            label: "Post the Game's Up post",
+            label: "Post the Game's Up! post",
             detail: 'Run /games-up-post in a channel.',
           },
           {
@@ -148,13 +148,13 @@ export function ServerSetupGuidePage() {
 
       <GuideStep
         number={2}
-        title="Post the Game's Up post"
+        title="Post the Game's Up! post"
         visual={
           <Stack spacing={1.5}>
             <DiscordWindow heading="# game-night">
               <DiscordSlashCommand
                 command="games-up-post"
-                description="Post or refresh the Game's Up post in this channel."
+                description="Post or refresh the Game's Up! post in this channel."
               />
             </DiscordWindow>
             <GamesUpPostMock />
@@ -164,9 +164,9 @@ export function ServerSetupGuidePage() {
         <Typography level="body-md">
           In the channel where you want it, run{' '}
           <Command>/games-up-post</Command>. Only members with Manage Server can
-          use it. The Game&apos;s Up post has buttons that let members join
-          Game&apos;s Up, send out a call to play, manage their games and
-          friends privately in Discord, or open the app.
+          use it. The Game&apos;s Up! post has buttons that let members join,
+          send out a call to play, manage their games and friends privately in
+          Discord, or open the app.
         </Typography>
         <List marker="disc">
           <Point>
@@ -187,7 +187,7 @@ export function ServerSetupGuidePage() {
           </Point>
           <Point>
             Add <Command>lock-channel: true</Command> to stop members posting in
-            the channel, so the Game&apos;s Up post is never buried. This needs
+            the channel, so the Game&apos;s Up! post is never buried. This needs
             the bot to have <strong>Manage Roles</strong> there.{' '}
             <Command>lock-channel: false</Command> reopens it. Threads cannot be
             locked this way.
@@ -226,7 +226,7 @@ export function ServerSetupGuidePage() {
           </Point>
           <Point>
             <Command>/app-members</Command> lists who in this server already
-            uses Game&apos;s Up.
+            uses Game&apos;s Up!
           </Point>
           <Point>
             <Command>/invite-link</Command> posts a shareable invite for this
@@ -249,7 +249,7 @@ export function ServerSetupGuidePage() {
           invite that person again unless they turn invites back on (pressing
           the same button again offers that). Repeat invites to the same person
           are held back for a week, whoever sends them. People already on
-          Game&apos;s Up are never sent one.
+          Game&apos;s Up! are never sent one.
         </Typography>
       </GuideStep>
 
@@ -274,7 +274,7 @@ export function ServerSetupGuidePage() {
           If you locked a channel, run{' '}
           <Command>/games-up-post lock-channel: false</Command> there first so
           members can post again. Then remove the bot from your server settings,
-          and delete the Game&apos;s Up post if you like.
+          and delete the Game&apos;s Up! post if you like.
         </Typography>
       </DocumentSection>
     </PublicDocumentPage>

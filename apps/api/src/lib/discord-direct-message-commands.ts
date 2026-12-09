@@ -346,8 +346,8 @@ async function replyToDirectMessage(
 async function replyWithLinkPrompt(reply: DirectMessageReply) {
   await reply(
     [
-      buildDiscordMessageHeading("Link your Game's Up account"),
-      "I could not match this Discord DM to a linked Game's Up account.",
+      buildDiscordMessageHeading("Link your Game's Up! account"),
+      "I could not match this Discord DM to a linked Game's Up! account.",
       'Open the app, sign in with Discord, and then try again.',
     ].join('\n\n'),
   )
@@ -355,7 +355,7 @@ async function replyWithLinkPrompt(reply: DirectMessageReply) {
 
 function buildHelpMessage() {
   return [
-    buildDiscordMessageHeading("Game's Up DM commands"),
+    buildDiscordMessageHeading("Game's Up! DM commands"),
     'Send any of these commands in this DM. A leading slash also works.',
     '- `help` shows this command list.',
     '- `status` shows your latest active call to play and auto-play prompt setting.',

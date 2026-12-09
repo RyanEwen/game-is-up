@@ -52,7 +52,7 @@ export async function handlePlayIntentFriendInviteInteraction(
           if (!identity) {
             throw new PlayIntentNotificationResponseError(
               403,
-              "Sign in to Game's Up before inviting friends.",
+              "Sign in to Game's Up! before inviting friends.",
             )
           }
           if (interaction.isStringSelectMenu() && action === 'select') {

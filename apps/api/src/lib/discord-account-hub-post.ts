@@ -1,5 +1,5 @@
 /**
- * The Game's Up post (`/games-up-post`): a persistent public message with
+ * The Game's Up! post (`/games-up-post`): a persistent public message with
  * the getting-started picture and the buttons that open each panel. No
  * personal data or per-user state belongs in this post.
  *
@@ -25,7 +25,7 @@ import { buildOpenInAppButton } from './discord-dm-formatting.js'
  * changing, so the startup refresh still updates every server's post (it
  * skips posts whose picture file name is unchanged).
  */
-const gamesUpPostLayoutVersion = 'layout-2'
+const gamesUpPostLayoutVersion = 'layout-3'
 
 /**
  * The picture's file name, which carries a hash of its pixels and the layout
@@ -49,7 +49,7 @@ function buildAccountHubPostRows() {
   return [
     // Setup order: join, then games, then friends.
     panelRow(
-      panelButton('open', 'join', "Join Game's Up", [], ButtonStyle.Primary),
+      panelButton('open', 'join', "Join Game's Up!", [], ButtonStyle.Primary),
       panelButton('open', 'games', 'My games'),
       panelButton('open', 'friends', 'My friends'),
     ),
@@ -74,11 +74,11 @@ function buildAccountHubPostRows() {
  */
 export function buildAccountHubPostPayload() {
   return panelView(
-    "Game's Up",
+    "Game's Up!",
     [
       'Find your people and send out a call to play.',
-      "New here? Join Game's Up with your Discord account, then set up your games and friends in the App.",
-      "Your interactions here (My games, My friends, the call-to-play composer) are only visible to you. Friends here are your Game's Up follows.",
+      "New here? Join Game's Up! with your Discord account, then set up your games and friends in the App.",
+      "Your interactions here (My games, My friends, the call-to-play composer) are only visible to you. Friends here are your Game's Up! follows.",
     ].join('\n\n'),
     buildAccountHubPostRows(),
   )

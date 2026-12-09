@@ -318,7 +318,7 @@ export async function buildDiscoveryFeed(
         friendEligible: !isFriend,
         contactHint: isFriend
           ? 'Already in your friends list.'
-          : "Add them as a friend to keep track of them in Game's Up.",
+          : 'Add them as a friend to keep track of them.',
       }
     })
     .sort((left, right) => {

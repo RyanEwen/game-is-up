@@ -49,7 +49,12 @@ import {
   toLocalDateTimeInputValue,
 } from '../components/dashboard/dashboardUtils'
 import { dashboardTabPaths } from '../components/dashboard/dashboardUtils'
-import { formatMonthDayTime, roundToNearestQuarterHour } from '../lib/dateTime'
+import {
+  formatClockTime,
+  formatMonthDayTime,
+  formatRelativeDay,
+  nextQuarterHour,
+} from '../lib/dateTime'
 import { useLocation } from 'react-router-dom'
 import type {
   DashboardLibraryQuickAddGame,
@@ -72,10 +77,9 @@ function pendingVariable<T>(mutation: {
   return mutation.isPending ? (mutation.variables ?? null) : null
 }
 
-/** Suggests a scheduled start about one hour ahead, aligned to the nearest quarter hour. */
+/** Suggests the next quarter hour as the scheduled start (see `nextQuarterHour`). */
 function buildDefaultScheduledStartAtInput() {
-  const suggestedStart = new Date(Date.now() + 60 * 60 * 1000)
-  return toLocalDateTimeInputValue(roundToNearestQuarterHour(suggestedStart))
+  return toLocalDateTimeInputValue(nextQuarterHour(new Date()))
 }
 
 const defaultPlayIntentDurationMinutes: number = playIntentPresetDurations[0]
@@ -721,7 +725,7 @@ export function useDashboardPlay({
   const playIntentStartHelperText = playIntentStartValidationMessage
     ? playIntentStartValidationMessage
     : playIntentStartMode === 'scheduled' && resolvedPlayIntentStartAt
-      ? `This call to play reaches people in your network with matching games in their library as soon as you post it. We'll ask you to confirm it at ${formatMonthDayTime(resolvedPlayIntentStartAt)}, then remind those people once you confirm.`
+      ? `Starts ${formatRelativeDay(resolvedPlayIntentStartAt)} at ${formatClockTime(resolvedPlayIntentStartAt)}. This call to play reaches people in your network with matching games in their library as soon as you post it. We'll ask you to confirm it then, and remind those people once you confirm.`
       : 'This call to play reaches people in your network with matching games in their library as soon as you post it.'
   const playIntentStartHasError = playIntentStartValidationMessage != null
   const playIntentTimingHelperText = playIntentTimingValidationMessage
@@ -1109,7 +1113,7 @@ export function useDashboardPlay({
           parsedPlayIntentStartAt &&
           parsedPlayIntentStartAt.getTime() > Date.now()
             ? parsedPlayIntentStartAt
-            : new Date(Date.now() + 60 * 60 * 1000)
+            : nextQuarterHour(new Date())
 
         setPlayIntentStartAtInput(toLocalDateTimeInputValue(nextStartAt))
 

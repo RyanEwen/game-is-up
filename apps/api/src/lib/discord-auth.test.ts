@@ -1,6 +1,6 @@
 /**
  * Unit test for what Discord sign-in asks for: the user's identity and their servers, and not
- * their email address, which Game's Up has no use for.
+ * their email address, which Game's Up! has no use for.
  */
 import assert from 'node:assert/strict'
 import test from 'node:test'

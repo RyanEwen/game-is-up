@@ -344,7 +344,7 @@ function DiscoveryViewContent({
               noDiscoveryServersSelected
                 ? 'You do not have any Discord servers in your network, so the app has no network members to compare against.'
                 : isSignedIn
-                  ? "Add games to your library and select at least one Discord server to form your network so Game's Up can find people with matching games."
+                  ? "Add games to your library and select at least one Discord server to form your network so Game's Up! can find people with matching games."
                   : showsDemoDiscoveryCopy
                     ? 'This section shows games that the seeded demo viewer and other users both have in their playlists.'
                     : 'Sign in to compare your library with friends and other people in your network.'

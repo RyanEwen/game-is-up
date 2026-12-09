@@ -82,7 +82,7 @@ const PlayIntentDetailView = lazy(async () => {
   return { default: module.PlayIntentDetailView }
 })
 
-const appTitle = "Game's Up"
+const appTitle = "Game's Up!"
 
 const dashboardTabTitles: Record<
   Exclude<ReturnType<typeof getDashboardTabFromPathname>, null>,
@@ -177,6 +177,7 @@ function DashboardAppShell() {
         // The account card is the Overview page's first section.
         onOpenAccount: () => navigate(dashboardTabPaths.overview),
       }}
+      install={layoutProps.install}
       tabsAnchorRef={tabsAnchorRef}
     >
       <ScrollReset tabsAnchorRef={tabsAnchorRef} />

@@ -57,7 +57,7 @@ const slashCommands = [
   helpSlashCommand,
   new SlashCommandBuilder()
     .setName('invite-user')
-    .setDescription("DM a Game's Up invite to someone in this server.")
+    .setDescription("DM a Game's Up! invite to someone in this server.")
     .addUserOption((option) =>
       option
         .setName('user')
@@ -67,11 +67,11 @@ const slashCommands = [
     .setDMPermission(false),
   new SlashCommandBuilder()
     .setName('invite-link')
-    .setDescription("Post a shareable Game's Up invite link for this server.")
+    .setDescription("Post a shareable Game's Up! invite link for this server.")
     .setDMPermission(false),
   new SlashCommandBuilder()
     .setName('app-members')
-    .setDescription("List people from this server who already use Game's Up.")
+    .setDescription("List people from this server who already use Game's Up!")
     .setDMPermission(false),
   new SlashCommandBuilder()
     .setName('server-ctps')
@@ -79,16 +79,16 @@ const slashCommands = [
     .setDMPermission(false),
   new SlashCommandBuilder()
     .setName('post-ctp')
-    .setDescription("Post a Game's Up call to play with the guided composer.")
+    .setDescription("Post a Game's Up! call to play with the guided composer.")
     .setDMPermission(true),
   new SlashCommandBuilder()
     .setName('games-up-post')
-    .setDescription("Post or refresh the Game's Up post in this channel.")
+    .setDescription("Post or refresh the Game's Up! post in this channel.")
     .addBooleanOption((option) =>
       option
         .setName('lock-channel')
         .setDescription(
-          "True keeps the Game's Up post visible by stopping member posts; false lifts an earlier lock.",
+          "True keeps the Game's Up! post visible by stopping member posts; false lifts an earlier lock.",
         )
         .setRequired(false),
     )
@@ -251,7 +251,7 @@ async function handleInviteUserCommand(
     await interaction.reply(
       buildDiscordNoticeReply({
         severity: 'error',
-        message: "Bots cannot be invited to Game's Up.",
+        message: "Bots can't be invited.",
       }),
     )
     return
@@ -276,7 +276,7 @@ async function handleInviteUserCommand(
     await interaction.editReply(
       buildDiscordNoticeMessage({
         severity: 'info',
-        message: `${targetUser} is already on Game's Up as ${existingIdentity.user.displayName} (@${existingIdentity.user.handle}).`,
+        message: `${targetUser} is already on Game's Up! as ${existingIdentity.user.displayName} (@${existingIdentity.user.handle}).`,
       }),
     )
     return
@@ -307,7 +307,7 @@ async function handleInviteUserCommand(
   await interaction.editReply(
     buildDiscordNoticeMessage({
       severity: 'success',
-      message: `Sent a Game's Up invite to ${targetUser}.`,
+      message: `Sent a Game's Up! invite to ${targetUser}.`,
     }),
   )
 }
@@ -340,10 +340,10 @@ async function handleInviteLinkCommand(
           {
             kind: 'section',
             text: cardLines(
-              `### Join Game's Up in ${snapshot.serverName}`,
+              `### Join Game's Up! in ${snapshot.serverName}`,
               memberCount > 0
-                ? `${memberCount} ${memberCount === 1 ? 'person from this server already uses' : 'people from this server already use'} Game's Up. Sign in with Discord to find friends and see calls to play.`
-                : "Be the first person from this server to join Game's Up. Sign in with Discord to find friends and see calls to play.",
+                ? `${memberCount} ${memberCount === 1 ? 'person from this server already uses' : 'people from this server already use'} Game's Up! Sign in with Discord to find friends and see calls to play.`
+                : "Be the first person from this server to join Game's Up! Sign in with Discord to find friends and see calls to play.",
             ),
             thumbnailUrl: snapshot.serverIconUrl,
           },
@@ -371,7 +371,7 @@ async function handleAppMembersCommand(
     await interaction.editReply(
       buildDiscordNoticeMessage({
         severity: 'info',
-        message: `Nobody from ${snapshot.serverName} has linked Game's Up yet.`,
+        message: `Nobody from ${snapshot.serverName} has linked Game's Up! yet.`,
       }),
     )
     return
@@ -385,7 +385,7 @@ async function handleAppMembersCommand(
           {
             kind: 'section',
             text: cardLines(
-              `### Game's Up members in ${snapshot.serverName}`,
+              `### Game's Up! members in ${snapshot.serverName}`,
               `${snapshot.appMembers.length} ${snapshot.appMembers.length === 1 ? 'member' : 'members'} found`,
             ),
             thumbnailUrl: snapshot.serverIconUrl,
@@ -431,7 +431,7 @@ async function handleServerCtpsCommand(
     await interaction.editReply(
       buildDiscordNoticeMessage({
         severity: 'info',
-        message: `Nobody from ${snapshot.serverName} is on Game's Up yet.`,
+        message: `Nobody from ${snapshot.serverName} is on Game's Up! yet.`,
       }),
     )
     return
@@ -661,7 +661,7 @@ export async function handleDiscordSlashCommand(
       await interaction.reply(
         buildDiscordNoticeReply({
           severity: 'error',
-          message: "That Game's Up command is not available right now.",
+          message: "That Game's Up! command is not available right now.",
         }),
       )
   }

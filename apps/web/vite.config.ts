@@ -59,8 +59,8 @@ export default defineConfig(({ mode }) => {
           ],
         },
         manifest: {
-          name: "Game's Up",
-          short_name: "Game's Up",
+          name: "Game's Up!",
+          short_name: "Game's Up!",
           description: 'Find players who want to queue the same games as you.',
           theme_color: '#101117',
           background_color: '#101117',

@@ -114,11 +114,11 @@ function buildInviteText(
   const intro =
     targetedNames.length > 0
       ? inviterLabel
-        ? `Hey ${formatNameList(targetedNames)}, ${inviterLabel} invited you to Game's Up${options?.serverName ? ` through ${options.serverName}` : ''}.`
-        : `Hey ${formatNameList(targetedNames)}, someone invited you to Game's Up${options?.serverName ? ` through ${options.serverName}` : ''}.`
+        ? `Hey ${formatNameList(targetedNames)}, ${inviterLabel} invited you to Game's Up!${options?.serverName ? ` through ${options.serverName}` : ''}.`
+        : `Hey ${formatNameList(targetedNames)}, someone invited you to Game's Up!${options?.serverName ? ` through ${options.serverName}` : ''}.`
       : inviterLabel
-        ? `${inviterLabel} invited you to Game's Up.`
-        : "Join me on Game's Up."
+        ? `${inviterLabel} invited you to Game's Up!`
+        : "Join me on Game's Up!"
 
   const body =
     targetedNames.length > 0
@@ -338,7 +338,7 @@ export function useDashboardInvites({
 
     try {
       await navigator.share({
-        title: "Join me on Game's Up",
+        title: "Join me on Game's Up!",
         text: inviteText,
         url: inviteUrl,
       })

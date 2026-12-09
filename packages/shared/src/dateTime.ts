@@ -48,7 +48,7 @@ function resolveDateTimeInput(value: DateTimeInput) {
 
 /**
  * Default to 12-hour clock when the caller asks for a clock-time component
- * but does not pin `hour12`. Game's Up renders friendly Discord-style
+ * but does not pin `hour12`. Game's Up! renders friendly Discord-style
  * timestamps that should not flip into 24-hour clocks based on locale alone.
  */
 function resolveDateTimeOptions(

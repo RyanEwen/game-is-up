@@ -145,7 +145,7 @@ async function loadGraphemeImages(text: string) {
 
 let logoCache: string | null | undefined
 
-/** The Game's Up mark from the web build the API serves, or its source in development. */
+/** The Game's Up! mark from the web build the API serves, or its source in development. */
 export function loadCardLogo() {
   if (logoCache !== undefined) {
     return logoCache

@@ -82,6 +82,18 @@ export const dashboardAccentTabSx = {
   },
 } as const
 
+/** An icon control in the top bar's right end (install, theme): quiet until hovered. */
+export const topBarIconButtonSx = {
+  flexShrink: 0,
+  minWidth: 36,
+  px: 0.75,
+  color: 'var(--joy-palette-neutral-300)',
+  '&:hover': {
+    backgroundColor: 'var(--gu-tab-hover-background)',
+    color: 'var(--gu-tab-hover-color)',
+  },
+} as const
+
 export const discoveryGameGridSx = {
   display: 'grid',
   gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))',

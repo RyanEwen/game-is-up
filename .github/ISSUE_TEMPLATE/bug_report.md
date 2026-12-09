@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Something in Game's Up does not work as expected
+about: Something in Game's Up! does not work as expected
 ---
 
 **Where it happened:** the web app, the installed app, or Discord (a DM, the server hub, or a slash command)

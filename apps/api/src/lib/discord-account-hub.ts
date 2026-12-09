@@ -44,7 +44,7 @@ export function isAccountHubCustomId(customId: string) {
 function buildJoinView(interaction: AccountPanelInteraction, linked: boolean) {
   if (linked) {
     return panelView(
-      "You're connected to Game's Up",
+      "You're connected to Game's Up!",
       'Finish your games and friends setup in the App, or manage them privately here in Discord.',
       [
         panelRow(
@@ -61,7 +61,7 @@ function buildJoinView(interaction: AccountPanelInteraction, linked: boolean) {
     kind: 'server',
   })
   return panelView(
-    "Join Game's Up",
+    "Join Game's Up!",
     'Sign in with your Discord account in the App. Your server context will follow you through sign-in. Set up your games and friends there, then return here to manage them privately or send a call to play.',
     [buildInviteButtonRow(url)],
   )
@@ -102,7 +102,7 @@ export async function handleAccountHubInteraction(
       buildDiscordNoticeReply({
         severity: 'error',
         message:
-          "This private panel belongs to someone else, or the control is out of date. Open your own panel from the Game's Up hub.",
+          "This private panel belongs to someone else, or the control is out of date. Open your own panel from the Game's Up! hub.",
       }),
     )
     return
@@ -116,7 +116,7 @@ export async function handleAccountHubInteraction(
     await interaction.reply(
       buildDiscordNoticeReply({
         severity: 'error',
-        message: "Open this action from the public Game's Up hub.",
+        message: "Open this action from the public Game's Up! hub.",
       }),
     )
     return
@@ -129,7 +129,7 @@ export async function handleAccountHubInteraction(
     await interaction.reply(
       buildDiscordNoticeReply({
         severity: 'error',
-        message: "Open your private panel from the Game's Up hub to continue.",
+        message: "Open your private panel from the Game's Up! hub to continue.",
       }),
     )
     return

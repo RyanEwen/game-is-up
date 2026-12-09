@@ -1,6 +1,6 @@
 /**
  * The `/help` slash command: the bot's obvious starting point. It answers privately with what
- * Game's Up is, every command grouped by who uses it, and links to the web app, the server
+ * Game's Up! is, every command grouped by who uses it, and links to the web app, the server
  * setup guide (`/server-setup` in the web app) and the privacy policy. It works in servers and
  * in the bot's DMs.
  *
@@ -31,7 +31,7 @@ export const gettingStartedGuidePath = '/getting-started'
 
 export const helpSlashCommand = new SlashCommandBuilder()
   .setName('help')
-  .setDescription("What Game's Up does and how to use its commands.")
+  .setDescription("What Game's Up! does and how to use its commands.")
   .setDMPermission(true)
 
 /** One line per command, as `/name` and what it does. */
@@ -44,12 +44,12 @@ export function buildHelpMessage() {
   return buildCardMessage([
     {
       accentColor: cardAccentColors.success,
-      title: "Game's Up help",
+      title: "Game's Up! help",
       blocks: [
         {
           kind: 'text',
           text: [
-            "Game's Up shows which friends share your games and helps you get a game going.",
+            "Game's Up! shows which friends share your games and helps you get a game going.",
             'Sign in with Discord in the app to add your games and friends. The bot delivers calls to play and lets you answer them here in Discord.',
           ].join('\n\n'),
         },
@@ -76,7 +76,7 @@ export function buildHelpMessage() {
                 'server-ctps',
                 'Active calls to play from members of this server.',
               ],
-              ['app-members', "Who in this server already uses Game's Up."],
+              ['app-members', "Who in this server already uses Game's Up!"],
               ['invite-link', 'Post a shareable invite link for this server.'],
               [
                 'invite-user',
@@ -92,10 +92,10 @@ export function buildHelpMessage() {
             formatCommandLines([
               [
                 'games-up-post',
-                "Post or refresh the Game's Up post in this channel. Needs Manage Server.",
+                "Post or refresh the Game's Up! post in this channel. Needs Manage Server.",
               ],
             ]),
-            "The setup guide covers permissions and the Game's Up post step by step.",
+            "The setup guide covers permissions and the Game's Up! post step by step.",
           ),
         },
         { kind: 'controls', rows: [buildHelpLinkRow()] },
@@ -113,7 +113,7 @@ export function buildHelpLinkRow() {
       .setURL(new URL(path, env.CLIENT_ORIGIN).toString())
 
   return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
-    link("Open Game's Up", '/'),
+    link("Open Game's Up!", '/'),
     link('Getting started', gettingStartedGuidePath),
     link('Server setup guide', serverSetupGuidePath),
     link('Privacy', '/privacy'),

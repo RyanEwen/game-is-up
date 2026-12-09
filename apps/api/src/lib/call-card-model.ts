@@ -237,7 +237,7 @@ export function toDrawableText<Fallback>(
 
 /**
  * The name to draw on a card: the display name when the bundled fonts can
- * draw it, otherwise the person's Game's Up handle (always ASCII), so a card
+ * draw it, otherwise the person's Game's Up! handle (always ASCII), so a card
  * never shows a row of empty boxes.
  */
 export function toDrawableName(displayName: string, handle: string) {

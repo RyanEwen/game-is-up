@@ -333,7 +333,7 @@ function SimulatedDmThreadMessage({
           sx={{ alignItems: 'center', flexWrap: 'wrap' }}
         >
           <Typography level="title-sm" sx={{ color: '#fff' }}>
-            Game's Up
+            Game's Up!
           </Typography>
           <Typography level="body-xs" sx={{ color: 'neutral.500' }}>
             {timestampLabel}
