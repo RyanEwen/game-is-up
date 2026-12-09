@@ -2452,6 +2452,37 @@ function buildCreatorPlayIntentSummaryEmbeds(
  * The creator summary's call card and compact embeds, drawn in the creator's
  * timezone. Undefined when the call no longer exists.
  */
+/**
+ * The host summary's card: the call's card plus the summary's status and who
+ * it was sent to. Pure, so the admin DM simulator draws it the same way.
+ */
+export function buildCreatorSummaryCallCardModel(
+  snapshot: Parameters<typeof buildCreatorPlayIntentSummaryPreview>[0],
+  model: CallCardModel,
+  currentTime: Date,
+): CallCardModel {
+  const typedSnapshot = {
+    ...snapshot,
+    discordSpace: snapshot.discordSpace ?? null,
+  } as CreatorPlayIntentSummarySnapshot
+  const sentTo = playIntentListsEveryPlayer(typedSnapshot.scope)
+    ? null
+    : summarizeCreatorAudience(typedSnapshot).replace(/^Audience:\s*/, '')
+
+  return {
+    ...model,
+    status: toCreatorSummaryCardStatus(
+      getCreatorSummaryStatus(typedSnapshot, currentTime),
+    ),
+    audience: model.audience
+      ? {
+          ...model.audience,
+          sentTo: sentTo ? toDrawableText(sentTo, null) : null,
+        }
+      : null,
+  }
+}
+
 async function loadCreatorSummaryCallCard(
   snapshot: CreatorPlayIntentSummarySnapshot,
   currentTime = new Date(),
@@ -2467,21 +2498,11 @@ async function loadCreatorSummaryCallCard(
     return undefined
   }
 
-  const sentTo = playIntentListsEveryPlayer(snapshot.scope)
-    ? null
-    : summarizeCreatorAudience(snapshot).replace(/^Audience:\s*/, '')
-  const enriched: CallCardModel = {
-    ...model,
-    status: toCreatorSummaryCardStatus(
-      getCreatorSummaryStatus(snapshot, currentTime),
-    ),
-    audience: model.audience
-      ? {
-          ...model.audience,
-          sentTo: sentTo ? toDrawableText(sentTo, null) : null,
-        }
-      : null,
-  }
+  const enriched = buildCreatorSummaryCallCardModel(
+    snapshot,
+    model,
+    currentTime,
+  )
 
   return {
     model: enriched,

@@ -27,7 +27,8 @@ import type {
   SimulatedScenarioKind,
   SimulatedScenarioDraft,
   SimulatedSimulatorStartMode,
-  SimulatedDmMessage,
+  SimulatedAutoPlayEntryWithAction,
+  SimulatorPreviewMessage,
   SimulatedThreadMessageMeta,
 } from '@game-is-up/shared'
 import {
@@ -41,10 +42,6 @@ import {
   areSimulatorDraftsEqual,
   buildInitialAutoPlayDialogState,
   buildInitialSimulatorDialogState,
-  buildSimulatedCallToPlayMessagesForHistory,
-  buildSimulatedThreadMessageMetaById,
-  buildSimulatedAutoPlayDmMessages,
-  buildSimulatedDmMessages,
   cloneSimulatorDraft,
   formatSimulatorDurationLabel,
   formatSimulatorTimestamp,
@@ -52,6 +49,8 @@ import {
   orderSimulatedThreadMessages,
   resolveSimulatorUpdatedFields,
   simulatedDmActionIds,
+  maximumSimulatorHistoryLength,
+  simulatorDraftLimits,
 } from '@game-is-up/shared'
 import {
   DmMarkdown,
@@ -64,6 +63,7 @@ import {
   previewHasCardControls,
 } from '../lib/debugDmPreview'
 import { DashboardModal } from '../components/dashboard/DashboardModal'
+import { useSimulatorPreviews } from '../hooks/useSimulatorPreviews'
 import { RunningLateDialog } from '../components/dashboard/RunningLateDialog'
 import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded'
 import ForumRoundedIcon from '@mui/icons-material/ForumRounded'
@@ -305,7 +305,7 @@ function SimulatedDmThreadMessage({
   onButtonClick,
   messageMeta,
 }: {
-  message: SimulatedDmMessage
+  message: SimulatorPreviewMessage
   onButtonClick?: (customId: string) => void
   messageMeta?: SimulatedThreadMessageMeta
 }) {
@@ -708,34 +708,41 @@ export function DmLifecycleSimulatorDialog({
       ? (state?.history ?? [])
       : (autoPlayState?.history ?? [])
   const chronologicalActiveHistory = [...activeHistory].reverse()
-  const ctpMessages = hasCtpScenario
-    ? chronologicalActiveHistory.length > 0
-      ? buildSimulatedCallToPlayMessagesForHistory(
-          chronologicalActiveHistory as SimulatedLifecycleEntryWithAction[],
-        )
-      : buildSimulatedDmMessages(committedDraft, state)
-    : { creatorMessages: [], audienceMessages: [] }
-  const autoPlayMessages = hasAutoPlayScenario
-    ? buildSimulatedAutoPlayDmMessages(committedAutoPlayDraft, autoPlayState)
-    : { promptMessages: [], createdCallMessages: [] }
-  const threadMessageMetaById =
-    activeHistory.length > 0
-      ? buildSimulatedThreadMessageMetaById(activeHistory)
-      : {}
+  // The messages are drawn by the API with the bot's own builders, from the
+  // scenario's history; this page only keeps the lifecycle state.
+  // Past the drawing limit, ask for a reset instead of a request that fails.
+  const scenarioTooLong =
+    chronologicalActiveHistory.length > maximumSimulatorHistoryLength
+  const previews = useSimulatorPreviews(
+    !hasScenario || chronologicalActiveHistory.length === 0 || scenarioTooLong
+      ? null
+      : scenarioKind === 'call-to-play'
+        ? {
+            kind: 'call-to-play',
+            history:
+              chronologicalActiveHistory as SimulatedLifecycleEntryWithAction[],
+          }
+        : {
+            kind: 'auto-play',
+            history:
+              chronologicalActiveHistory as SimulatedAutoPlayEntryWithAction[],
+          },
+  )
+  const threadMessageMetaById = previews.meta
   const orderedCreatorMessages = orderSimulatedThreadMessages(
-    ctpMessages.creatorMessages,
+    previews.thread('creator'),
     threadMessageMetaById,
   )
   const orderedAudienceMessages = orderSimulatedThreadMessages(
-    ctpMessages.audienceMessages,
+    previews.thread('audience'),
     threadMessageMetaById,
   )
   const orderedPromptMessages = orderSimulatedThreadMessages(
-    autoPlayMessages.promptMessages,
+    previews.thread('prompt'),
     threadMessageMetaById,
   )
   const orderedCreatedCallMessages = orderSimulatedThreadMessages(
-    autoPlayMessages.createdCallMessages,
+    previews.thread('created-call'),
     threadMessageMetaById,
   )
 
@@ -949,6 +956,9 @@ export function DmLifecycleSimulatorDialog({
                       <FormLabel>Game title</FormLabel>
                       <Input
                         value={draft.gameTitle}
+                        slotProps={{
+                          input: { maxLength: simulatorDraftLimits.gameTitle },
+                        }}
                         onChange={(event) =>
                           handleScenarioFieldChange(
                             'gameTitle',
@@ -961,6 +971,11 @@ export function DmLifecycleSimulatorDialog({
                       <FormLabel>Scheduled time label</FormLabel>
                       <Input
                         value={draft.scheduledForLabel}
+                        slotProps={{
+                          input: {
+                            maxLength: simulatorDraftLimits.scheduledForLabel,
+                          },
+                        }}
                         onChange={(event) =>
                           handleScenarioFieldChange(
                             'scheduledForLabel',
@@ -974,6 +989,9 @@ export function DmLifecycleSimulatorDialog({
                       <Textarea
                         minRows={3}
                         value={draft.note}
+                        slotProps={{
+                          textarea: { maxLength: simulatorDraftLimits.note },
+                        }}
                         onChange={(event) =>
                           handleScenarioFieldChange('note', event.target.value)
                         }
@@ -1255,6 +1273,9 @@ export function DmLifecycleSimulatorDialog({
                       <FormLabel>Game title</FormLabel>
                       <Input
                         value={autoPlayDraft.gameTitle}
+                        slotProps={{
+                          input: { maxLength: simulatorDraftLimits.gameTitle },
+                        }}
                         onChange={(event) =>
                           handleAutoPlayFieldChange(
                             'gameTitle',
@@ -1517,8 +1538,20 @@ export function DmLifecycleSimulatorDialog({
                   ) : (
                     <EmptyState
                       icon={<ForumRoundedIcon />}
-                      title={primaryThread.emptyTitle}
-                      description={primaryThread.emptyBody}
+                      title={
+                        scenarioTooLong
+                          ? 'Scenario too long to draw'
+                          : previews.error
+                            ? "Couldn't draw the messages"
+                            : primaryThread.emptyTitle
+                      }
+                      description={
+                        scenarioTooLong
+                          ? `Reset the scenario to keep going (the limit is ${maximumSimulatorHistoryLength} steps).`
+                          : previews.error
+                            ? previews.error.message
+                            : primaryThread.emptyBody
+                      }
                     />
                   )}
                 </Stack>
@@ -1588,8 +1621,20 @@ export function DmLifecycleSimulatorDialog({
                   ) : (
                     <EmptyState
                       icon={<ForumRoundedIcon />}
-                      title={secondaryThread.emptyTitle}
-                      description={secondaryThread.emptyBody}
+                      title={
+                        scenarioTooLong
+                          ? 'Scenario too long to draw'
+                          : previews.error
+                            ? "Couldn't draw the messages"
+                            : secondaryThread.emptyTitle
+                      }
+                      description={
+                        scenarioTooLong
+                          ? `Reset the scenario to keep going (the limit is ${maximumSimulatorHistoryLength} steps).`
+                          : previews.error
+                            ? previews.error.message
+                            : secondaryThread.emptyBody
+                      }
                     />
                   )}
                 </Stack>

@@ -38,7 +38,7 @@ const tagline = 'Find your people and send out a call to play.'
 export const gamesUpPostSteps = [
   {
     title: "Join Game's Up!",
-    detail: 'Tap Join below and sign in with Discord.',
+    detail: 'Tap Get started below and sign in with Discord.',
   },
   {
     title: 'Add your games and friends',

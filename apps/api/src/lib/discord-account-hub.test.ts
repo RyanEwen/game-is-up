@@ -389,7 +389,7 @@ test('hub retains old composer entry and exposes all five named actions without 
   const payload = buildAccountHubPostPayload()
   const json = controls(payload)
   for (const label of [
-    "Join Game's Up!",
+    'Get started',
     'Send out a call to play',
     'My games',
     'My friends',
@@ -411,7 +411,7 @@ test('the post buttons follow setup order, coloured, with the links last', () =>
 
   assert.deepEqual(rows, [
     [
-      ["Join Game's Up!", ButtonStyle.Primary],
+      ['Get started', ButtonStyle.Primary],
       ['My games', ButtonStyle.Secondary],
       ['My friends', ButtonStyle.Secondary],
     ],

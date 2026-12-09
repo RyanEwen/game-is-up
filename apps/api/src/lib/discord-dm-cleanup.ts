@@ -123,6 +123,11 @@ function buildOpenInAppRow(playIntentId?: string) {
   )
 }
 
+/** The heading an ended invite keeps. */
+export function buildArchivedAudienceHeading() {
+  return buildDiscordMessageHeading('🛑 Call to Play Ended')
+}
+
 export function buildArchivedAudienceCleanupComponents(
   notificationId: string,
   options: {
@@ -144,9 +149,11 @@ export function buildArchivedCreatorCleanupComponents(
   playIntentId: string,
   options: {
     hasDeletableDiscordSpace?: boolean
+    /** Draw the buttons even where the bot can't take taps (admin previews). */
+    forceInteractive?: boolean
   } = {},
 ) {
-  if (!supportsDiscordInteractiveMessages()) {
+  if (!(options.forceInteractive ?? supportsDiscordInteractiveMessages())) {
     return [buildOpenInAppRow(playIntentId)]
   }
 
@@ -246,7 +253,7 @@ export function buildArchivedPlayIntentEmbeds(summaryBody: string) {
 }
 
 /** An ended call's card: its final state with the Ended theme, never an update notice. */
-function toEndedCallCard(model: CallCardModel): CallCardModel {
+export function toEndedCallCard(model: CallCardModel): CallCardModel {
   return { ...model, status: { label: 'Ended', tone: 'ended' }, update: null }
 }
 
@@ -385,6 +392,7 @@ export function buildArchivedCreatorPlayIntentPreview(
   options: {
     /** The host never answered the start-time check-in. */
     endedUnconfirmed?: boolean
+    forceInteractive?: boolean
   } = {},
 ) {
   const summary = buildArchivedPlayIntentSummary(playIntent, timezoneId)
@@ -411,6 +419,7 @@ export function buildArchivedCreatorPlayIntentPreview(
     linkEmbeds: buildArchivedLinkEmbeds(detailLines),
     components: buildArchivedCreatorCleanupComponents(playIntentId, {
       hasDeletableDiscordSpace,
+      forceInteractive: options.forceInteractive,
     }),
   }
 }
@@ -1818,7 +1827,7 @@ export async function archivePlayIntentDirectMessages(options: {
 
       const keptMessageId = await tryArchiveDirectMessage(
         candidates,
-        buildDiscordMessageHeading('🛑 Call to Play Ended'),
+        buildArchivedAudienceHeading(),
         archiveEmbeds,
         (candidate) =>
           buildArchivedAudienceCleanupComponents(

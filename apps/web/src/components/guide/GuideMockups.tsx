@@ -43,7 +43,7 @@ export function GamesUpPostMock() {
           />
           <DiscordButtons
             buttons={[
-              { label: "Join Game's Up!", style: 'primary' },
+              { label: 'Get started', style: 'primary' },
               { label: 'My games', style: 'secondary' },
               { label: 'My friends', style: 'secondary' },
             ]}

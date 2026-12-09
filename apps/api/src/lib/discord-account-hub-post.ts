@@ -25,7 +25,7 @@ import { buildOpenInAppButton } from './discord-dm-formatting.js'
  * changing, so the startup refresh still updates every server's post (it
  * skips posts whose picture file name is unchanged).
  */
-const gamesUpPostLayoutVersion = 'layout-3'
+const gamesUpPostLayoutVersion = 'layout-4'
 
 /**
  * The picture's file name, which carries a hash of its pixels and the layout
@@ -49,7 +49,9 @@ function buildAccountHubPostRows() {
   return [
     // Setup order: join, then games, then friends.
     panelRow(
-      panelButton('open', 'join', "Join Game's Up!", [], ButtonStyle.Primary),
+      // One label for everyone (a shared post can't vary per viewer): new
+      // people get the sign-in link, signed-up people their private panel.
+      panelButton('open', 'join', 'Get started', [], ButtonStyle.Primary),
       panelButton('open', 'games', 'My games'),
       panelButton('open', 'friends', 'My friends'),
     ),

@@ -100,6 +100,7 @@ import {
 } from './discord-slash-commands.js'
 import { maybeSendPlayIntentVoiceChannelJoinNotifications } from './play-intent-launch-notifications.js'
 import { logger } from './logger.js'
+import { runInBackground } from './run-in-background.js'
 
 type DiscordGuildMemberSummary = {
   id: string
@@ -142,10 +143,13 @@ function scheduleGatewayDirectMessageDeletion(
   delayMs: number,
 ) {
   const timeout = setTimeout(() => {
-    void deleteDiscordDirectMessage({
-      channelId,
-      messageId,
-    })
+    runInBackground(
+      'Failed to delete a scheduled Discord DM',
+      deleteDiscordDirectMessage({
+        channelId,
+        messageId,
+      }),
+    )
   }, delayMs)
 
   timeout.unref?.()
@@ -1242,15 +1246,24 @@ export async function startDiscordPresenceBot() {
     )
     // Bring existing Game's Up! posts up to the current layout. Gateway
     // (production) only: this client never runs in local REST mode.
-    void refreshGamesUpPosts(client)
+    runInBackground(
+      "Failed to refresh Game's Up! posts",
+      refreshGamesUpPosts(client),
+    )
   })
 
   client.on('presenceUpdate', (_oldPresence, newPresence) => {
-    void handlePresenceUpdate(newPresence)
+    runInBackground(
+      'Failed to handle a Discord presence update',
+      handlePresenceUpdate(newPresence),
+    )
   })
 
   client.on(Events.VoiceStateUpdate, (oldState, newState) => {
-    void handleVoiceStateUpdate(oldState, newState)
+    runInBackground(
+      'Failed to handle a Discord voice state update',
+      handleVoiceStateUpdate(oldState, newState),
+    )
   })
 
   client.on('guildCreate', () => {
@@ -1283,7 +1296,11 @@ export async function startDiscordPresenceBot() {
 
   client.on(Events.InteractionCreate, (interaction) => {
     if (interaction.isChatInputCommand()) {
-      void handleDiscordSlashCommand(interaction)
+      runInBackground(
+        'Failed to handle a Discord slash command',
+        handleDiscordSlashCommand(interaction),
+        { command: interaction.commandName },
+      )
       return
     }
 
@@ -1303,7 +1320,10 @@ export async function startDiscordPresenceBot() {
       interaction.isButton() &&
       isDiscordInviteOptOutCustomId(interaction.customId)
     ) {
-      void handleDiscordInviteOptOutInteraction(interaction)
+      runInBackground(
+        'Failed to handle a Discord invite opt-out',
+        handleDiscordInviteOptOutInteraction(interaction),
+      )
       return
     }
 
@@ -1311,7 +1331,10 @@ export async function startDiscordPresenceBot() {
       interaction.isStringSelectMenu() &&
       isGameInviteOptOutCustomId(interaction.customId)
     ) {
-      void handleGameInviteOptOutInteraction(interaction)
+      runInBackground(
+        'Failed to handle a game invite opt-out',
+        handleGameInviteOptOutInteraction(interaction),
+      )
       return
     }
 
@@ -1329,16 +1352,19 @@ export async function startDiscordPresenceBot() {
 
     if (interaction.isStringSelectMenu()) {
       if (isCtpComposerCustomId(interaction.customId)) {
-        void runDiscordMessageAction(
-          interaction,
-          () => handleCtpComposerSelectInteraction(interaction),
-          {
-            lockKey: composerDraftId(interaction.customId),
-            opensModal: ctpComposerInteractionOpensModal(interaction),
-            privateLaunch:
-              interaction.customId === 'guild-ctp:open' &&
-              !interaction.message.flags.has(MessageFlags.Ephemeral),
-          },
+        runInBackground(
+          'Failed to run a Discord button or form action',
+          runDiscordMessageAction(
+            interaction,
+            () => handleCtpComposerSelectInteraction(interaction),
+            {
+              lockKey: composerDraftId(interaction.customId),
+              opensModal: ctpComposerInteractionOpensModal(interaction),
+              privateLaunch:
+                interaction.customId === 'guild-ctp:open' &&
+                !interaction.message.flags.has(MessageFlags.Ephemeral),
+            },
+          ),
         )
       }
       return
@@ -1346,13 +1372,19 @@ export async function startDiscordPresenceBot() {
 
     if (interaction.isModalSubmit()) {
       if (isCtpComposerCustomId(interaction.customId)) {
-        void runDiscordMessageAction(
-          interaction,
-          () => handleCtpComposerModalSubmit(interaction),
-          { lockKey: composerDraftId(interaction.customId) },
+        runInBackground(
+          'Failed to run a Discord button or form action',
+          runDiscordMessageAction(
+            interaction,
+            () => handleCtpComposerModalSubmit(interaction),
+            { lockKey: composerDraftId(interaction.customId) },
+          ),
         )
       } else if (isRunningLateModalCustomId(interaction.customId)) {
-        void handleRunningLateModalSubmit(interaction)
+        runInBackground(
+          'Failed to handle a running-late form',
+          handleRunningLateModalSubmit(interaction),
+        )
       }
       return
     }
@@ -1362,53 +1394,71 @@ export async function startDiscordPresenceBot() {
     }
 
     if (isCtpComposerCustomId(interaction.customId)) {
-      void runDiscordMessageAction(
-        interaction,
-        () => handleCtpComposerButtonInteraction(interaction),
-        {
-          lockKey: composerDraftId(interaction.customId),
-          opensModal: ctpComposerInteractionOpensModal(interaction),
-          privateLaunch:
-            interaction.customId === 'guild-ctp:open' &&
-            !interaction.message.flags.has(MessageFlags.Ephemeral),
-        },
+      runInBackground(
+        'Failed to run a Discord button or form action',
+        runDiscordMessageAction(
+          interaction,
+          () => handleCtpComposerButtonInteraction(interaction),
+          {
+            lockKey: composerDraftId(interaction.customId),
+            opensModal: ctpComposerInteractionOpensModal(interaction),
+            privateLaunch:
+              interaction.customId === 'guild-ctp:open' &&
+              !interaction.message.flags.has(MessageFlags.Ephemeral),
+          },
+        ),
       )
       return
     }
 
     if (interaction.customId.startsWith('dm-command:')) {
-      void runDiscordMessageAction(interaction, () =>
-        handleDiscordDirectMessageButtonInteraction(interaction),
+      runInBackground(
+        'Failed to run a Discord button or form action',
+        runDiscordMessageAction(interaction, () =>
+          handleDiscordDirectMessageButtonInteraction(interaction),
+        ),
       )
       return
     }
 
     if (interaction.customId.startsWith('auto-play:')) {
-      void runDiscordMessageAction(interaction, () =>
-        handleDiscordAutoPlayPromptInteraction(interaction),
+      runInBackground(
+        'Failed to run a Discord button or form action',
+        runDiscordMessageAction(interaction, () =>
+          handleDiscordAutoPlayPromptInteraction(interaction),
+        ),
       )
       return
     }
 
     if (isPlayIntentNotificationCustomId(interaction.customId)) {
-      void runDiscordMessageAction(
-        interaction,
-        () => handlePlayIntentNotificationInteraction(interaction),
-        { opensModal: interaction.customId.endsWith(':late') },
+      runInBackground(
+        'Failed to run a Discord button or form action',
+        runDiscordMessageAction(
+          interaction,
+          () => handlePlayIntentNotificationInteraction(interaction),
+          { opensModal: interaction.customId.endsWith(':late') },
+        ),
       )
       return
     }
 
     if (isCreatorPlayIntentSummaryCustomId(interaction.customId)) {
-      void runDiscordMessageAction(interaction, () =>
-        handleCreatorPlayIntentSummaryInteraction(interaction),
+      runInBackground(
+        'Failed to run a Discord button or form action',
+        runDiscordMessageAction(interaction, () =>
+          handleCreatorPlayIntentSummaryInteraction(interaction),
+        ),
       )
       return
     }
 
     if (isScheduledPlayIntentCheckInCustomId(interaction.customId)) {
-      void runDiscordMessageAction(interaction, () =>
-        handleScheduledPlayIntentCheckInInteraction(interaction),
+      runInBackground(
+        'Failed to run a Discord button or form action',
+        runDiscordMessageAction(interaction, () =>
+          handleScheduledPlayIntentCheckInInteraction(interaction),
+        ),
       )
     }
   })

@@ -271,8 +271,9 @@ export function GettingStartedPage() {
             Open the Game&apos;s Up! app and press{' '}
             <strong>Sign in with Discord</strong> on the Overview page. In a
             server that has the Game&apos;s Up! post, its{' '}
-            <strong>Join Game&apos;s Up!</strong> button takes you to the same
-            place.
+            <strong>Get started</strong> button takes you to the same place (if
+            you&apos;re already signed in, it opens your games and friends
+            instead).
           </Typography>
           <Typography level="body-md">
             The app works in any browser and can be installed on your phone or

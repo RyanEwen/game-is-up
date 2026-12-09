@@ -316,7 +316,7 @@ function buildInactiveObservationClosedReason(gameTitle: string) {
 }
 
 /** Stored (admin) detail: closed because the person stopped playing. */
-function buildNoLongerPlayingDetail(gameTitle: string) {
+export function buildNoLongerPlayingDetail(gameTitle: string) {
   return `Closed because we are no longer seeing the user in ${gameTitle}.`
 }
 

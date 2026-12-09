@@ -5,6 +5,10 @@ import { env } from './lib/env.js'
 import { startPlayIntentCleanupLoop } from './lib/play-intent-cleanup.js'
 import { startDiscordPresenceBot } from './lib/discord-presence-bot.js'
 import { logger } from './lib/logger.js'
+import { installUnhandledRejectionLogger } from './lib/run-in-background.js'
+
+// Before anything starts background work: see run-in-background.ts.
+installUnhandledRejectionLogger()
 
 /**
  * Encrypt any plaintext Discord tokens before the first request can read one. A failure is

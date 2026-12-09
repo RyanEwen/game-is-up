@@ -56,10 +56,16 @@ async function loadCalls(playIntentIds: string[]) {
   })
 }
 
-type LoadedCall = Awaited<ReturnType<typeof loadCalls>>[number]
-type Recipients = Awaited<
+/** The call fields a card is drawn from (as loaded, or built by the admin simulator). */
+export type PlayIntentCallCardSource = Awaited<
+  ReturnType<typeof loadCalls>
+>[number]
+/** Each call's recipients and their answers, keyed by call id. */
+export type PlayIntentCallCardRecipients = Awaited<
   ReturnType<typeof getRecipientResponsesByPlayIntentId>
 >
+type LoadedCall = PlayIntentCallCardSource
+type Recipients = PlayIntentCallCardRecipients
 
 /** Players for the card, plus the totals line that also counts unlisted people. */
 function buildAudience(
@@ -104,7 +110,11 @@ function buildAudience(
   }
 }
 
-function buildModel(
+/**
+ * A call's card as one viewer sees it, from already-loaded rows: no database
+ * access, so the admin DM simulator draws its cards with the same code.
+ */
+export function buildPlayIntentCallCardModel(
   call: LoadedCall,
   recipients: Recipients,
   viewerTimezoneId: string,
@@ -191,7 +201,7 @@ export async function loadPlayIntentCallCards(
 
     models.set(
       playIntentCallCardKey(request.playIntentId, request.viewerUserId),
-      buildModel(
+      buildPlayIntentCallCardModel(
         call,
         recipients,
         timezoneByViewerId.get(request.viewerUserId) ?? 'Etc/UTC',

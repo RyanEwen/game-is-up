@@ -134,7 +134,6 @@ export const steamLibraryImportAccountSchema = z.object({
 export * from './play-intent-update-effects.js'
 export * from './debug-dm-simulator-state.js'
 export * from './debug-dm-simulator-history.js'
-export * from './debug-dm-simulator-updates.js'
 export * from './discord-formatting.js'
 export * from './play-intent-note.js'
 export * from './play-intent-players.js'
@@ -1173,6 +1172,163 @@ export const debugAdminResponseSchema = z.object({
   playIntentLifecycleEvents: z.array(debugPlayIntentLifecycleEventSchema),
   recentErrors: z.array(debugErrorLogSchema),
 })
+
+/**
+ * The admin DM simulator asks the API to draw its messages with the bot's own
+ * builders. It sends the scenario's history (the shared simulator state
+ * machine's entries, oldest first); the API sends back each message's preview
+ * and when it was sent or last edited.
+ */
+/** How long the simulator form's editable fields may be (the schema and the form share them). */
+/**
+ * The most steps one simulator scenario is drawn for. The page sends the whole
+ * history on every step, and this keeps it well under the API's JSON body limit.
+ */
+export const maximumSimulatorHistoryLength = 100
+
+export const simulatorDraftLimits = {
+  gameTitle: 120,
+  scheduledForLabel: 80,
+  note: maximumPlayIntentNoteLength,
+} as const
+
+const simulatorEntryBaseSchema = z.object({
+  id: z.number().int(),
+  actor: z.enum(['creator', 'audience', 'system']),
+  summary: z.string().max(500),
+  occurredAt: z.iso.datetime(),
+})
+
+export const simulatorCallToPlayEntrySchema = simulatorEntryBaseSchema.extend({
+  scenarioKind: z.literal('call-to-play'),
+  action: z.enum([
+    'session-created',
+    'scenario-updated',
+    'scheduled-start-reached',
+    'audience-interested',
+    'audience-pass',
+    'audience-running-late',
+    'audience-mute',
+    'creator-joined-voice',
+    'audience-joined-voice',
+    'creator-launched-game',
+    'audience-launched-game',
+    'creator-check-in-confirmed',
+    'creator-start-now',
+    'creator-end',
+    'creator-archived',
+    'audience-archived',
+  ]),
+  draftSnapshot: z.object({
+    creatorName: z.string().max(80),
+    audienceName: z.string().max(80),
+    gameTitle: z.string().max(simulatorDraftLimits.gameTitle),
+    scheduledForLabel: z.string().max(simulatorDraftLimits.scheduledForLabel),
+    note: z.string().max(simulatorDraftLimits.note),
+  }),
+  stateSnapshot: z.object({
+    stage: z.enum(['scheduled', 'check-in', 'confirmed', 'ended']),
+    audienceResponse: z.enum(['interested', 'pass']).nullable(),
+    audienceRunningLate: z.boolean(),
+    audienceRunningLateMinutes: z.number().int().nullable().optional(),
+    creatorCheckInState: z
+      .enum(['pending', 'confirmed', 'canceled'])
+      .nullable(),
+    hasGoTimeBroadcast: z.boolean(),
+    hasVoiceChannelActivity: z.boolean(),
+    hasGameLaunchActivity: z.boolean(),
+    latestAudienceUpdateFields: z.array(z.string().max(80)).nullable(),
+    latestAudienceUpdateRequiresFreshResponse: z.boolean(),
+    creatorThreadArchived: z.boolean(),
+    audienceThreadArchived: z.boolean(),
+  }),
+})
+
+export const simulatorAutoPlayEntrySchema = simulatorEntryBaseSchema.extend({
+  scenarioKind: z.literal('auto-play-prompt'),
+  action: z.enum([
+    'session-created',
+    'auto-play-composer-opened',
+    'auto-play-duration-selected',
+    'auto-play-audience-confirmed',
+    'auto-play-declined',
+    'auto-play-expired',
+    'auto-play-archived',
+    'creator-end',
+  ]),
+  draftSnapshot: z.object({
+    creatorName: z.string().max(80),
+    gameTitle: z.string().max(simulatorDraftLimits.gameTitle),
+    friendRecipientCount: z.number().int().min(0),
+    networkRecipientCount: z.number().int().min(0),
+  }),
+  stateSnapshot: z.object({
+    status: z.enum([
+      'initial',
+      'composing',
+      'audience',
+      'created',
+      'created-ended',
+      'declined',
+      'expired',
+      'archived',
+    ]),
+    durationMinutes: z.number().int().nullable(),
+    notifyScope: z.enum(['friends-only', 'network']).nullable(),
+    closedReason: z.string().max(500).nullable(),
+  }),
+})
+
+export const simulatorPreviewsRequestSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('call-to-play'),
+    history: z
+      .array(simulatorCallToPlayEntrySchema)
+      .min(1)
+      .max(maximumSimulatorHistoryLength),
+  }),
+  z.object({
+    kind: z.literal('auto-play'),
+    history: z
+      .array(simulatorAutoPlayEntrySchema)
+      .min(1)
+      .max(maximumSimulatorHistoryLength),
+  }),
+])
+
+const simulatorPreviewMessageSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  preview: debugDmPreviewSchema,
+  explanation: z.array(z.string()).optional(),
+  isInteractive: z.boolean().optional(),
+})
+
+const simulatorMessageMetaSchema = z.record(
+  z.string(),
+  z.object({ sentAt: z.string(), editedAt: z.string().nullable() }),
+)
+
+export const simulatorPreviewsResponseSchema = z.object({
+  /** Call to play: the host's and the guest's threads. Auto-play: the prompt and the created call. */
+  threads: z.array(
+    z.object({
+      key: z.string(),
+      messages: z.array(simulatorPreviewMessageSchema),
+    }),
+  ),
+  meta: simulatorMessageMetaSchema,
+})
+
+export type SimulatorPreviewsRequest = z.infer<
+  typeof simulatorPreviewsRequestSchema
+>
+export type SimulatorPreviewsResponse = z.infer<
+  typeof simulatorPreviewsResponseSchema
+>
+export type SimulatorPreviewMessage = z.infer<
+  typeof simulatorPreviewMessageSchema
+>
 
 // ---------------------------------------------------------------------------
 // User-defined aliases (per-platform handles, per-game preferred titles) and
