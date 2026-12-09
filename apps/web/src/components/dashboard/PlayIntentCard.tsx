@@ -1,102 +1,125 @@
+/**
+ * One call to play in the Play page's lists, drawn as a compact version of
+ * its call card: who is calling and the title, a gold time line, the games'
+ * covers, how many are in, and the viewer's own answer. The whole card opens
+ * the call's page; ended calls the viewer made can also remove their
+ * temporary Discord channel from here.
+ */
 import EastRoundedIcon from '@mui/icons-material/EastRounded'
-import ScheduleRoundedIcon from '@mui/icons-material/ScheduleRounded'
-import { Avatar, Box, Button, Card, Chip, Stack, Typography } from '@mui/joy'
-import type { ActivePlayIntent, PlayIntentPreview } from '@game-is-up/shared'
-import { CompactPersonGameCard } from './PersonCard'
+import {
+  Avatar,
+  Box,
+  Button,
+  Card,
+  Chip,
+  Link,
+  Stack,
+  Typography,
+} from '@mui/joy'
+import type { PlayIntentPreview } from '@game-is-up/shared'
+import { formatClockTime, formatWeekdayMonthDay } from '../../lib/dateTime'
+import { GameCoverArt } from './GameCoverArt'
 import {
   formatNotifyScopeLabel,
-  formatPlayIntentTimingSummary,
+  formatPlayIntentDurationLabel,
   topLevelCardSx,
 } from './dashboardUtils'
-import type { DashboardLibraryQuickAddGame } from './types'
 import { useNow } from '../../hooks/useNow'
 
-const selectedGameGridSx = {
-  display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))',
-  gap: 1.25,
-} as const
+/** The viewer's answer as a badge, or null when they have not answered. */
+function describeAnswer(intent: PlayIntentPreview) {
+  if (intent.viewerResponseChoice === 'interested') {
+    return intent.viewerRunningLate
+      ? { label: 'Late', color: 'warning' as const }
+      : { label: "You're in", color: 'success' as const }
+  }
 
-type PlayIntentGame =
-  ActivePlayIntent['games'][number] | PlayIntentPreview['games'][number]
+  if (intent.viewerResponseChoice === 'pass') {
+    return { label: "Can't make it", color: 'danger' as const }
+  }
 
-function InterestedCountLabel({ count }: { count: number }) {
-  return (
-    <>
-      <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>
-        {count} interested
-      </Box>
-      <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
-        {count} {count === 1 ? 'person interested' : 'people interested'}
-      </Box>
-    </>
-  )
+  return null
 }
 
-export function PlayIntentGameList({
-  games,
-  canAddToLibrary,
-  libraryGameIds,
-  addingLibraryGameId,
-  onAddToLibrary,
-  label = 'Games in this call to play',
-}: {
-  games: PlayIntentGame[]
-  canAddToLibrary: boolean
-  libraryGameIds: ReadonlySet<string>
-  addingLibraryGameId: string | null
-  onAddToLibrary: (game: DashboardLibraryQuickAddGame) => Promise<void>
-  label?: string
-}) {
-  if (games.length === 0) {
-    return null
+/** "Wed, Dec 9 · 7:38 PM · 2 hours". */
+function describeWhen(intent: PlayIntentPreview) {
+  const { startsAt, endsAt } = intent.availabilityWindow
+  const minutes = Math.max(
+    1,
+    Math.round(
+      (new Date(endsAt).getTime() - new Date(startsAt).getTime()) / 60000,
+    ),
+  )
+
+  return `${formatWeekdayMonthDay(startsAt)} · ${formatClockTime(startsAt)} · ${formatPlayIntentDurationLabel(minutes)}`
+}
+
+/**
+ * The card's picture: the first game's cover at its own wide shape, with the
+ * host's avatar on its corner and "+N" for more games. Without a cover it is
+ * the host's avatar alone.
+ */
+function LeadArt({ intent }: { intent: PlayIntentPreview }) {
+  const [first] = intent.games
+  const more = intent.games.length - 1
+  const avatar = (size: 'sm' | 'lg') => (
+    <Avatar
+      src={intent.user.avatarUrl ?? undefined}
+      alt={intent.user.displayName}
+      size={size}
+      variant="soft"
+    />
+  )
+
+  if (!first?.coverUrl) {
+    return avatar('lg')
   }
 
   return (
-    <Box>
-      <Typography
-        level="body-xs"
+    <Box
+      sx={{ position: 'relative', flexShrink: 0, width: { xs: 104, sm: 136 } }}
+    >
+      <GameCoverArt src={first.coverUrl} title={first.title} />
+      {/* The host, tucked onto the cover's corner. */}
+      <Box
         sx={{
-          mb: 0.75,
-          color: 'primary.200',
-          textTransform: 'uppercase',
-          letterSpacing: '0.08em',
+          position: 'absolute',
+          left: -6,
+          bottom: -6,
+          borderRadius: '50%',
+          border: '2px solid',
+          borderColor: 'background.surface',
+          display: 'flex',
         }}
       >
-        {label}
-      </Typography>
-      <Box sx={selectedGameGridSx}>
-        {games.map((game) => {
-          return (
-            <CompactPersonGameCard
-              key={game.id}
-              game={{
-                gameId: game.id,
-                title: game.title,
-                coverUrl: game.coverUrl ?? null,
-                platformLabels: [game.platform],
-              }}
-              canAddToLibrary={canAddToLibrary}
-              isInLibrary={libraryGameIds.has(game.id)}
-              isAddingToLibrary={addingLibraryGameId === game.id}
-              supportingText="Looking to play"
-              detailLines={[
-                'Included in this call to play.',
-                `Platform: ${game.platform}`,
-              ]}
-              badges={[
-                { label: 'Looking to play', color: 'primary' },
-                { label: game.platform, variant: 'outlined' },
-              ]}
-              onAddToLibrary={onAddToLibrary}
-            />
-          )
-        })}
+        {avatar('sm')}
       </Box>
+      {more > 0 ? (
+        <Chip
+          size="sm"
+          variant="solid"
+          color="neutral"
+          sx={{
+            position: 'absolute',
+            right: 4,
+            bottom: 4,
+            minHeight: 18,
+            fontSize: '0.6875rem',
+          }}
+        >
+          +{more}
+        </Chip>
+      ) : null}
     </Box>
   )
 }
 
+/**
+ * @param intent The call to show.
+ * @param onOpenDetails Opens the call's page; the whole card is its link.
+ * @param canDeleteDiscordSpace Offer "Remove Discord channel" (an ended call
+ *   the viewer made that still has its temporary channel).
+ */
 export function PlayIntentCard({
   intent,
   onOpenDetails,
@@ -111,216 +134,140 @@ export function PlayIntentCard({
   onDeleteDiscordSpace?: (playIntentId: string) => Promise<void>
 }) {
   const now = useNow()
-  const isLibraryWide = intent.selectionMode === 'library'
   const isEnded = intent.status === 'ended'
   const isScheduled =
     !isEnded &&
     new Date(intent.availabilityWindow.startsAt).getTime() > now + 60 * 1000
-  const viewerResponseChoice = intent.viewerResponseChoice
-  const timingSummary = formatPlayIntentTimingSummary(
-    intent.availabilityWindow.startsAt,
-    intent.availabilityWindow.endsAt,
-  )
-  const viewerResponseLabel =
-    viewerResponseChoice === 'interested'
-      ? 'You are marked as interested in this call to play.'
-      : 'You are marked as unable to make it.'
-  const actionButtonSx = {
-    width: '100%',
-    justifyContent: 'space-between',
-    borderRadius: 'lg',
-    minHeight: { xs: 46, sm: 44 },
-    px: 1.75,
-    fontSize: 'sm',
-    fontWeight: 'md',
-    lineHeight: 1,
-    backgroundColor: 'neutral.800',
-    color: 'neutral.50',
-    border: '1px solid',
-    borderColor: 'neutral.700',
-    boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.03)',
-    transition:
-      'background-color 180ms ease, border-color 180ms ease, color 180ms ease, transform 120ms ease',
-    '& .MuiButton-endDecorator': {
-      ml: 1.5,
-      color: 'primary.300',
-    },
-    '&:hover': {
-      backgroundColor: 'neutral.700',
-      borderColor: 'neutral.600',
-      transform: 'translateY(-1px)',
-    },
-    '&:active': {
-      backgroundColor: 'neutral.800',
-      transform: 'translateY(0)',
-    },
-  } as const
+  const status = isEnded
+    ? { label: 'Ended', color: 'neutral' as const }
+    : isScheduled
+      ? { label: 'Scheduled', color: 'primary' as const }
+      : { label: 'Live', color: 'success' as const }
+  const answer = describeAnswer(intent)
 
   return (
     <Card
       variant="soft"
       sx={{
-        px: 3,
-        py: 2.25,
+        px: { xs: 2, sm: 2.5 },
+        py: 2,
+        gap: 1.25,
         ...topLevelCardSx,
+        transition: 'border-color 160ms ease',
+        '&:hover': { borderColor: 'neutral.600' },
+        '&:focus-within': { borderColor: 'primary.400' },
       }}
     >
-      <Stack spacing={1.25}>
+      <Stack
+        direction={{ xs: 'column', sm: 'row' }}
+        spacing={{ xs: 1.25, sm: 2 }}
+        sx={{ justifyContent: 'space-between', alignItems: { sm: 'center' } }}
+      >
+        {/* Who, what and when. */}
         <Stack
           direction="row"
           spacing={1.5}
-          justifyContent="space-between"
-          alignItems={{ xs: 'center', sm: 'flex-start' }}
-          sx={{ minWidth: 0 }}
+          sx={{ alignItems: 'center', minWidth: 0, flex: 1 }}
         >
-          <Stack
-            direction="row"
-            spacing={1.25}
-            alignItems="center"
-            sx={{ minWidth: 0, flex: '1 1 auto' }}
-          >
-            <Avatar
-              src={intent.user.avatarUrl ?? undefined}
-              alt={intent.user.displayName}
-              size="lg"
-              variant="soft"
-            />
-            <Box sx={{ minWidth: 0 }}>
-              <Typography level="title-lg">{intent.title}</Typography>
-              <Typography
-                level="body-sm"
-                sx={{ color: 'neutral.200', mt: 0.25 }}
-              >
-                by {intent.user.displayName}
-              </Typography>
-              <Typography level="body-sm" sx={{ color: 'neutral.300' }}>
-                {timingSummary}
-              </Typography>
-            </Box>
-          </Stack>
-          {viewerResponseChoice ? (
-            <Typography
-              level="body-xs"
+          <LeadArt intent={intent} />
+          <Box sx={{ minWidth: 0 }}>
+            <Typography level="body-xs" sx={{ color: 'neutral.400' }}>
+              {intent.user.displayName}{' '}
+              {isEnded ? 'wanted to play' : 'wants to play'}
+            </Typography>
+            {/* The title is the card's link; `overlay` makes the whole card clickable. */}
+            <Link
+              overlay
+              component="button"
+              underline="none"
+              level="title-lg"
+              onClick={() => onOpenDetails(intent.id)}
               sx={{
-                display: { xs: 'none', sm: 'block' },
-                maxWidth: 280,
-                ml: 2,
-                textAlign: 'right',
-                color:
-                  viewerResponseChoice === 'interested'
-                    ? 'success.300'
-                    : 'neutral.400',
+                color: 'text.primary',
+                textAlign: 'left',
+                display: 'block',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                maxWidth: '100%',
               }}
             >
-              {viewerResponseLabel}
+              {intent.title}
+            </Link>
+            <Typography
+              level="body-sm"
+              sx={{
+                color: isEnded ? 'neutral.400' : 'primary.300',
+                fontWeight: 600,
+              }}
+            >
+              {describeWhen(intent)}
             </Typography>
-          ) : null}
+          </Box>
         </Stack>
 
+        {/* What, how many, and your answer. */}
         <Stack
           direction="row"
-          spacing={1}
-          sx={{ flexWrap: 'wrap' }}
-          alignItems="center"
+          spacing={1.5}
+          sx={{
+            alignItems: 'center',
+            justifyContent: { xs: 'space-between', sm: 'flex-end' },
+            flexShrink: 0,
+          }}
         >
-          {isScheduled ? (
-            <Chip
-              size="sm"
-              color="warning"
-              variant="soft"
-              startDecorator={<ScheduleRoundedIcon fontSize="small" />}
-            >
-              Scheduled
+          {/* One line, centred: count, then your answer (or the status). */}
+          <Typography level="body-sm" sx={{ color: 'neutral.400' }}>
+            {intent.interestedCount} interested
+          </Typography>
+          {answer ? (
+            <Chip size="sm" variant="soft" color={answer.color}>
+              {answer.label}
             </Chip>
-          ) : null}
-          {isEnded ? (
-            <Chip size="sm" color="warning" variant="soft">
-              Ended
+          ) : (
+            <Chip size="sm" variant="soft" color={status.color}>
+              {status.label}
             </Chip>
-          ) : null}
-          <Chip size="sm" color="primary" variant="soft">
-            {isLibraryWide ? 'Any game in library' : 'Selected games'}
-          </Chip>
-          <Chip size="sm" color="neutral" variant="outlined">
-            {formatNotifyScopeLabel(intent.notifyScope)}
-          </Chip>
-          {!intent.appliesToViewer ? (
-            <Chip size="sm" color="neutral" variant="soft">
-              Not for you right now
-            </Chip>
-          ) : null}
-          {intent.interestedCount > 0 ? (
-            <Chip size="sm" color="success" variant="soft">
-              <InterestedCountLabel count={intent.interestedCount} />
-            </Chip>
-          ) : null}
-        </Stack>
-
-        <Stack spacing={1.5} sx={{ minWidth: 0 }}>
-          {!intent.appliesToViewer ? (
-            <Typography level="body-xs" sx={{ color: 'neutral.400' }}>
-              This call is visible in your network, but it does not currently
-              include you.
-            </Typography>
-          ) : null}
-
-          {viewerResponseChoice ? (
-            <Typography
-              level="body-xs"
-              sx={{
-                display: { xs: 'block', sm: 'none' },
-                color:
-                  viewerResponseChoice === 'interested'
-                    ? 'success.300'
-                    : 'neutral.400',
-              }}
-            >
-              {viewerResponseLabel}
-            </Typography>
-          ) : null}
-
-          {!intent.discordSpace && intent.voiceChannelName ? (
-            <Typography level="body-sm" sx={{ color: 'neutral.300' }}>
-              Voice channel: {intent.voiceChannelName}
-            </Typography>
-          ) : null}
-
-          {intent.notifyScope === 'specific-discord-server' &&
-          intent.targetServers.length > 0 ? (
-            <Typography level="body-sm" sx={{ color: 'neutral.300' }}>
-              Target Discord servers:{' '}
-              {intent.targetServers.map((server) => server.name).join(', ')}
-            </Typography>
-          ) : null}
-        </Stack>
-
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          {canDeleteDiscordSpace && onDeleteDiscordSpace ? (
-            <Button
-              variant="outlined"
-              color="danger"
-              size="sm"
-              disabled={isDeletingDiscordSpace}
-              onClick={() => void onDeleteDiscordSpace(intent.id)}
-              sx={{ ...actionButtonSx, backgroundColor: 'transparent' }}
-            >
-              {isDeletingDiscordSpace
-                ? 'Removing Discord channel...'
-                : 'Remove Discord channel'}
-            </Button>
-          ) : null}
-          <Button
-            variant="soft"
-            color="neutral"
-            size="sm"
-            endDecorator={<EastRoundedIcon fontSize="small" />}
-            onClick={() => onOpenDetails(intent.id)}
-            sx={actionButtonSx}
+          )}
+          <Box
+            aria-hidden
+            sx={{
+              display: { xs: 'none', sm: 'flex' },
+              color: 'primary.300',
+              fontSize: '1.25rem',
+            }}
           >
-            View details
-          </Button>
+            <EastRoundedIcon fontSize="inherit" />
+          </Box>
         </Stack>
       </Stack>
+
+      {/* The small print: audience, and why it may not include you. */}
+      <Typography level="body-xs" sx={{ color: 'neutral.500' }}>
+        {answer ? `${status.label} · ` : ''}
+        {formatNotifyScopeLabel(intent.notifyScope)}
+        {intent.notifyScope === 'specific-discord-server' &&
+        intent.targetServers.length > 0
+          ? `: ${intent.targetServers.map((server) => server.name).join(', ')}`
+          : ''}
+        {!intent.appliesToViewer ? ' · Not for you right now' : ''}
+      </Typography>
+
+      {canDeleteDiscordSpace && onDeleteDiscordSpace ? (
+        // Above the card's link layer, so it gets its own clicks.
+        <Button
+          size="sm"
+          variant="plain"
+          color="danger"
+          disabled={isDeletingDiscordSpace}
+          onClick={() => void onDeleteDiscordSpace(intent.id)}
+          sx={{ alignSelf: 'flex-start', position: 'relative', zIndex: 2 }}
+        >
+          {isDeletingDiscordSpace
+            ? 'Removing Discord channel...'
+            : 'Remove Discord channel'}
+        </Button>
+      ) : null}
     </Card>
   )
 }

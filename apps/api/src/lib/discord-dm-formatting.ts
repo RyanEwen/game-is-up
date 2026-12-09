@@ -8,6 +8,7 @@
  */
 
 import {
+  ComponentType,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -159,18 +160,27 @@ export function buildOpenInAppButton(url: string, label = 'Open in App') {
     .setURL(url)
 }
 
+/**
+ * Add the "Open in App" link as the very last control: at the end of the last
+ * row when that row holds only buttons and has room, otherwise on a row of its
+ * own (a dropdown cannot share its row).
+ */
 export function appendOpenInAppButton(
   rows: ActionRowBuilder<MessageActionRowComponentBuilder>[],
   url: string,
   label = 'Open in App',
 ) {
   const linkButton = buildOpenInAppButton(url, label)
+  const lastRow = rows.at(-1)
 
-  if (rows.length > 0) {
-    const firstRowComponentCount = rows[0]?.toJSON().components?.length ?? 0
+  if (lastRow) {
+    const components = lastRow.toJSON().components ?? []
+    const onlyButtons = components.every(
+      (component) => component.type === ComponentType.Button,
+    )
 
-    if (firstRowComponentCount < 5) {
-      rows[0]?.addComponents(linkButton)
+    if (onlyButtons && components.length < 5) {
+      lastRow.addComponents(linkButton)
       return rows
     }
   }

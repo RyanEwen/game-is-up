@@ -138,8 +138,8 @@ export function InviteMessageMock({
         />
         <DiscordButtons
           buttons={[
-            { label: "I'm interested", style: 'primary' },
-            { label: "Can't make it", style: 'secondary' },
+            { label: "I'm interested", style: 'success' },
+            { label: "Can't make it", style: 'danger' },
             { label: 'Open in App', style: 'link' },
           ]}
         />

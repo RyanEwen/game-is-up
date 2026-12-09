@@ -374,9 +374,9 @@ export function GettingStartedPage() {
           <Typography level="body-md">
             When a friend sends a call to play, the bot DMs you, and it also
             shows under <strong>Active calls to play</strong> on the app&apos;s{' '}
-            <strong>Play</strong> tab. Answer in either place. The DM&apos;s
-            picture shows everything about the call, kept up to date as people
-            answer.
+            <strong>Play</strong> tab, where opening it shows the whole call.
+            Answer in either place. The DM&apos;s picture shows everything about
+            the call, kept up to date as people answer.
           </Typography>
           <GuideLegend
             items={[

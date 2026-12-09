@@ -858,7 +858,7 @@ function buildResponseRow(
             `${playIntentNotificationPrefix}:${notificationId}:interested`,
         )
         .setLabel("I'm interested")
-        .setStyle(ButtonStyle.Primary),
+        .setStyle(ButtonStyle.Success),
     )
   }
 
@@ -883,7 +883,7 @@ function buildResponseRow(
             `${playIntentNotificationPrefix}:${notificationId}:pass`,
         )
         .setLabel(isGoTimeConfirmed ? 'No longer interested' : "Can't make it")
-        .setStyle(ButtonStyle.Secondary),
+        .setStyle(ButtonStyle.Danger),
     )
   }
 
@@ -1779,16 +1779,24 @@ export function buildPlayIntentNotificationComponents(
   // is no longer sent, so surface it here instead.
   if (responseChoice === NotificationResponseChoice.JOIN) {
     if (options.playIntentId && options.allowParticipantInvites !== false) {
-      rows.push(
-        new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
-          new ButtonBuilder()
-            .setCustomId(
-              `${playIntentFriendInvitePrefix}${options.playIntentId}:open`,
-            )
-            .setLabel('Invite a friend')
-            .setStyle(ButtonStyle.Secondary),
-        ),
-      )
+      const inviteButton = new ButtonBuilder()
+        .setCustomId(
+          `${playIntentFriendInvitePrefix}${options.playIntentId}:open`,
+        )
+        .setLabel('Invite a friend')
+        .setStyle(ButtonStyle.Primary)
+      // Beside the answers when there is room, rather than on a row alone.
+      const answerRowCount = responseRow?.toJSON().components?.length ?? 5
+
+      if (responseRow && answerRowCount < 5) {
+        responseRow.addComponents(inviteButton)
+      } else {
+        rows.push(
+          new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+            inviteButton,
+          ),
+        )
+      }
     }
     rows.push(...buildRecipientDiscordSpaceLinkComponents(options.discordSpace))
   }

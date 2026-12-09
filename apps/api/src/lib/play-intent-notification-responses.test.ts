@@ -10,8 +10,10 @@ import type { APIEmbed } from 'discord.js'
 import {
   buildCreatorPlayIntentSummaryPreview,
   buildNotificationDirectMessagePreview,
+  buildPlayIntentNotificationComponents,
   buildPlayIntentNotificationPromptPreview,
 } from './play-intent-notification-responses.js'
+import { discordPresenceBotState } from './discord-bot-runtime.js'
 
 for (const responseChoice of [
   NotificationResponseChoice.JOIN,
@@ -675,4 +677,43 @@ test('beside the image, voice links become their own full-width fields, one per 
 
   assert.equal(voice?.value, '<#123>')
   assert.equal(voice?.inline, false)
+})
+
+test('an accepted invite keeps the answers and Invite a friend together, with Open in App last', () => {
+  const previousMode = discordPresenceBotState.mode
+  discordPresenceBotState.mode = 'gateway'
+
+  try {
+    const rows = buildPlayIntentNotificationComponents(
+      'notification-1',
+      'creator-1',
+      'Weeda',
+      NotificationResponseChoice.JOIN,
+      NotificationType.FRIEND_PLAYING,
+      {
+        playIntentId: 'play-intent-1',
+        forceInteractive: true,
+        discordSpace: {
+          status: 'active',
+          recipientInServer: true,
+          textChannelName: 'chat',
+          textChannelUrl: 'https://discord.com/channels/1/2',
+          voiceChannelName: 'voice',
+          voiceChannelUrl: 'https://discord.com/channels/1/3',
+          inviteUrl: null,
+        },
+      },
+    ).map((row) =>
+      (row.toJSON().components as { label?: string; style?: number }[]).map(
+        (component) => component.label,
+      ),
+    )
+
+    assert.deepEqual(rows, [
+      ["I'll be late", "Can't make it", 'Invite a friend'],
+      ['Text channel', 'Voice channel', 'Open in App'],
+    ])
+  } finally {
+    discordPresenceBotState.mode = previousMode
+  }
 })

@@ -207,47 +207,6 @@ function PageHeading({ title, detail }: { title: string; detail?: string }) {
   )
 }
 
-/**
- * A page-header filter as the app draws it: the label on a shaded strip
- * inside the dropdown's left edge, then the current value.
- */
-function FilterMock({ label, value }: { label: string; value: string }) {
-  return (
-    <Box
-      sx={{
-        display: 'flex',
-        alignItems: 'stretch',
-        border: '1px solid',
-        borderColor: 'neutral.outlinedBorder',
-        borderRadius: 'sm',
-        overflow: 'hidden',
-        fontSize: '0.75rem',
-        whiteSpace: 'nowrap',
-      }}
-    >
-      <Box
-        sx={{
-          px: 1,
-          py: 0.5,
-          bgcolor: 'background.level2',
-          borderRight: '1px solid',
-          borderColor: 'neutral.outlinedBorder',
-          color: 'neutral.400',
-          fontSize: '0.625rem',
-          fontWeight: 700,
-          letterSpacing: '0.08em',
-          textTransform: 'uppercase',
-          display: 'flex',
-          alignItems: 'center',
-        }}
-      >
-        {label}
-      </Box>
-      <Box sx={{ px: 1, py: 0.5, flex: 1 }}>{value}</Box>
-    </Box>
-  )
-}
-
 /** A rounded row, as the app's lists draw them. */
 function Row({ children }: { children: ReactNode }) {
   return (
@@ -451,47 +410,74 @@ export function AppDiscoverMock() {
   )
 }
 
-/** Play: an active call you were invited to, answered from the app. */
+/**
+ * Play: a call you were invited to, opened from the Play tab, drawn like the
+ * call page: who is calling, the title, the gold time box and your three
+ * answers (PlayIntentDetailView).
+ */
 export function AppPlayInviteMock() {
   return (
-    <AppWindow tab="Play" path="play">
-      <Stack
-        direction="row"
-        spacing={1.5}
-        sx={{ justifyContent: 'space-between', alignItems: 'flex-start' }}
-      >
-        <PageHeading
-          title="Active calls to play"
-          detail="Live now or scheduled soon."
-        />
-        <Stack spacing={0.75} sx={{ flexShrink: 0 }}>
-          <Button size="sm">Create call to play</Button>
-          <FilterMock label="Show" value="Only for you" />
+    <AppWindow tab="Play" path="play/friday-raid-night">
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+        <Person name="Avery" />
+        <Stack>
+          <Typography level="title-sm">Avery</Typography>
+          <Typography level="body-xs" sx={{ color: 'neutral.400' }}>
+            wants to play
+          </Typography>
         </Stack>
       </Stack>
-      <Sheet variant="soft" sx={{ p: 1.5, borderRadius: 'md' }}>
-        <Stack spacing={1}>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <Person name="Avery" />
-            <Stack>
-              <Typography level="title-sm">Friday raid night</Typography>
-              <Typography level="body-xs" sx={{ color: 'neutral.400' }}>
-                Avery · Friday at 8:30pm, for 2 hours
-              </Typography>
-            </Stack>
-          </Stack>
-          <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap' }}>
-            <Chip size="sm">Helldivers 2</Chip>
-            <Chip size="sm">Deep Rock Galactic</Chip>
-          </Stack>
-          <Stack direction="row" spacing={1}>
-            <Button size="sm">I&apos;m interested</Button>
-            <Button size="sm" variant="outlined" color="neutral">
-              Can&apos;t make it
-            </Button>
-          </Stack>
-        </Stack>
-      </Sheet>
+      <Typography level="title-lg">Friday raid night</Typography>
+      {/* The gold time box. */}
+      <Box
+        sx={{
+          px: 1.5,
+          py: 1,
+          borderRadius: 'md',
+          border: '2px solid',
+          borderColor: 'primary.300',
+          bgcolor: 'rgba(247, 183, 51, 0.08)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'flex-end',
+        }}
+      >
+        <Box>
+          <Typography
+            level="body-xs"
+            sx={{
+              color: 'primary.300',
+              fontWeight: 700,
+              letterSpacing: '0.1em',
+            }}
+          >
+            FRI, DEC 11
+          </Typography>
+          <Typography level="h4">8:30 PM</Typography>
+        </Box>
+        <Typography level="body-xs" sx={{ color: 'neutral.300' }}>
+          until 10:30 PM (2 hours)
+        </Typography>
+      </Box>
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, 1fr)',
+          gap: 0.75,
+        }}
+      >
+        {["I'm in", "I'll be late", "Can't make it"].map((label) => (
+          <Button
+            key={label}
+            size="sm"
+            variant="soft"
+            color="neutral"
+            sx={{ fontSize: '0.75rem', px: 0.5, whiteSpace: 'nowrap' }}
+          >
+            {label}
+          </Button>
+        ))}
+      </Box>
     </AppWindow>
   )
 }
