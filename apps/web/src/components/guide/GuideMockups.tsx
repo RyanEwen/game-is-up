@@ -44,13 +44,13 @@ export function GamesUpPostMock() {
           <DiscordButtons
             buttons={[
               { label: "Join Game's Up", style: 'primary' },
-              { label: 'Send out a call to play', style: 'secondary' },
+              { label: 'My games', style: 'secondary' },
+              { label: 'My friends', style: 'secondary' },
             ]}
           />
           <DiscordButtons
             buttons={[
-              { label: 'My games', style: 'secondary' },
-              { label: 'My friends', style: 'secondary' },
+              { label: 'Send out a call to play', style: 'success' },
               { label: 'App', style: 'link' },
               { label: 'How it works', style: 'link' },
             ]}

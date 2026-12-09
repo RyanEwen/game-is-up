@@ -21,11 +21,24 @@ import { panelButton, panelRow, panelView } from './discord-account-panel.js'
 import { buildOpenInAppButton } from './discord-dm-formatting.js'
 
 /**
- * The picture's file name, which carries a hash of its pixels. A post that
- * already has this file shows the current picture and needs no refresh.
+ * Bump when the post's buttons or layout change without its picture
+ * changing, so the startup refresh still updates every server's post (it
+ * skips posts whose picture file name is unchanged).
+ */
+const gamesUpPostLayoutVersion = 'layout-2'
+
+/**
+ * The picture's file name, which carries a hash of its pixels and the layout
+ * version. A post that already has this file is current and needs no refresh.
  */
 export function gamesUpPostImageFileName(image: GamesUpPostImage) {
-  return `games-up-${createHash('sha256').update(image.png).digest('hex').slice(0, 12)}.png`
+  const hash = createHash('sha256')
+    .update(gamesUpPostLayoutVersion)
+    .update(image.png)
+    .digest('hex')
+    .slice(0, 12)
+
+  return `games-up-${hash}.png`
 }
 
 /**
@@ -34,16 +47,22 @@ export function gamesUpPostImageFileName(image: GamesUpPostImage) {
  */
 function buildAccountHubPostRows() {
   return [
+    // Setup order: join, then games, then friends.
     panelRow(
       panelButton('open', 'join', "Join Game's Up", [], ButtonStyle.Primary),
-      // This id is deliberately owned by the unchanged composer dispatcher.
-      panelButton('open', 'games', 'Send out a call to play').setCustomId(
-        'guild-ctp:open',
-      ),
-    ),
-    panelRow(
       panelButton('open', 'games', 'My games'),
       panelButton('open', 'friends', 'My friends'),
+    ),
+    // Then the call itself, with the links last.
+    panelRow(
+      // This id is deliberately owned by the unchanged composer dispatcher.
+      panelButton(
+        'open',
+        'games',
+        'Send out a call to play',
+        [],
+        ButtonStyle.Success,
+      ).setCustomId('guild-ctp:open'),
       buildOpenInAppButton(buildPlayUrl(), 'App'),
       buildOpenInAppButton(buildGettingStartedGuideUrl(), 'How it works'),
     ),

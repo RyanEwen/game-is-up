@@ -679,7 +679,7 @@ test('beside the image, voice links become their own full-width fields, one per 
   assert.equal(voice?.inline, false)
 })
 
-test('an accepted invite keeps the answers and Invite a friend together, with Open in App last', () => {
+test('an accepted invite keeps the answers and Invite a friend together, then the channel buttons, with Open in App last', () => {
   const previousMode = discordPresenceBotState.mode
   discordPresenceBotState.mode = 'gateway'
 
@@ -709,6 +709,7 @@ test('an accepted invite keeps the answers and Invite a friend together, with Op
       ),
     )
 
+    // The temporary channels are buttons; Open in App comes last.
     assert.deepEqual(rows, [
       ["I'll be late", "Can't make it", 'Invite a friend'],
       ['Text channel', 'Voice channel', 'Open in App'],
@@ -716,4 +717,44 @@ test('an accepted invite keeps the answers and Invite a friend together, with Op
   } finally {
     discordPresenceBotState.mode = previousMode
   }
+})
+
+test("beside the image, a temporary space's channels are left to the buttons and only the invite link stays", () => {
+  const preview = buildPlayIntentNotificationPromptPreview({
+    notificationId: 'notification-1',
+    notificationType: NotificationType.FRIEND_PLAYING,
+    title: 'Call to Play',
+    body: 'When: Tonight',
+    discordSpace: {
+      status: 'active',
+      recipientInServer: true,
+      textChannelName: 'chat',
+      textChannelUrl: 'https://discord.com/channels/1/2',
+      voiceChannelName: 'voice',
+      voiceChannelUrl: 'https://discord.com/channels/1/3',
+      inviteUrl: 'https://discord.gg/abc',
+    },
+    intentDetails: {
+      headline: 'Raid night',
+      scope: 'SPECIFIC_FRIENDS',
+      players: [],
+      callCard: {
+        host: { name: 'Ryan', avatarUrl: null },
+        title: 'Raid night',
+        when: null,
+        voice: null,
+        games: [],
+        audience: { summary: '', players: [] },
+        steps: null,
+        currentStep: null,
+      },
+    },
+  })
+  const names = (preview.callCard?.compactEmbeds as { toJSON(): APIEmbed }[])
+    .flatMap((embed) => embed.toJSON().fields ?? [])
+    .map((field) => field.name)
+
+  assert.ok(names.includes('Invite link'))
+  assert.ok(!names.includes('Text channel'))
+  assert.ok(!names.includes('Voice channel'))
 })

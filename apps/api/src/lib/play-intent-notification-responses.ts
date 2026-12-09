@@ -1615,7 +1615,15 @@ export function buildPlayIntentDirectMessageEmbeds(
           inline: false,
         },
         ...(compact
-          ? splitLinkFields(voiceChannelValue)
+          ? splitLinkFields(voiceChannelValue).filter(
+              // A temporary space's channels are buttons on the invite, so
+              // the box keeps only its invite link (and status). An existing
+              // server voice channel has no button and keeps its link.
+              (field) =>
+                !discordSpace ||
+                (field.name !== 'Text channel' &&
+                  field.name !== 'Voice channel'),
+            )
           : [
               {
                 name: fieldName('Voice Channel'),
@@ -3777,10 +3785,11 @@ function buildRunningLateAcceptedMessage(
 }
 
 /**
- * Builds the channel-access buttons that accompany an accepted "I'm interested"
- * follow-up. When the recipient already shares the temporary Discord server
- * they get direct text and voice channel links; otherwise they get the
- * shareable invite button in their place. Returns no rows when the guild lacks
+ * Builds the channel-access buttons that accompany an accepted "I'm
+ * interested": Text channel and Voice channel for a recipient already in the
+ * temporary Discord server, or a Join Discord invite for one who is not. The
+ * box under the invite's picture leaves these channels out, so they live here
+ * only. Returns no rows when the guild lacks
  * interactive component support or there is nothing actionable to link.
  */
 function buildRecipientDiscordSpaceLinkComponents(
@@ -3792,6 +3801,8 @@ function buildRecipientDiscordSpaceLinkComponents(
 
   const buttons: ButtonBuilder[] = []
 
+  // The temporary channels are buttons, not links in the box under the
+  // picture; someone not yet in the server gets the invite to join instead.
   if (discordSpace.recipientInServer) {
     if (discordSpace.textChannelUrl) {
       buttons.push(

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test, { mock } from 'node:test'
 import {
+  ButtonStyle,
   MessageFlags,
   type ButtonInteraction,
   type Client,
@@ -398,6 +399,28 @@ test('hub retains old composer entry and exposes all five named actions without 
   assert.ok(json.includes('guild-ctp:open'))
   assert.ok(!JSON.stringify(payload).includes(owner))
   assert.ok(actionRowsOf(payload).every((row) => row.length <= 5))
+})
+
+test('the post buttons follow setup order, coloured, with the links last', () => {
+  const rows = actionRowsOf(buildAccountHubPostPayload()).map((row) =>
+    row.map((control) => [
+      'label' in control ? control.label : '',
+      'style' in control ? control.style : null,
+    ]),
+  )
+
+  assert.deepEqual(rows, [
+    [
+      ["Join Game's Up", ButtonStyle.Primary],
+      ['My games', ButtonStyle.Secondary],
+      ['My friends', ButtonStyle.Secondary],
+    ],
+    [
+      ['Send out a call to play', ButtonStyle.Success],
+      ['App', ButtonStyle.Link],
+      ['How it works', ButtonStyle.Link],
+    ],
+  ])
 })
 
 test('the post with its picture shows the image above the same buttons and no text of its own', () => {
