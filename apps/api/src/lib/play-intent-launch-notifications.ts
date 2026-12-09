@@ -338,6 +338,12 @@ async function notifyRestOfGroupAboutActivity<
   })
 }
 
+/**
+ * How long before a call starts a join in an ordinary (existing) voice
+ * channel already counts as joining the call.
+ */
+const voiceJoinLeadTimeMs = 30 * 60 * 1000
+
 export async function maybeSendPlayIntentVoiceChannelJoinNotifications(options: {
   discordUserId: string
   channelId: string
@@ -373,17 +379,24 @@ export async function maybeSendPlayIntentVoiceChannelJoinNotifications(options: 
     return
   }
 
+  // People hop into voice a little early, so a join counts before the start:
+  // in the call's own temporary channel at any time (it exists only for this
+  // call), and in an ordinary server channel from shortly before the start
+  // (so someone idling there hours ahead does not set it off).
+  const existingChannelCountsFrom = new Date(
+    now.getTime() + voiceJoinLeadTimeMs,
+  )
   const activePlayIntents = await prisma.playIntent.findMany({
     where: {
       expiresAt: {
         gt: now,
       },
-      windowStartsAt: {
-        lte: now,
-      },
       OR: [
         {
           voiceChannelId: options.channelId,
+          windowStartsAt: {
+            lte: existingChannelCountsFrom,
+          },
         },
         {
           discordSpace: {
