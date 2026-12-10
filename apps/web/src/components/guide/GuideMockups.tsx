@@ -180,7 +180,8 @@ export function ComposerStepMock({
 }: {
   sample: string
   title: string
-  guidance: string
+  /** The step's details under its heading; null when the step shows none. */
+  guidance: string | null
   controls: ComposerControlRow[]
 }) {
   return (
@@ -190,7 +191,7 @@ export function ComposerStepMock({
         alt={`${title}: the call so far, with the current step highlighted`}
       />
       <DiscordCardHeading>{title}</DiscordCardHeading>
-      <DiscordMuted>{guidance}</DiscordMuted>
+      {guidance ? <DiscordMuted>{guidance}</DiscordMuted> : null}
       {controls.map((row, index) =>
         'select' in row ? (
           <DiscordSelect key={index} placeholder={row.select} />

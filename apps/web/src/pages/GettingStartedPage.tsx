@@ -114,6 +114,21 @@ const composerSteps: React.ComponentProps<typeof ComposerStepMock>[] = [
     ],
   },
   {
+    sample: 'composer-voice',
+    title: 'Post a call to play: Voice',
+    guidance: null,
+    controls: [
+      { select: 'Temporary Discord channel (current), pick to continue' },
+      {
+        buttons: [
+          { label: 'Back: Audience', style: 'secondary' },
+          { label: 'Next: Review', style: 'primary' },
+          { label: 'Discard', style: 'danger' },
+        ],
+      },
+    ],
+  },
+  {
     sample: 'composer-review',
     title: 'Post a call to play: Review',
     guidance: 'Everything looks ready.',

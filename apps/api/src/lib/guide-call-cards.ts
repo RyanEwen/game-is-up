@@ -137,6 +137,19 @@ export const guideCallCards: Record<string, CallCardModel> = {
     currentStep: 'Audience',
     stepInstruction: instructionAt('Audience'),
   },
+  // The Voice step just after choosing a temporary channel.
+  'composer-voice': {
+    ...posted,
+    audience: {
+      summary: '4 friends will get a DM',
+      players: [friends.morgan, friends.sam, friends.alex, friends.casey].map(
+        (friend) => ({ ...friend, status: 'invited' as const }),
+      ),
+    },
+    steps: stepsAt('Voice'),
+    currentStep: 'Voice',
+    stepInstruction: instructionAt('Voice'),
+  },
   'composer-review': {
     ...posted,
     audience: {
