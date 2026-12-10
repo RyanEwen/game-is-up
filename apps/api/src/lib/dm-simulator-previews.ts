@@ -204,9 +204,12 @@ function buildCallCard(options: {
     note: options.note,
     windowStartsAt: options.startsAt,
     windowEndsAt: options.expiresAt,
+    voiceChannelId: null,
     voiceChannelName: null,
     scope: PlayIntentScope.SPECIFIC_FRIENDS,
-    discordSpace: options.temporarySpace ? { id: 'simulated-space' } : null,
+    discordSpace: options.temporarySpace
+      ? { id: 'simulated-space', serverId: '1' }
+      : null,
     user: {
       displayName: options.hostName,
       handle: 'host',
@@ -232,7 +235,16 @@ function buildCallCard(options: {
     ],
   ]) as unknown as PlayIntentCallCardRecipients
 
-  return buildPlayIntentCallCardModel(call, recipients, simulatorTimeZone)
+  // The temporary channels' server, named but without an icon, since the
+  // simulator never loads real servers.
+  return buildPlayIntentCallCardModel(
+    call,
+    recipients,
+    simulatorTimeZone,
+    options.temporarySpace
+      ? { serverName: "Game's Up!", serverIconUrl: null }
+      : null,
+  )
 }
 
 // ---------------------------------------------------------------------------

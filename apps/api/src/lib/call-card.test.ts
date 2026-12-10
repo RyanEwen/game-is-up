@@ -200,3 +200,27 @@ test('voice has its own section: always in the composer, and on a posted call on
   // Moving voice out of the time box adds height only when it is shown.
   assert.ok(withVoice.height > withoutVoice.height)
 })
+
+test("the voice section names the channel's server beside its icon, as the web app does", () => {
+  const withPlace = buildCallCardTree(
+    {
+      ...baseModel,
+      voice: 'raid-voice',
+      voicePlace: { serverName: 'Game Night', serverIconUrl: null },
+    },
+    noImages,
+    null,
+    5,
+  )
+  const withoutPlace = buildCallCardTree(
+    { ...baseModel, voice: 'raid-voice' },
+    noImages,
+    null,
+    5,
+  )
+
+  assert.match(textOf(withPlace.tree), /VOICE.*raid-voice.*Game Night/)
+  // Without an icon, the server's initial stands in.
+  assert.match(textOf(withPlace.tree), /G/)
+  assert.ok(withPlace.height > withoutPlace.height)
+})

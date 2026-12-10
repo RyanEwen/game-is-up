@@ -32,17 +32,10 @@ import {
 import { env } from './env.js'
 import { openDiscordToken } from './discord-token-storage.js'
 import { toClientAvatarUrl } from './game-media.js'
+import { buildDiscordServerIconUrl } from './discord-channel-urls.js'
 
-export function buildDiscordServerIconUrl(
-  serverId: string,
-  iconHash: string | null,
-): string | null {
-  if (!iconHash) {
-    return null
-  }
-
-  return `https://cdn.discordapp.com/icons/${serverId}/${iconHash}.png?size=128`
-}
+// Kept here for existing callers; it lives with the other Discord URL builders.
+export { buildDiscordServerIconUrl } from './discord-channel-urls.js'
 
 function formatDiscordInviteSender(
   displayName: string | null | undefined,

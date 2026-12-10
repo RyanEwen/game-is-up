@@ -23,6 +23,11 @@ import {
   type CallCardStep,
 } from './call-card-model.js'
 import { renderCallCardImage, type CallCardImage } from './call-card-render.js'
+import {
+  findCachedChannelServerId,
+  loadCallCardVoicePlaces,
+} from './call-card-voice-place.js'
+import { env } from './env.js'
 import { logger } from './logger.js'
 import { prisma } from './prisma.js'
 
@@ -142,12 +147,31 @@ function buildVoice(context: ComposerImageContext) {
     : null
 }
 
+/**
+ * The server of the draft's voice choice, for the card's VOICE section: the
+ * Game's Up! server for a temporary channel, or the chosen channel's server.
+ */
+async function loadDraftVoicePlace(draft: DiscordCtpComposerDraft) {
+  const serverId =
+    draft.voiceMode === DiscordCtpComposerVoiceMode.TEMPORARY_SPACE
+      ? (env.DISCORD_SERVER_ID ?? null)
+      : draft.voiceMode === DiscordCtpComposerVoiceMode.EXISTING_CHANNEL
+        ? findCachedChannelServerId(draft.voiceChannelId)
+        : null
+
+  if (!serverId) {
+    return null
+  }
+
+  return (await loadCallCardVoicePlaces([serverId])).get(serverId) ?? null
+}
+
 /** Build the card model for a draft. Reads the creator's avatar and the chosen games. */
 export async function buildComposerCallCardModel(
   context: ComposerImageContext,
 ): Promise<CallCardModel> {
   const { draft, user } = context
-  const [creator, games, audience] = await Promise.all([
+  const [creator, games, audience, voicePlace] = await Promise.all([
     prisma.user.findUnique({
       where: { id: user.id },
       select: { displayName: true, handle: true, avatarUrl: true },
@@ -159,6 +183,7 @@ export async function buildComposerCallCardModel(
         })
       : Promise.resolve([]),
     buildAudience(context),
+    loadDraftVoicePlace(draft),
   ])
   const currentIndex = context.stepLabels.indexOf(context.currentStepLabel)
   const steps: CallCardStep[] = context.stepLabels.map((label, index) => ({
@@ -190,6 +215,7 @@ export async function buildComposerCallCardModel(
       user.timezoneId,
     ),
     voice: buildVoice(context),
+    voicePlace,
     games: games
       .sort((left, right) => left.title.localeCompare(right.title))
       .map((game) => ({

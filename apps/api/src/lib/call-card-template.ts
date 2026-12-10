@@ -487,7 +487,10 @@ function titleSection(model: CallCardModel): Section | null {
  * "Voice not set" until the Voice step is done, since voice is optional and a
  * full placeholder box would cost height on every step.
  */
-function voiceSection(model: CallCardModel): Section | null {
+function voiceSection(
+  model: CallCardModel,
+  images: CallCardImageLookup,
+): Section | null {
   const text = model.voice ?? (model.steps ? 'Voice not set' : null)
 
   if (!text) {
@@ -495,23 +498,49 @@ function voiceSection(model: CallCardModel): Section | null {
   }
 
   const color = model.voice ? colors.text : colors.faint
+  const place = model.voice ? (model.voicePlace ?? null) : null
+  const channelLine = box(
+    { alignItems: 'center', gap: 12, height: 44, fontSize: 36, color },
+    icon(iconPaths.speaker, color, 36),
+    box(singleLine(contentWidth - (place ? 160 : 60)), text),
+  )
+  const heading = eyebrow(
+    'VOICE',
+    isGoldFor(model, 'Voice') ? colors.accent : colors.muted,
+  )
+  const container = {
+    flexDirection: 'column' as const,
+    gap: 14,
+    opacity: isEnded(model) ? 0.7 : 1,
+  }
 
+  // Without a known server, the channel stands alone.
+  if (!place) {
+    return { height: 40 + 14 + 44, node: box(container, heading, channelLine) }
+  }
+
+  // With one, the server's icon leads and its name sits under the channel,
+  // as the web app's voice picker groups channels under their server.
   return {
-    height: 40 + 14 + 44,
+    height: 40 + 14 + 84,
     node: box(
-      {
-        flexDirection: 'column',
-        gap: 14,
-        opacity: isEnded(model) ? 0.7 : 1,
-      },
-      eyebrow(
-        'VOICE',
-        isGoldFor(model, 'Voice') ? colors.accent : colors.muted,
-      ),
+      container,
+      heading,
       box(
-        { alignItems: 'center', gap: 14, height: 44, fontSize: 36, color },
-        icon(iconPaths.speaker, color, 38),
-        box(singleLine(contentWidth - 60), text),
+        { alignItems: 'center', gap: 22, height: 84 },
+        avatar(images(place.serverIconUrl), place.serverName, 76),
+        box(
+          { flexDirection: 'column', minWidth: 0 },
+          channelLine,
+          box(
+            {
+              fontSize: 30,
+              color: colors.muted,
+              ...singleLine(contentWidth - 100),
+            },
+            place.serverName,
+          ),
+        ),
       ),
     ),
   }
@@ -922,7 +951,7 @@ export function buildCallCardTree(
     node: box({ height: 2, flexShrink: 0, backgroundColor: colors.line }),
     height: 2,
   }
-  const voice = voiceSection(model)
+  const voice = voiceSection(model, images)
 
   // The current step's sections get a gold frame.
   const framed = (section: Section | null, step: string) =>

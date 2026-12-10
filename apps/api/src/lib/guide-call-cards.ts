@@ -95,6 +95,8 @@ const posted: CallCardModel = {
   note,
   when,
   voice: 'Temporary voice channel',
+  // Named without an icon: guide samples use no real server's picture.
+  voicePlace: { serverName: "Game's Up!", serverIconUrl: null },
   games: [games.helldivers, games.deepRock, games.baldursGate],
   audience: { summary: answeredSummary, players: answeredPlayers },
   steps: null,

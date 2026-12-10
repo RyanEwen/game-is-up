@@ -46,6 +46,13 @@ export type CallCardWhen = {
   details: string[]
 }
 
+/** A voice channel's server, shown with its icon like the web app's voice picker. */
+export type CallCardVoicePlace = {
+  serverName: string
+  /** The server's icon on Discord's CDN, or null to draw its initial. */
+  serverIconUrl: string | null
+}
+
 export type CallCardModel = {
   host: { name: string; avatarUrl: string | null }
   title: string | null
@@ -80,6 +87,8 @@ export type CallCardModel = {
   steps: CallCardStep[] | null
   /** Label of the step the composer is on, matching one of `steps`. */
   currentStep: string | null
+  /** The server the voice channel is in, drawn beside it; null when unknown. */
+  voicePlace?: CallCardVoicePlace | null
   /**
    * The composer step's instruction, e.g. "Pick up to 5 games". The header
    * shows it in place of the brand line, with the step number.

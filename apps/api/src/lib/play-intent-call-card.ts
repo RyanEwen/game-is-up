@@ -17,7 +17,12 @@ import {
   toDrawableText,
   type CallCardModel,
   type CallCardPlayer,
+  type CallCardVoicePlace,
 } from './call-card-model.js'
+import {
+  loadCallCardVoicePlaces,
+  resolveVoiceServerId,
+} from './call-card-voice-place.js'
 import { getRecipientResponsesByPlayIntentId } from './play-intent-interested-users.js'
 import {
   playIntentListsEveryPlayer,
@@ -45,9 +50,10 @@ async function loadCalls(playIntentIds: string[]) {
       note: true,
       windowStartsAt: true,
       windowEndsAt: true,
+      voiceChannelId: true,
       voiceChannelName: true,
       scope: true,
-      discordSpace: { select: { id: true } },
+      discordSpace: { select: { id: true, serverId: true } },
       user: { select: { displayName: true, handle: true, avatarUrl: true } },
       games: {
         select: { game: { select: { title: true, coverUrl: true } } },
@@ -118,6 +124,8 @@ export function buildPlayIntentCallCardModel(
   call: LoadedCall,
   recipients: Recipients,
   viewerTimezoneId: string,
+  /** The voice chat's server (`loadCallCardVoicePlaces`), drawn beside it. */
+  voicePlace: CallCardVoicePlace | null = null,
 ): CallCardModel {
   const headline = call.headline.trim()
   const drawableHeadline =
@@ -149,6 +157,7 @@ export function buildPlayIntentCallCardModel(
       : call.voiceChannelName
         ? toDrawableText(call.voiceChannelName, 'Voice channel')
         : null,
+    voicePlace: call.discordSpace || call.voiceChannelName ? voicePlace : null,
     games: call.games.map((entry) => ({
       title: toDrawableText(entry.game.title, ''),
       coverUrl: entry.game.coverUrl,
@@ -188,6 +197,18 @@ export async function loadPlayIntentCallCards(
     }),
   ])
   const callsById = new Map(calls.map((call) => [call.id, call]))
+  const voiceServerIdByCallId = new Map(
+    calls.map((call) => [
+      call.id,
+      resolveVoiceServerId({
+        spaceServerId: call.discordSpace?.serverId,
+        voiceChannelId: call.voiceChannelId,
+      }),
+    ]),
+  )
+  const voicePlaces = await loadCallCardVoicePlaces([
+    ...voiceServerIdByCallId.values(),
+  ])
   const timezoneByViewerId = new Map(
     viewers.map((viewer) => [viewer.id, viewer.timezoneId]),
   )
@@ -205,6 +226,7 @@ export async function loadPlayIntentCallCards(
         call,
         recipients,
         timezoneByViewerId.get(request.viewerUserId) ?? 'Etc/UTC',
+        voicePlaces.get(voiceServerIdByCallId.get(call.id) ?? '') ?? null,
       ),
     )
   }

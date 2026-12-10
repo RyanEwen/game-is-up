@@ -47,6 +47,7 @@ function imageUrlsIn(model: CallCardModel) {
     model.host.avatarUrl,
     ...(model.games ?? []).map((game) => game.coverUrl),
     ...(model.audience?.players ?? []).map((player) => player.avatarUrl),
+    model.voicePlace?.serverIconUrl,
   ].filter((url): url is string => Boolean(url))
 }
 
