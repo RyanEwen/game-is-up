@@ -88,6 +88,19 @@ export function buildHelpMessage() {
         {
           kind: 'text',
           text: cardLines(
+            '**In your DM with the bot**',
+            'Type these as a message. Anything else you type here is not read or passed on.',
+            [
+              '`status` Your active call to play and whether auto-play prompts are on.',
+              '`end` End your active calls to play.',
+              '`autoplay on` or `autoplay off` Turn prompts when you start a game on or off.',
+              '`cleanup` Remove old bot messages; live calls and the pinned welcome stay.',
+            ].join('\n'),
+          ),
+        },
+        {
+          kind: 'text',
+          text: cardLines(
             '**For server admins**',
             formatCommandLines([
               [

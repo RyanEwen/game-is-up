@@ -34,6 +34,8 @@ export type ComposerImageContext = {
   /** Step labels in wizard order, with the draft's current one. */
   stepLabels: string[]
   currentStepLabel: string
+  /** The step's one-line instruction, shown in the picture's header. */
+  stepInstruction: string
   /** The composer's one-line audience description, e.g. "Friends only". */
   audienceSummary: string
 }
@@ -93,6 +95,13 @@ async function buildAudience(
   }
 
   const people = await loadPickedPeople(context.draft)
+
+  // A broad audience is only a decision once the Audience step is behind
+  // you: every draft starts on Friends only, and on the step itself picking
+  // moves on, so until then the section asks rather than claiming a choice.
+  if (people === null && context.currentStepLabel === 'Audience') {
+    return null
+  }
 
   // Broad audiences are described by the summary alone.
   if (people === null) {
@@ -191,6 +200,7 @@ export async function buildComposerCallCardModel(
     audience,
     steps,
     currentStep: context.currentStepLabel,
+    stepInstruction: context.stepInstruction,
   }
 }
 

@@ -1647,7 +1647,12 @@ export function buildPlayIntentNotificationComponents(
         )
       }
     }
-    rows.push(...buildRecipientDiscordSpaceLinkComponents(options.discordSpace))
+    rows.push(
+      ...buildRecipientDiscordSpaceLinkComponents(
+        options.discordSpace,
+        options.forceInteractive,
+      ),
+    )
   }
 
   const optOutRow =
@@ -2003,15 +2008,22 @@ function buildCreatorPlayIntentSummaryComponents(
     forceInteractive?: boolean
     /** An unanswered start-time check-in: the summary asks whether it's still on. */
     pendingCheckInId?: string | null
+    /** The call's temporary space, whose channels become buttons. */
+    discordSpace?: CreatorPlayIntentSummarySnapshot['discordSpace']
   } = {},
 ) {
   if (!(options.forceInteractive ?? supportsDiscordInteractiveMessages())) {
     return [buildLinkRow(playIntentId)]
   }
 
+  const channelRows = buildCreatorDiscordSpaceChannelRows(options.discordSpace)
+
   if (isActive && options.pendingCheckInId) {
     return appendOpenInAppButton(
-      [buildScheduledCheckInResponseRow(options.pendingCheckInId)],
+      [
+        buildScheduledCheckInResponseRow(options.pendingCheckInId),
+        ...channelRows,
+      ],
       buildPlayAppUrl(playIntentId),
       'Open in App',
     )
@@ -2034,10 +2046,68 @@ function buildCreatorPlayIntentSummaryComponents(
 
             return row
           })(),
+      ...channelRows,
     ],
     buildPlayAppUrl(playIntentId),
     'Open in App',
   )
+}
+
+/**
+ * Space statuses whose channels still exist, so the host's summary links to
+ * them with buttons. The same set a recipient's invite uses
+ * (`PlayIntentDiscordSpaceRecipientContext`).
+ */
+const creatorDiscordSpaceChannelStatuses = new Set<
+  NonNullable<CreatorPlayIntentSummarySnapshot['discordSpace']>['status']
+>(['ACTIVE', 'RETAINED', 'DELETE_REQUESTED'])
+
+/**
+ * The host's Text channel and Voice channel links for the call's temporary
+ * space, shown as buttons matching the ones on an accepted invite. Each one
+ * exists only when its channel does and has a URL; the box under the
+ * summary's picture leaves those channels out (see
+ * `buildCreatorPlayIntentSummaryEmbeds`). Returns none when there is no live
+ * space.
+ */
+function getCreatorDiscordSpaceChannelLinks(
+  discordSpace: CreatorPlayIntentSummarySnapshot['discordSpace'] | undefined,
+): { label: 'Text channel' | 'Voice channel'; url: string }[] {
+  if (
+    !discordSpace ||
+    !creatorDiscordSpaceChannelStatuses.has(discordSpace.status)
+  ) {
+    return []
+  }
+
+  const links: { label: 'Text channel' | 'Voice channel'; url: string }[] = []
+
+  if (discordSpace.textChannelUrl) {
+    links.push({ label: 'Text channel', url: discordSpace.textChannelUrl })
+  }
+
+  if (discordSpace.voiceChannelUrl) {
+    links.push({ label: 'Voice channel', url: discordSpace.voiceChannelUrl })
+  }
+
+  return links
+}
+
+/** The channel buttons on a row of their own, or no rows when there are none. */
+function buildCreatorDiscordSpaceChannelRows(
+  discordSpace: CreatorPlayIntentSummarySnapshot['discordSpace'] | undefined,
+): ActionRowBuilder<MessageActionRowComponentBuilder>[] {
+  const links = getCreatorDiscordSpaceChannelLinks(discordSpace)
+
+  if (links.length === 0) {
+    return []
+  }
+
+  return [
+    new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+      ...links.map((link) => buildOpenInAppButton(link.url, link.label)),
+    ),
+  ]
 }
 
 function formatDiscordSpaceStatusLabel(
@@ -2343,6 +2413,11 @@ function buildCreatorPlayIntentSummaryEmbeds(
   const cardShowsSentTo =
     compactForCallCard === true || Boolean(cardModel?.audience?.sentTo)
   const stats = getCreatorSummaryRecipientStats(snapshot)
+  const channelFieldsWithButtons = new Set<string>(
+    getCreatorDiscordSpaceChannelLinks(snapshot.discordSpace).map(
+      (link) => link.label,
+    ),
+  )
   const { windowLabel } = formatSummaryWindow(
     snapshot.windowStartsAt,
     snapshot.windowEndsAt,
@@ -2418,7 +2493,11 @@ function buildCreatorPlayIntentSummaryEmbeds(
             inline: false,
           },
           ...(compactForCallCard
-            ? splitLinkFields(buildCreatorDiscordSpaceSummary(snapshot))
+            ? splitLinkFields(buildCreatorDiscordSpaceSummary(snapshot)).filter(
+                // A channel with a button is left out of the box; the status
+                // and the shareable invite link stay.
+                (field) => !channelFieldsWithButtons.has(field.name),
+              )
             : [
                 {
                   name: fieldName('Voice Channel'),
@@ -2623,6 +2702,7 @@ export function buildCreatorPlayIntentSummaryPreview(snapshot: {
           typedSnapshot,
           currentTime,
         ),
+        discordSpace: typedSnapshot.discordSpace,
       },
     ),
   }
@@ -2866,7 +2946,10 @@ async function sendOrEditCreatorPlayIntentSummary(
     isActive,
     isScheduled,
     hasCreatorDeletableDiscordSpace(snapshot),
-    { pendingCheckInId: findPendingCreatorCheckInId(snapshot, new Date()) },
+    {
+      pendingCheckInId: findPendingCreatorCheckInId(snapshot, new Date()),
+      discordSpace: snapshot.discordSpace,
+    },
   )
   const callCard = await loadCreatorSummaryCallCard(
     snapshot,
@@ -3055,6 +3138,7 @@ export async function refreshTrackedCreatorPlayIntentSummaryMessages() {
         hasCreatorDeletableDiscordSpace(snapshot),
         {
           pendingCheckInId: findPendingCreatorCheckInId(snapshot, currentTime),
+          discordSpace: snapshot.discordSpace,
         },
       ),
     })
@@ -4076,11 +4160,18 @@ function buildRunningLateAcceptedMessage(
  * box under the invite's picture leaves these channels out, so they live here
  * only. Returns no rows when the guild lacks
  * interactive component support or there is nothing actionable to link.
+ *
+ * @param forceInteractive Draw the buttons even without the gateway, as the
+ *   other invite controls do for admin previews and the DM simulator.
  */
 function buildRecipientDiscordSpaceLinkComponents(
   discordSpace?: PlayIntentDiscordSpaceRecipientContext | null,
+  forceInteractive?: boolean,
 ): ActionRowBuilder<MessageActionRowComponentBuilder>[] {
-  if (!discordSpace || !supportsDiscordInteractiveMessages()) {
+  if (
+    !discordSpace ||
+    !(forceInteractive ?? supportsDiscordInteractiveMessages())
+  ) {
     return []
   }
 
@@ -6559,6 +6650,7 @@ export async function handleCreatorPlayIntentSummaryInteraction(
               refreshedSnapshot,
               currentTime,
             ),
+            discordSpace: refreshedSnapshot.discordSpace,
           },
         )
       : [buildLinkRow()],

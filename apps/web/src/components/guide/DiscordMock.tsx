@@ -311,6 +311,18 @@ export function DiscordSelect({ placeholder }: { placeholder: string }) {
 }
 
 /** A Components V2 card: accent bar, title, then its content and controls. */
+/**
+ * A card's bold heading. `DiscordCard` puts its title here at the top; a card
+ * whose heading sits lower (under the composer's picture) places it itself.
+ */
+export function DiscordCardHeading({ children }: { children: ReactNode }) {
+  return (
+    <Typography sx={{ color: '#ffffff', fontWeight: 700 }}>
+      {children}
+    </Typography>
+  )
+}
+
 export function DiscordCard({
   accent = '#f7b733',
   title,
@@ -331,11 +343,7 @@ export function DiscordCard({
         p: 1.5,
       }}
     >
-      {title ? (
-        <Typography sx={{ color: '#ffffff', fontWeight: 700 }}>
-          {title}
-        </Typography>
-      ) : null}
+      {title ? <DiscordCardHeading>{title}</DiscordCardHeading> : null}
       {children}
     </Stack>
   )

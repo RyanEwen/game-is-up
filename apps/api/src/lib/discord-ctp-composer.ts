@@ -57,6 +57,10 @@ import {
   type PlayIntentNotifyScope,
 } from '@game-is-up/shared'
 import { getDiscordBotRest } from './discord-bot-runtime.js'
+import {
+  composerStepInstructions,
+  composerStepLabels as stepLabels,
+} from './discord-ctp-composer-steps.js'
 import { buildOpenInAppButton } from './discord-dm-formatting.js'
 import {
   parseComposerDurationInput,
@@ -148,14 +152,6 @@ const stepOrder: DiscordCtpComposerStep[] = [
 /** The step every new draft opens on; drafts set it explicitly rather than relying on the schema default. */
 export const firstCtpComposerStep = stepOrder[0]!
 
-const stepLabels: Record<DiscordCtpComposerStep, string> = {
-  [DiscordCtpComposerStep.TIMING]: 'When',
-  [DiscordCtpComposerStep.BASICS]: 'Games',
-  [DiscordCtpComposerStep.AUDIENCE]: 'Audience',
-  [DiscordCtpComposerStep.DETAILS]: 'Voice',
-  [DiscordCtpComposerStep.REVIEW]: 'Review',
-}
-
 /**
  * The steps this draft walks through. An automatic (detected-game) draft has its game fixed, so
  * it skips the Games step.
@@ -176,15 +172,8 @@ function getDraftStep(
   return order.includes(draft.step) ? draft.step : order[0]!
 }
 
-const stepDescriptions: Record<DiscordCtpComposerStep, string> = {
-  [DiscordCtpComposerStep.TIMING]:
-    'Choose when it starts and how long it stays live, and add an optional title and note.',
-  [DiscordCtpComposerStep.BASICS]: 'Pick the game(s) you are up for playing.',
-  [DiscordCtpComposerStep.AUDIENCE]: 'Choose who should see this call to play.',
-  [DiscordCtpComposerStep.DETAILS]: 'Choose an optional voice setup.',
-  [DiscordCtpComposerStep.REVIEW]:
-    'Check everything, then post your call to play.',
-}
+/** An automatic draft's When step: its start and game are fixed. */
+const autoPlayTimingInstruction = 'Choose how long it stays live'
 
 const scopeBySlug = Object.fromEntries(
   Object.entries(scopeSlugByScope).map(([scope, slug]) => [
@@ -199,9 +188,9 @@ const scopeDescriptions: Record<PlayIntentScope, string> = {
   [PlayIntentScope.MUTUAL_FRIENDS]:
     'Anyone in your network, plus your friends, where there are matching games.',
   [PlayIntentScope.SPECIFIC_FRIENDS]:
-    'Only the specific friends you choose, where there are matching games.',
+    "Only the friends you choose, even if they don't have the games.",
   [PlayIntentScope.SPECIFIC_FRIENDS_LIST]:
-    'Only the friends saved in the list you choose, where there are matching games.',
+    "Only the friends in the list you choose, even if they don't have the games.",
   [PlayIntentScope.SPECIFIC_DISCORD_SERVER]:
     'Only the in-app people from the selected network Discord servers, where there are matching games.',
 }
@@ -565,6 +554,22 @@ function buildVoiceSummary(draft: DiscordCtpComposerDraft) {
   return 'None'
 }
 
+/** The draft's voice choice as the voice dropdown labels it, for its prompt. */
+function describeDraftVoiceChoice(draft: DiscordCtpComposerDraft) {
+  if (
+    draft.voiceMode === DiscordCtpComposerVoiceMode.EXISTING_CHANNEL &&
+    draft.voiceChannelName
+  ) {
+    return draft.voiceChannelName
+  }
+
+  if (draft.voiceMode === DiscordCtpComposerVoiceMode.TEMPORARY_SPACE) {
+    return 'Temporary Discord channel'
+  }
+
+  return 'No voice channel'
+}
+
 /** The draft's chosen games in title order, with covers for the card's art. */
 async function loadDraftGames(draft: DiscordCtpComposerDraft) {
   if (draft.gameIds.length === 0) {
@@ -787,14 +792,16 @@ function pageSlice<T>(items: T[], page: number) {
 // Step rendering
 // ---------------------------------------------------------------------------
 
-/** Describe the current step without asking automatic drafts to change their fixed inputs. */
-function describeComposerStep(draft: DiscordCtpComposerDraft) {
+/** The current step's instruction, without asking automatic drafts to change their fixed inputs. */
+function describeComposerStep(
+  draft: Pick<DiscordCtpComposerDraft, 'autoPlayPromptId' | 'step'>,
+) {
   const step = getDraftStep(draft)
 
   if (draft.autoPlayPromptId && step === DiscordCtpComposerStep.TIMING) {
-    return 'This call starts now with the detected game. Choose how long it stays live, and add an optional title and note.'
+    return autoPlayTimingInstruction
   }
-  return stepDescriptions[step]
+  return composerStepInstructions[step]
 }
 
 /**
@@ -831,17 +838,26 @@ function buildComposerCard(
     ),
   }
 
-  // The image already shows the step tracker and the call so far.
+  // The image already shows the step tracker and the call so far, so it leads
+  // and the step's heading and guidance sit under it, beside the controls
+  // they describe.
   if (image) {
     return {
       accentColor: cardAccentColors.brand,
-      title: `Post a call to play: ${stepLabels[step]}`,
       blocks: [
-        guidance,
         {
           kind: 'image',
           url: `attachment://${composerImageFileName}`,
           description: image.description,
+        },
+        {
+          kind: 'text',
+          // The picture's header already gives the step's instruction, so
+          // only the step's details (timezone, games picked) follow it.
+          text: cardLines(
+            `### Post a call to play: ${stepLabels[step]}`,
+            extraGuidance,
+          ),
         },
         { kind: 'controls', rows: components },
       ],
@@ -968,7 +984,13 @@ export async function renderComposerView(
 
       const scopeSelect = new StringSelectMenuBuilder()
         .setCustomId(`${composerCustomIdPrefix}select:scope`)
-        .setPlaceholder('Who do you want to target?')
+        // No option is pre-picked, so picking the current scope still counts
+        // as a choice and moves on; the prompt names the current one.
+        .setPlaceholder(
+          truncateLabel(
+            `${scopeLabels[draft.notifyScope]} (current), pick to continue`,
+          ),
+        )
         .setMinValues(1)
         .setMaxValues(1)
         .addOptions(
@@ -976,8 +998,7 @@ export async function renderComposerView(
             new StringSelectMenuOptionBuilder()
               .setLabel(scopeLabels[scope])
               .setDescription(truncateLabel(scopeDescriptions[scope]))
-              .setValue(scopeSlugByScope[scope])
-              .setDefault(draft.notifyScope === scope),
+              .setValue(scopeSlugByScope[scope]),
           ),
         )
 
@@ -986,7 +1007,11 @@ export async function renderComposerView(
           scopeSelect,
         ),
       )
-      extraGuidance = scopeDescriptions[draft.notifyScope]
+      // Until a pick, the picture asks who to invite, so the text only
+      // describes a scope that is waiting on its friends, list or servers.
+      extraGuidance = scopeNeedsFollowUpPick(draft.notifyScope)
+        ? scopeDescriptions[draft.notifyScope]
+        : null
 
       if (
         draft.notifyScope === PlayIntentScope.SPECIFIC_FRIENDS &&
@@ -1026,9 +1051,17 @@ export async function renderComposerView(
         draft.notifyScope === PlayIntentScope.SPECIFIC_FRIENDS_LIST &&
         listOptions.length > 0
       ) {
+        const currentList = listOptions.find(
+          (list) => list.id === draft.targetFriendsListId,
+        )
         const listSelect = new StringSelectMenuBuilder()
           .setCustomId(`${composerCustomIdPrefix}select:friends-list`)
-          .setPlaceholder('Choose a friends list')
+          // Like the scope, nothing is pre-picked so re-picking moves on.
+          .setPlaceholder(
+            currentList
+              ? truncateLabel(`${currentList.name} (current), pick to continue`)
+              : 'Choose a friends list',
+          )
           .setMinValues(1)
           .setMaxValues(1)
           .addOptions(
@@ -1038,8 +1071,7 @@ export async function renderComposerView(
                 .setDescription(
                   `${list._count.members} ${list._count.members === 1 ? 'friend' : 'friends'}`,
                 )
-                .setValue(list.id)
-                .setDefault(draft.targetFriendsListId === list.id),
+                .setValue(list.id),
             ),
           )
 
@@ -1150,14 +1182,18 @@ export async function renderComposerView(
       const visibleChannels = voiceChannels.slice(0, channelOptionBudget)
       const voiceSelect = new StringSelectMenuBuilder()
         .setCustomId(`${composerCustomIdPrefix}select:voice`)
-        .setPlaceholder('Voice setup (optional)')
+        // Nothing is pre-picked so re-picking the current setup moves on.
+        .setPlaceholder(
+          truncateLabel(
+            `${describeDraftVoiceChoice(draft)} (current), pick to continue`,
+          ),
+        )
         .setMinValues(1)
         .setMaxValues(1)
         .addOptions(
           new StringSelectMenuOptionBuilder()
             .setLabel('No voice channel')
-            .setValue('none')
-            .setDefault(draft.voiceMode === DiscordCtpComposerVoiceMode.NONE),
+            .setValue('none'),
           ...(temporarySpaceAvailable
             ? [
                 new StringSelectMenuOptionBuilder()
@@ -1165,23 +1201,14 @@ export async function renderComposerView(
                   .setDescription(
                     "A private channel in the Game's Up! server, cleaned up afterward",
                   )
-                  .setValue('space')
-                  .setDefault(
-                    draft.voiceMode ===
-                      DiscordCtpComposerVoiceMode.TEMPORARY_SPACE,
-                  ),
+                  .setValue('space'),
               ]
             : []),
           ...visibleChannels.map((channel) =>
             new StringSelectMenuOptionBuilder()
               .setLabel(truncateLabel(channel.name))
               .setDescription(truncateLabel(channel.serverName))
-              .setValue(`channel:${channel.id}`)
-              .setDefault(
-                draft.voiceMode ===
-                  DiscordCtpComposerVoiceMode.EXISTING_CHANNEL &&
-                  draft.voiceChannelId === channel.id,
-              ),
+              .setValue(`channel:${channel.id}`),
           ),
         )
 
@@ -1289,6 +1316,7 @@ export async function buildComposerImageContext(
     user,
     stepLabels: getDraftStepOrder(draft).map((step) => stepLabels[step]),
     currentStepLabel: stepLabels[getDraftStep(draft)],
+    stepInstruction: describeComposerStep(draft),
     audienceSummary: await buildAudienceSummary(draft),
   }
 }
@@ -1772,6 +1800,26 @@ function mergePagedSelection(options: {
   }
 }
 
+/** Whether an audience scope needs a second pick (friends, a list or servers) before its step is done. */
+function scopeNeedsFollowUpPick(scope: PlayIntentScope) {
+  return (
+    scope === PlayIntentScope.SPECIFIC_FRIENDS ||
+    scope === PlayIntentScope.SPECIFIC_FRIENDS_LIST ||
+    scope === PlayIntentScope.SPECIFIC_DISCORD_SERVER
+  )
+}
+
+/**
+ * Move a draft to the step after its current one, as Next would. A draft
+ * already on its last step is returned unchanged.
+ */
+async function advanceDraftStep(draft: DiscordCtpComposerDraft) {
+  const order = getDraftStepOrder(draft)
+  const nextStep = order[order.indexOf(getDraftStep(draft)) + 1]
+
+  return nextStep ? updateDraft(draft.id, { step: nextStep }) : draft
+}
+
 export async function handleCtpComposerSelectInteraction(
   interaction: StringSelectMenuInteraction,
 ) {
@@ -1806,10 +1854,13 @@ export async function handleCtpComposerSelectInteraction(
     }
     let updatedDraft = draft
     let notice: DiscordNotice | null = null
+    // Set when the pick completes its step, so the composer moves on to the
+    // next one by itself; Next stays for keeping a choice as it is.
+    let stepComplete = false
 
     if (action === 'select:games') {
       const gameOptions = await loadGameOptions(user.id)
-      const { items } = pageSlice(gameOptions, draft.gamePage)
+      const { items, pageCount } = pageSlice(gameOptions, draft.gamePage)
       const { merged, truncated } = mergePagedSelection({
         current: draft.gameIds,
         pageIds: items.map((option) => option.gameId),
@@ -1825,6 +1876,9 @@ export async function handleCtpComposerSelectInteraction(
           message: `Calls to play can include up to ${maximumPlayIntentGameSelectionCount} games, so the extra picks were dropped.`,
         }
       }
+
+      // A library spread over pages may still need picks from another page.
+      stepComplete = merged.length > 0 && pageCount === 1
     } else if (action === 'select:scope') {
       const slug = interaction.values[0] as PlayIntentNotifyScope
       const scope = scopeBySlug[slug]
@@ -1834,10 +1888,13 @@ export async function handleCtpComposerSelectInteraction(
           notifyScope: scope,
           targetPage: 0,
         })
+        // Friends and network need nothing more; the other scopes wait for
+        // their friends, list or servers pick.
+        stepComplete = !scopeNeedsFollowUpPick(scope)
       }
     } else if (action === 'select:friends') {
       const friendOptions = await loadFriendOptions(user.id)
-      const { items } = pageSlice(friendOptions, draft.targetPage)
+      const { items, pageCount } = pageSlice(friendOptions, draft.targetPage)
       const { merged, truncated } = mergePagedSelection({
         current: draft.targetUserIds,
         pageIds: items.map((friend) => friend.id),
@@ -1853,14 +1910,18 @@ export async function handleCtpComposerSelectInteraction(
           message: `You can target up to ${maximumTargetFriendCount} specific friends, so the extra picks were dropped.`,
         }
       }
+
+      stepComplete = merged.length > 0 && pageCount === 1
     } else if (action === 'select:friends-list') {
       updatedDraft = await updateDraft(draft.id, {
         targetFriendsListId: interaction.values[0] ?? null,
       })
+      stepComplete = Boolean(updatedDraft.targetFriendsListId)
     } else if (action === 'select:servers') {
       updatedDraft = await updateDraft(draft.id, {
         targetDiscordServerIds: interaction.values,
       })
+      stepComplete = interaction.values.length > 0
     } else if (action === 'select:duration') {
       const choice = interaction.values[0]
 
@@ -1906,12 +1967,14 @@ export async function handleCtpComposerSelectInteraction(
           voiceChannelId: null,
           voiceChannelName: null,
         })
+        stepComplete = true
       } else if (choice === 'space') {
         updatedDraft = await updateDraft(draft.id, {
           voiceMode: DiscordCtpComposerVoiceMode.TEMPORARY_SPACE,
           voiceChannelId: null,
           voiceChannelName: null,
         })
+        stepComplete = true
       } else if (choice?.startsWith('channel:')) {
         const channelId = choice.slice('channel:'.length)
         const channels = (await buildSelectedDiscordVoiceChannels(user.id))
@@ -1924,6 +1987,7 @@ export async function handleCtpComposerSelectInteraction(
             voiceChannelId: channel.id,
             voiceChannelName: channel.name,
           })
+          stepComplete = true
         } else {
           notice = {
             severity: 'error',
@@ -1931,6 +1995,11 @@ export async function handleCtpComposerSelectInteraction(
           }
         }
       }
+    }
+
+    // A pick that dropped something (a notice) stays put so it can be seen.
+    if (stepComplete && !notice) {
+      updatedDraft = await advanceDraftStep(updatedDraft)
     }
 
     await updateDiscordActionMessage(

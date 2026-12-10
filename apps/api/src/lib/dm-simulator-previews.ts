@@ -36,6 +36,7 @@ import {
   PlayIntentScope,
 } from '../generated/prisma/client.js'
 import { renderCallCardImage } from './call-card-render.js'
+import { buildDmWelcomePayload } from './discord-dm-welcome.js'
 import type { CallCardModel } from './call-card-model.js'
 import {
   keepSentCallCardEmbeds,
@@ -106,6 +107,19 @@ const sim = {
   inviteId: 'simulated-invite',
   checkInId: 'simulated-check-in',
   promptId: 'simulated-auto-play-prompt',
+} as const
+
+/**
+ * The call's temporary Discord channels, so the host's summary and an
+ * accepted invite show their Text channel and Voice channel buttons as the
+ * bot sends them. The links point nowhere real.
+ */
+const simulatedSpace = {
+  textChannelName: 'chat-call-to-play',
+  textChannelUrl: 'https://discord.com/channels/1/2',
+  voiceChannelName: 'voice-call-to-play',
+  voiceChannelUrl: 'https://discord.com/channels/1/3',
+  inviteUrl: 'https://discord.gg/example',
 } as const
 
 /** The simulator draws every time in one zone, like a single admin would. */
@@ -181,6 +195,8 @@ function buildCallCard(options: {
   responseChoice: NotificationResponseChoice | null
   runningLate: boolean
   runningLateMinutes: number | null
+  /** Whether the call has its temporary Discord channels (`simulatedSpace`). */
+  temporarySpace: boolean
 }) {
   const call: PlayIntentCallCardSource = {
     id: sim.callId,
@@ -190,7 +206,7 @@ function buildCallCard(options: {
     windowEndsAt: options.expiresAt,
     voiceChannelName: null,
     scope: PlayIntentScope.SPECIFIC_FRIENDS,
-    discordSpace: null,
+    discordSpace: options.temporarySpace ? { id: 'simulated-space' } : null,
     user: {
       displayName: options.hostName,
       handle: 'host',
@@ -470,6 +486,27 @@ function mapControls(preview: DebugDmPreview): DebugDmPreview {
   }
 }
 
+/**
+ * The pinned welcome at the top of a DM (`discord-dm-welcome.ts`). Its
+ * buttons answer privately and change nothing in the scenario, so they keep
+ * their look without an action.
+ */
+function drawWelcome(id: string): DraftMessage {
+  const payload = buildDmWelcomePayload()
+
+  return {
+    id,
+    label: 'Welcome (pinned)',
+    card: null,
+    preview: mapControls(
+      buildDebugDmPreview(payload.content, payload.components, payload.embeds),
+    ),
+    explanation: [
+      "Sent and pinned just before the bot's first DM to someone with an account, and kept by every cleanup. Help answers privately.",
+    ],
+  }
+}
+
 /** A bot payload as a simulator preview, with its card kept for rendering. */
 function toDraftPreview(
   payload: {
@@ -520,9 +557,12 @@ function drawCallToPlay(history: SimulatedLifecycleEntryWithAction[]) {
     responseChoice,
     runningLate: state.audienceRunningLate,
     runningLateMinutes,
+    temporarySpace: true,
   })
-  const creatorMessages: DraftMessage[] = []
-  const audienceMessages: DraftMessage[] = []
+  // Each person's DM opens with the pinned welcome, sent before the bot's
+  // first message to them.
+  const creatorMessages: DraftMessage[] = [drawWelcome('creator-welcome')]
+  const audienceMessages: DraftMessage[] = [drawWelcome('audience-welcome')]
 
   // The host's summary, or its ended state.
   if (!state.creatorThreadArchived) {
@@ -555,6 +595,11 @@ function drawCallToPlay(history: SimulatedLifecycleEntryWithAction[]) {
       windowEndsAt: expiresAt,
       expiresAt,
       voiceChannelName: null,
+      discordSpace: {
+        status: 'ACTIVE' as const,
+        ...simulatedSpace,
+        deleteAfter: null,
+      },
       user: { displayName: draft.creatorName, timezoneId: simulatorTimeZone },
       targetDiscordServers: [],
       targetFriends: [{ friendUser: { displayName: draft.audienceName } }],
@@ -584,7 +629,16 @@ function drawCallToPlay(history: SimulatedLifecycleEntryWithAction[]) {
           windowEndsAt: expiresAt,
           user: { displayName: draft.creatorName },
           games: [{ game: { title: draft.gameTitle } }],
-          discordSpace: null,
+          // The temporary channels outlive the call until they are deleted.
+          discordSpace: {
+            status: 'RETAINED',
+            serverId: '1',
+            textChannelId: '2',
+            textChannelName: simulatedSpace.textChannelName,
+            voiceChannelId: '3',
+            voiceChannelName: simulatedSpace.voiceChannelName,
+            inviteUrl: simulatedSpace.inviteUrl,
+          },
         },
         simulatorTimeZone,
         state.audienceResponse === 'interested' ? [draft.audienceName] : [],
@@ -695,6 +749,11 @@ function drawCallToPlay(history: SimulatedLifecycleEntryWithAction[]) {
         runningLate: state.audienceRunningLate,
         creatorUserId: sim.hostId,
         creatorDisplayName: draft.creatorName,
+        discordSpace: {
+          status: 'active',
+          recipientInServer: true,
+          ...simulatedSpace,
+        },
         summaryStatus: resolveAudiencePlayIntentSummaryStatus(startsAt, now),
         intentDetails: {
           players: [],
@@ -842,6 +901,8 @@ function drawAutoPlay(history: SimulatedAutoPlayEntryWithAction[]) {
       responseChoice: null,
       runningLate: false,
       runningLateMinutes: null,
+      // A call posted from the prompt has no voice setup.
+      temporarySpace: false,
     })
 
     if (state.status === 'created') {

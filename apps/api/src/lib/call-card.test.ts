@@ -98,7 +98,7 @@ test('the description reads out the call, games and every player answer', () => 
   assert.ok(description.length <= 1024)
 })
 
-test('the composer draws placeholders and a NOW tag; a posted call does not', () => {
+test('the composer draws placeholders without a NOW label; a posted call does not', () => {
   const composer = buildCallCardTree(
     {
       ...baseModel,
@@ -116,10 +116,15 @@ test('the composer draws placeholders and a NOW tag; a posted call does not', ()
   )
   const invite = buildCallCardTree(baseModel, noImages, null, 5)
 
-  assert.match(textOf(composer.tree), /NOW/)
+  // The header's line says what to do, so the current section has no label.
+  assert.doesNotMatch(textOf(composer.tree), /NOW|Pick your games/)
   assert.match(textOf(composer.tree), /Pick a game/)
   assert.match(textOf(composer.tree), /Choose who to invite/)
   assert.doesNotMatch(textOf(invite.tree), /NOW|Pick a game/)
+  // The composer names the people after its Audience step; a posted call says Players.
+  assert.match(textOf(composer.tree), /AUDIENCE/)
+  assert.match(textOf(invite.tree), /PLAYERS/)
+  assert.match(textOf(invite.tree), /GAMES/)
 })
 
 test('more players make a taller card, capped at eight listed', () => {
@@ -162,4 +167,36 @@ test('an ended call says so loudly: banner, pill and past tense, with no update 
   assert.match(text, /ENDED/)
   assert.match(text, /wanted to play/)
   assert.doesNotMatch(text, /Updated:/)
+})
+
+test('voice has its own section: always in the composer, and on a posted call only when it has one', () => {
+  const withVoice = buildCallCardTree(
+    { ...baseModel, voice: 'Temporary voice channel' },
+    noImages,
+    null,
+    5,
+  )
+  const withoutVoice = buildCallCardTree(
+    { ...baseModel, voice: null },
+    noImages,
+    null,
+    5,
+  )
+  const composer = buildCallCardTree(
+    {
+      ...baseModel,
+      voice: null,
+      steps: [{ label: 'Voice', state: 'current' }],
+      currentStep: 'Voice',
+    },
+    noImages,
+    null,
+    5,
+  )
+
+  assert.match(textOf(withVoice.tree), /VOICE.*Temporary voice channel/)
+  assert.doesNotMatch(textOf(withoutVoice.tree), /VOICE/)
+  assert.match(textOf(composer.tree), /VOICE.*Voice not set/)
+  // Moving voice out of the time box adds height only when it is shown.
+  assert.ok(withVoice.height > withoutVoice.height)
 })

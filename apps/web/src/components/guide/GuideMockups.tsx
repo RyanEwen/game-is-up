@@ -16,6 +16,7 @@ import {
   type DiscordButtonStyle,
   DiscordButtons,
   DiscordCard,
+  DiscordCardHeading,
   DiscordChannel,
   DiscordEmbed,
   DiscordImage,
@@ -167,9 +168,9 @@ export type ComposerControlRow =
   | { select: string }
 
 /**
- * A composer step as the private message shows it: guidance, the call card
- * so far, then that step's own buttons and dropdowns (the part that differs
- * most between steps).
+ * A composer step as the private message shows it: the call card so far, the
+ * step's heading and guidance under it, then that step's own buttons and
+ * dropdowns (the part that differs most between steps).
  */
 export function ComposerStepMock({
   sample,
@@ -183,12 +184,13 @@ export function ComposerStepMock({
   controls: ComposerControlRow[]
 }) {
   return (
-    <DiscordCard title={title}>
-      <DiscordMuted>{guidance}</DiscordMuted>
+    <DiscordCard>
       <DiscordImage
         src={guideCallCardUrl(sample)}
         alt={`${title}: the call so far, with the current step highlighted`}
       />
+      <DiscordCardHeading>{title}</DiscordCardHeading>
+      <DiscordMuted>{guidance}</DiscordMuted>
       {controls.map((row, index) =>
         'select' in row ? (
           <DiscordSelect key={index} placeholder={row.select} />

@@ -14,6 +14,11 @@ import type {
   CallCardStep,
   CallCardWhen,
 } from './call-card-model.js'
+import {
+  composerStepInstructions,
+  composerStepLabels,
+} from './discord-ctp-composer-steps.js'
+import type { DiscordCtpComposerStep } from '../generated/prisma/enums.js'
 
 const steamCover = (appId: number) =>
   `https://cdn.cloudflare.steamstatic.com/steam/apps/${appId}/header.jpg`
@@ -59,7 +64,18 @@ const answeredPlayers: CallCardPlayer[] = [
 const answeredSummary =
   "2 interested · 1 running late · 1 can't make it · 1 waiting"
 
-const stepLabels = ['When', 'Games', 'Audience', 'Voice', 'Review']
+// The composer's own step names and instructions, so the guide's pictures
+// read like the real ones.
+const stepLabels = Object.values(composerStepLabels)
+
+/** The composer's instruction for the step with this label. */
+function instructionAt(label: string) {
+  const step = (
+    Object.keys(composerStepLabels) as DiscordCtpComposerStep[]
+  ).find((key) => composerStepLabels[key] === label)
+
+  return step ? composerStepInstructions[step] : null
+}
 function stepsAt(current: string): CallCardStep[] {
   const currentIndex = stepLabels.indexOf(current)
   return stepLabels.map((label, index) => ({
@@ -98,12 +114,14 @@ export const guideCallCards: Record<string, CallCardModel> = {
     games: [],
     steps: stepsAt('When'),
     currentStep: 'When',
+    stepInstruction: instructionAt('When'),
   },
   'composer-games': {
     ...composerBase,
     games: [games.helldivers, games.deepRock],
     steps: stepsAt('Games'),
     currentStep: 'Games',
+    stepInstruction: instructionAt('Games'),
   },
   'composer-audience': {
     ...composerBase,
@@ -115,6 +133,7 @@ export const guideCallCards: Record<string, CallCardModel> = {
     },
     steps: stepsAt('Audience'),
     currentStep: 'Audience',
+    stepInstruction: instructionAt('Audience'),
   },
   'composer-review': {
     ...posted,
@@ -126,6 +145,7 @@ export const guideCallCards: Record<string, CallCardModel> = {
     },
     steps: stepsAt('Review'),
     currentStep: 'Review',
+    stepInstruction: instructionAt('Review'),
   },
   invite: posted,
   'invite-updated': {

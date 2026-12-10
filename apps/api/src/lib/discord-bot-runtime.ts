@@ -349,6 +349,25 @@ export async function fetchDiscordChannelMessages(options: {
   })
 }
 
+/**
+ * Work to do in a DM channel before the bot's message goes out, such as
+ * making sure it starts with the welcome. Set once at startup; it must not
+ * throw, and a slow one delays the DM.
+ */
+type DirectMessageChannelPreparer = (
+  discordUserId: string,
+  channelId: string,
+) => Promise<void>
+
+let prepareDirectMessageChannel: DirectMessageChannelPreparer | null = null
+
+/** Register the work `sendDiscordDirectMessages` runs in each DM channel before sending. */
+export function setDiscordDirectMessageChannelPreparer(
+  preparer: DirectMessageChannelPreparer | null,
+) {
+  prepareDirectMessageChannel = preparer
+}
+
 export async function sendDiscordDirectMessages(
   messages: DiscordDirectMessagePayload[],
 ): Promise<DiscordDirectMessageSendResult[]> {
@@ -385,6 +404,7 @@ export async function sendDiscordDirectMessages(
       const channel = await createDiscordDirectMessageChannel(
         message.discordUserId,
       )
+      await prepareDirectMessageChannel?.(message.discordUserId, channel.id)
       const card = await resolveCallCardEmbeds(message.embeds, message.callCard)
       const upload = card.image ? toCallCardRestUpload(card.image) : null
       const sentMessage = await discordBotRest.post(

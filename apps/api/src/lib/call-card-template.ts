@@ -7,7 +7,9 @@
  * so body text stays at 32px or more and badges at 28px.
  *
  * The composer view adds a step tracker and draws undecided sections as
- * dashed placeholders; the current step's section gets a gold "NOW" tag.
+ * dashed placeholders; the current step's section gets a gold frame, and
+ * gold marks only that section (the header's line already says what to do).
+ * It leaves out the "wants to play" host row, since only the host sees it.
  */
 import {
   callCardStatusLabels,
@@ -41,7 +43,6 @@ export const callCardWidth = 1000
 const pad = 52
 const contentWidth = callCardWidth - pad * 2
 const sectionGap = 34
-const tagHeight = 50
 /** People the card lists by name; anyone past this is only counted. */
 export const callCardMaximumListedPlayers = 8
 const maximumListedPlayers = callCardMaximumListedPlayers
@@ -114,55 +115,51 @@ function placeholder(
   )
 }
 
-/** Put a "NOW" tag above the section for the composer's current step. */
+/**
+ * Stack sections into one, spaced as the card spaces its sections, so one
+ * step frame can outline them together. Null when none of them is drawn.
+ */
+function stackSections(parts: (Section | null)[]): Section | null {
+  const present = parts.filter((part): part is Section => part !== null)
+
+  if (present.length === 0) {
+    return null
+  }
+
+  return {
+    height:
+      present.reduce((sum, part) => sum + part.height, 0) +
+      sectionGap * (present.length - 1),
+    node: box(
+      { flexDirection: 'column', gap: sectionGap },
+      ...present.map((part) => part.node),
+    ),
+  }
+}
+
 /** Extra space the gold frame around the current section adds on each side. */
 const frameInset = 23
 
 /**
- * Mark the composer's current step: a "NOW" tag above its section and, when
- * `framed`, a gold frame and wash around it so the part being filled in
- * stands out. The frame bleeds outward into the card's margin so the
- * section's fixed-width tiles and chips keep their size.
+ * Mark the composer's current step with a gold frame and wash around its
+ * section so the part being filled in stands out. The frame bleeds outward
+ * into the card's margin so the section's fixed-width tiles and chips keep
+ * their size. The header's line says what to do, so there is no label here.
  */
-function withStepTag(
-  section: CallCardElement,
-  prompt: string,
-  current: boolean,
-  framed: boolean,
-) {
+function withStepFrame(section: CallCardElement, current: boolean) {
   if (!current) {
     return section
   }
 
   return box(
-    framed
-      ? {
-          flexDirection: 'column',
-          gap: 12,
-          margin: `0 -${frameInset}px`,
-          padding: `20px ${frameInset - 3}px`,
-          borderRadius: 28,
-          border: `3px solid ${colors.accent}`,
-          backgroundColor: 'rgba(247,183,51,0.07)',
-        }
-      : { flexDirection: 'column', gap: 12 },
-    box(
-      { alignItems: 'center', gap: 12 },
-      box(
-        {
-          padding: '4px 16px',
-          borderRadius: 16,
-          backgroundColor: colors.accent,
-          color: colors.onAccent,
-          fontFamily: callCardHeadingFont,
-          fontWeight: 700,
-          fontSize: 26,
-          letterSpacing: 2,
-        },
-        'NOW',
-      ),
-      box({ fontSize: 32, fontWeight: 600, color: colors.accent }, prompt),
-    ),
+    {
+      flexDirection: 'column',
+      margin: `0 -${frameInset}px`,
+      padding: `20px ${frameInset - 3}px`,
+      borderRadius: 28,
+      border: `3px solid ${colors.accent}`,
+      backgroundColor: 'rgba(247,183,51,0.07)',
+    },
     section,
   )
 }
@@ -182,6 +179,27 @@ const statusColors: Record<CallCardStatus['tone'], { fg: string; bg: string }> =
     ended: { fg: '#ffd6d6', bg: 'rgba(239,68,68,0.28)' },
   }
 
+/**
+ * The header's line: the composer's current step and what to do on it
+ * ("STEP 2 OF 5  ·  PICK UP TO 5 GAMES") when it has one, otherwise the brand
+ * line.
+ */
+function headerLine(model: CallCardModel) {
+  if (model.steps && model.stepInstruction) {
+    const index = model.steps.findIndex(
+      (step) => step.label === model.currentStep,
+    )
+    const stepNumber =
+      index >= 0 ? `STEP ${index + 1} OF ${model.steps.length}  ·  ` : ''
+
+    return `${stepNumber}${model.stepInstruction.toUpperCase()}`
+  }
+
+  return model.steps
+    ? "GAME'S UP!  ·  YOUR CALL TO PLAY"
+    : "GAME'S UP!  ·  CALL TO PLAY"
+}
+
 function headerSection(model: CallCardModel, logo: string | null): Section {
   const status = model.status ? statusColors[model.status.tone] : null
 
@@ -190,14 +208,7 @@ function headerSection(model: CallCardModel, logo: string | null): Section {
     node: box(
       { alignItems: 'center', gap: 18 },
       logo ? image(logo, 52, 52, { borderRadius: 12 }) : null,
-      box(
-        { flexGrow: 1 },
-        eyebrow(
-          model.steps
-            ? "GAME'S UP!  ·  YOUR CALL TO PLAY"
-            : "GAME'S UP!  ·  CALL TO PLAY",
-        ),
-      ),
+      box({ flexGrow: 1 }, eyebrow(headerLine(model))),
       model.status && status
         ? box(
             {
@@ -222,6 +233,15 @@ function headerSection(model: CallCardModel, logo: string | null): Section {
 /** True when the card is for a call that has ended; the whole card is themed to say so. */
 function isEnded(model: CallCardModel) {
   return model.status?.tone === 'ended'
+}
+
+/**
+ * Whether the part of the card filled in on `step` is drawn in gold: always
+ * on a live posted call, but in the composer only while that step is the
+ * current one, so gold points at what is being filled in.
+ */
+function isGoldFor(model: CallCardModel, step: string) {
+  return !isEnded(model) && (!model.steps || model.currentStep === step)
 }
 
 /** A loud red banner so an ended call can never be mistaken for a live one. */
@@ -312,7 +332,7 @@ function noteSection(model: CallCardModel): Section | null {
     height: lines * lineHeight + 8,
     node: box(
       {
-        borderLeft: `6px solid ${isEnded(model) ? colors.faint : colors.accent}`,
+        borderLeft: `6px solid ${isGoldFor(model, 'When') ? colors.accent : colors.faint}`,
         paddingLeft: 24,
         height: lines * lineHeight + 8,
         boxSizing: 'border-box',
@@ -461,22 +481,55 @@ function titleSection(model: CallCardModel): Section | null {
   }
 }
 
-function voiceLine(model: CallCardModel) {
-  const color = model.voice && !isEnded(model) ? colors.accent : colors.faint
+/**
+ * The VOICE section at the end of the card: where the call's voice chat is.
+ * A posted call without one leaves it out. The composer always shows it,
+ * "Voice not set" until the Voice step is done, since voice is optional and a
+ * full placeholder box would cost height on every step.
+ */
+function voiceSection(model: CallCardModel): Section | null {
   const text = model.voice ?? (model.steps ? 'Voice not set' : null)
 
   if (!text) {
     return null
   }
 
-  return box(
-    { alignItems: 'center', gap: 10, marginTop: 6, fontSize: 32, color },
-    icon(iconPaths.speaker, color, 34),
-    box(singleLine(420), text),
-  )
+  const color = model.voice ? colors.text : colors.faint
+
+  return {
+    height: 40 + 14 + 44,
+    node: box(
+      {
+        flexDirection: 'column',
+        gap: 14,
+        opacity: isEnded(model) ? 0.7 : 1,
+      },
+      eyebrow(
+        'VOICE',
+        isGoldFor(model, 'Voice') ? colors.accent : colors.muted,
+      ),
+      box(
+        { alignItems: 'center', gap: 14, height: 44, fontSize: 36, color },
+        icon(iconPaths.speaker, color, 38),
+        box(singleLine(contentWidth - 60), text),
+      ),
+    ),
+  }
 }
 
-function whenSection(model: CallCardModel, current: boolean): Section {
+/**
+ * The time box.
+ *
+ * @param current Whether the composer is on the When step.
+ * @param insideFrame Whether a step frame already outlines it (the When step
+ *   frames the title, note and time together), so it skips its own gold
+ *   border rather than doubling it.
+ */
+function whenSection(
+  model: CallCardModel,
+  current: boolean,
+  insideFrame = false,
+): Section {
   if (!model.when) {
     return {
       height: 150,
@@ -489,26 +542,33 @@ function whenSection(model: CallCardModel, current: boolean): Section {
     }
   }
 
-  // Gold marks what matters: always on a posted call, but in the composer
-  // only while its own step is being filled in.
-  const gold = !isEnded(model) && (!model.steps || current)
+  // Gold marks only what is being filled in: the time box while the
+  // composer is on its step. A posted call's time box stays grey and white,
+  // like the Review step shows it.
+  const gold = !isEnded(model) && Boolean(model.steps) && current
+  const height = 182
 
   return {
-    height: 182,
+    height,
     node: box(
       {
-        height: 182,
+        height,
         boxSizing: 'border-box',
         alignItems: 'center',
         justifyContent: 'space-between',
         padding: '22px 34px',
         borderRadius: 28,
         border: `3px solid ${
-          gold ? colors.accent : isEnded(model) ? colors.faint : '#353742'
+          gold && !insideFrame
+            ? colors.accent
+            : isEnded(model)
+              ? colors.faint
+              : '#353742'
         }`,
-        backgroundColor: gold
-          ? 'rgba(247,183,51,0.10)'
-          : 'rgba(255,255,255,0.04)',
+        backgroundColor:
+          gold && !insideFrame
+            ? 'rgba(247,183,51,0.10)'
+            : 'rgba(255,255,255,0.04)',
         opacity: isEnded(model) ? 0.7 : 1,
       },
       // The big time never wraps; the right column gives way instead.
@@ -546,7 +606,6 @@ function whenSection(model: CallCardModel, current: boolean): Section {
             detail,
           ),
         ),
-        voiceLine(model),
       ),
     ),
   }
@@ -685,18 +744,30 @@ function gamesSection(
 
   const hidden = chosen.length - visible.length
 
+  // A heading like PLAYERS, so each part of the card is labelled the same way.
   return {
-    height: tileHeight + 50 + (hidden > 0 ? 56 : 0),
+    height: 40 + 18 + tileHeight + 50 + (hidden > 0 ? 56 : 0),
     node: box(
-      // Faded covers are another cue that an ended call is over.
-      { flexDirection: 'column', gap: 12, opacity: isEnded(model) ? 0.45 : 1 },
-      box({ gap: 20 }, tiles),
-      hidden > 0
-        ? box(
-            { fontSize: 32, color: colors.muted },
-            `+${hidden} more game${hidden === 1 ? '' : 's'}`,
-          )
-        : null,
+      { flexDirection: 'column', gap: 18 },
+      eyebrow(
+        'GAMES',
+        isGoldFor(model, 'Games') ? colors.accent : colors.muted,
+      ),
+      box(
+        // Faded covers are another cue that an ended call is over.
+        {
+          flexDirection: 'column',
+          gap: 12,
+          opacity: isEnded(model) ? 0.45 : 1,
+        },
+        box({ gap: 20 }, tiles),
+        hidden > 0
+          ? box(
+              { fontSize: 32, color: colors.muted },
+              `+${hidden} more game${hidden === 1 ? '' : 's'}`,
+            )
+          : null,
+      ),
     ),
   }
 }
@@ -762,7 +833,10 @@ function playersSection(
   images: CallCardImageLookup,
   current: boolean,
 ): Section {
-  // The divider above Players is its own section, so a NOW tag sits below it.
+  // The divider above Players is its own section, so the gold frame sits below it.
+  // The composer names the section after its Audience step; a posted call
+  // lists who answered, so it says Players.
+  const heading = model.steps ? 'AUDIENCE' : 'PLAYERS'
   const frame = (height: number, ...children: Child[]) => ({
     height,
     node: box({ flexDirection: 'column', gap: 18 }, ...children),
@@ -771,7 +845,7 @@ function playersSection(
   if (!model.audience) {
     return frame(
       40 + 18 + 150,
-      eyebrow('PLAYERS'),
+      eyebrow(heading, current ? colors.accent : colors.muted),
       placeholder(
         iconPaths.people,
         'Choose who to invite',
@@ -798,7 +872,10 @@ function playersSection(
       (hidden > 0 ? 18 + 40 : 0),
     box(
       { flexDirection: 'column', gap: 4 },
-      eyebrow('PLAYERS', isEnded(model) ? colors.muted : colors.accent),
+      eyebrow(
+        heading,
+        isGoldFor(model, 'Audience') ? colors.accent : colors.muted,
+      ),
       model.audience.sentTo
         ? box(
             { fontSize: 32, color: colors.text, ...singleLine(contentWidth) },
@@ -841,19 +918,18 @@ export function buildCallCardTree(
   maximumGames: number,
 ) {
   const isCurrent = (step: string) => model.currentStep === step
-  // The time box frames itself; other current sections get a gold frame.
-  const tagged = (
-    section: Section | null,
-    step: string,
-    prompt: string,
-    framed = true,
-  ) =>
+  const divider: Section = {
+    node: box({ height: 2, flexShrink: 0, backgroundColor: colors.line }),
+    height: 2,
+  }
+  const voice = voiceSection(model)
+
+  // The current step's sections get a gold frame.
+  const framed = (section: Section | null, step: string) =>
     section
       ? {
-          node: withStepTag(section.node, prompt, isCurrent(step), framed),
-          height:
-            section.height +
-            (isCurrent(step) ? tagHeight + 12 + (framed ? 46 : 0) : 0),
+          node: withStepFrame(section.node, isCurrent(step)),
+          height: section.height + (isCurrent(step) ? 46 : 0),
         }
       : null
 
@@ -862,32 +938,31 @@ export function buildCallCardTree(
     model.steps ? stepTrackerSection(model.steps) : null,
     endedSection(model),
     updateSection(model),
-    hostSection(model, images),
-    titleSection(model),
-    noteSection(model),
-    // Voice is chosen in its own step but shows inside the time block.
-    isCurrent('Voice')
-      ? tagged(whenSection(model, true), 'Voice', 'Set up voice', false)
-      : tagged(
-          whenSection(model, isCurrent('When')),
-          'When',
-          'Set the time',
-          false,
-        ),
-    tagged(
+    // The composer is only ever seen by its host, so "you want to play"
+    // says nothing; the row is for the people the call reaches.
+    model.steps ? null : hostSection(model, images),
+    // The When step sets the title, note and time, so they share one frame.
+    ...(isCurrent('When')
+      ? [
+          framed(
+            stackSections([
+              titleSection(model),
+              noteSection(model),
+              whenSection(model, true, true),
+            ]),
+            'When',
+          ),
+        ]
+      : [titleSection(model), noteSection(model), whenSection(model, false)]),
+    framed(
       gamesSection(model, images, isCurrent('Games'), maximumGames),
       'Games',
-      'Pick your games',
     ),
-    {
-      node: box({ height: 2, flexShrink: 0, backgroundColor: colors.line }),
-      height: 2,
-    },
-    tagged(
-      playersSection(model, images, isCurrent('Audience')),
-      'Audience',
-      'Choose who to invite',
-    ),
+    divider,
+    framed(playersSection(model, images, isCurrent('Audience')), 'Audience'),
+    // Like Players, Voice sits under a divider, when the card has one.
+    voice ? divider : null,
+    framed(voice, 'Voice'),
   ].filter((section): section is Section => section !== null)
 
   const height =

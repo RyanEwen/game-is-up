@@ -209,6 +209,8 @@ export function buildArchiveCleanupRow(options: {
   openInAppUrl: string
   openInAppLabel?: string
   extraButtons?: ButtonBuilder[]
+  /** Rows between the Archive row and Open in App, which ends the last one. */
+  extraRows?: ActionRowBuilder<MessageActionRowComponentBuilder>[]
 }): ActionRowBuilder<MessageActionRowComponentBuilder>[] {
   const row =
     new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
@@ -223,7 +225,7 @@ export function buildArchiveCleanupRow(options: {
   }
 
   return appendOpenInAppButton(
-    [row],
+    [row, ...(options.extraRows ?? [])],
     options.openInAppUrl,
     options.openInAppLabel,
   )

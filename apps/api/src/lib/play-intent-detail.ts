@@ -191,10 +191,10 @@ function buildAudienceSummary(options: {
     options.scope === PlayIntentScope.SPECIFIC_FRIENDS_LIST
   ) {
     if (options.isOwnIntent && options.targetFriends.length > 0) {
-      return 'Only these specific friends can receive this call when their libraries match.'
+      return "Only these specific friends can receive this call, even if they don't have the games."
     }
 
-    return 'Only the specific friends chosen for this call can receive it when their libraries match.'
+    return "Only the specific friends chosen for this call can receive it, even if they don't have the games."
   }
 
   if (options.scope === PlayIntentScope.MUTUAL_FRIENDS) {

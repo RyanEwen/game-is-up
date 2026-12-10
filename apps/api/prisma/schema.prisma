@@ -178,6 +178,10 @@ model UserIdentity {
   discordRefreshToken         String?
   discordAccessTokenExpiresAt DateTime?
   lastDiscordGuildsSyncAt     DateTime?
+  /// The pinned welcome at the top of the bot's DM with this person. Sent
+  /// before their first bot DM and kept by every cleanup.
+  discordDmWelcomeChannelId   String?
+  discordDmWelcomeMessageId   String?
   createdAt                   DateTime     @default(now())
   updatedAt                   DateTime     @updatedAt
   user                        User         @relation(fields: [userId], references: [id], onDelete: Cascade)

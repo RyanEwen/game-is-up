@@ -34,6 +34,7 @@ const prisma = {
 globalThis.__gameIsUpPrisma__ = prisma as unknown as PrismaClient
 const { buildComposerCallCardModel } =
   await import('./discord-ctp-composer-image.js')
+const { describeCallCard } = await import('./call-card-model.js')
 
 const draft: DiscordCtpComposerDraft = {
   id: '12345678-1234-1234-1234-123456789abc',
@@ -79,6 +80,7 @@ const modelAt = (
     user,
     stepLabels,
     currentStepLabel,
+    stepInstruction: `Do the ${currentStepLabel} step`,
     audienceSummary: 'Friends only',
   })
 
@@ -107,12 +109,15 @@ test('picked friends become chips, with undrawable names shown as handles', asyn
   )
 })
 
-test('broad audiences are a summary with no chips', async () => {
-  const model = await modelAt('Audience', {
-    notifyScope: PlayIntentScope.FRIENDS_ONLY,
-  })
+test('a broad audience asks on its own step, then shows as a summary with no chips', async () => {
+  const broad = { notifyScope: PlayIntentScope.FRIENDS_ONLY }
 
-  assert.deepEqual(model.audience, { summary: 'Friends only', players: [] })
+  // Every draft starts on Friends only, so on the step it is not yet a choice.
+  assert.equal((await modelAt('Audience', broad)).audience, null)
+  assert.deepEqual((await modelAt('Voice', broad)).audience, {
+    summary: 'Friends only',
+    players: [],
+  })
 })
 
 test('no voice reads as a decision only after the Voice step', async () => {
@@ -133,4 +138,11 @@ test('a title the fonts cannot draw is hidden without an "untitled" placeholder'
 
   assert.equal(model.title, null)
   assert.equal(model.titleUndrawable, true)
+})
+
+test("the step's instruction rides on the model and its description", async () => {
+  const model = await modelAt('Games')
+
+  assert.equal(model.stepInstruction, 'Do the Games step')
+  assert.match(describeCallCard(model), /step: Games\. Do the Games step\./)
 })

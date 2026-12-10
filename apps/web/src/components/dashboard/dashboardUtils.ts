@@ -226,9 +226,9 @@ export function formatNotifyScopeDescription(
     case 'specific-discord-server':
       return 'Only the in-app people from the selected network Discord servers, where there are matching games.'
     case 'specific-friends':
-      return 'Only the specific friends you choose, where there are matching games.'
+      return "Only the friends you choose, even if they don't have the games."
     case 'friends-list':
-      return 'Only the friends saved in the friends list you choose, where there are matching games.'
+      return "Only the friends in the list you choose, even if they don't have the games."
     default:
       return 'Only people you added as friends, where there are matching games.'
   }

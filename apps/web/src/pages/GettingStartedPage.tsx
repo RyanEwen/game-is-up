@@ -61,7 +61,7 @@ const composerSteps: React.ComponentProps<typeof ComposerStepMock>[] = [
   {
     sample: 'composer-when',
     title: 'Post a call to play: When',
-    guidance: 'Start now or later, and choose how long it stays live.',
+    guidance: "Times are read in your Game's Up! timezone (America/Toronto).",
     controls: [
       {
         buttons: [
@@ -85,7 +85,7 @@ const composerSteps: React.ComponentProps<typeof ComposerStepMock>[] = [
   {
     sample: 'composer-games',
     title: 'Post a call to play: Games',
-    guidance: 'Pick the games you are up for playing, up to five.',
+    guidance: '2 / 5 games selected.',
     controls: [
       { select: 'Pick up to 5 games' },
       {
@@ -100,9 +100,9 @@ const composerSteps: React.ComponentProps<typeof ComposerStepMock>[] = [
   {
     sample: 'composer-audience',
     title: 'Post a call to play: Audience',
-    guidance: 'Choose friends, a friends list, or a whole server.',
+    guidance: "Only the friends you choose, even if they don't have the games.",
     controls: [
-      { select: 'Who do you want to target?' },
+      { select: 'Specific friends (current), pick to continue' },
       { select: 'Choose which friends should see this call' },
       {
         buttons: [
@@ -116,7 +116,7 @@ const composerSteps: React.ComponentProps<typeof ComposerStepMock>[] = [
   {
     sample: 'composer-review',
     title: 'Post a call to play: Review',
-    guidance: 'Check everything, then post. Your friends get a DM.',
+    guidance: 'Everything looks ready.',
     controls: [
       {
         buttons: [
@@ -377,7 +377,10 @@ export function GettingStartedPage() {
             shows under <strong>Active calls to play</strong> on the app&apos;s{' '}
             <strong>Play</strong> tab, where opening it shows the whole call.
             Answer in either place. The DM&apos;s picture shows everything about
-            the call, kept up to date as people answer.
+            the call, kept up to date as people answer. A pinned message at the
+            top of the DM explains it, with a <strong>Help</strong> button;
+            messages you type to the bot aren&apos;t read or passed on, and the
+            bot&apos;s reply to one offers <strong>Clean up</strong>.
           </Typography>
           <GuideLegend
             items={[
@@ -391,8 +394,9 @@ export function GettingStartedPage() {
                   "Who is interested, running late, waiting or can't make it.",
               },
               {
-                label: 'Voice channel',
-                detail: 'Under the picture; tap it to jump straight in.',
+                label: 'Voice',
+                detail:
+                  'At the end of the picture. A temporary channel gets Text channel and Voice channel buttons once you say you are in.',
               },
               {
                 label: 'Buttons',
@@ -472,9 +476,10 @@ export function GettingStartedPage() {
             or in a DM with it, or press{' '}
             <strong>Send out a call to play</strong> on the Game&apos;s Up!
             post. A private composer walks you through the same steps (choose In
-            Discord above, then a step): its picture fills in as you go, with
-            the current step marked <strong>NOW</strong>, and the buttons change
-            at each step.
+            Discord above, then a step): its picture fills in as you go, its top
+            line says what to do on the current step, and the buttons change at
+            each step. Picking from a step&apos;s list moves you on to the next
+            step; <strong>Next</strong> keeps a choice as it is.
           </Typography>
         </GuideStep>
 

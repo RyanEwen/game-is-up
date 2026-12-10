@@ -47,6 +47,7 @@ import {
   isDiscordBotGatewayMode,
   sendDiscordDirectMessages,
   setDiscordBotClient,
+  setDiscordDirectMessageChannelPreparer,
   syncDiscordPresenceBotGuildIds,
 } from './discord-bot-runtime.js'
 import { handleDiscordAutoPlayPromptInteraction } from './discord-auto-play-prompts.js'
@@ -101,6 +102,11 @@ import {
 import { maybeSendPlayIntentVoiceChannelJoinNotifications } from './play-intent-launch-notifications.js'
 import { logger } from './logger.js'
 import { runInBackground } from './run-in-background.js'
+import {
+  dmWelcomeCustomIdPrefix,
+  ensureDiscordDmWelcome,
+  handleDmWelcomeButtonInteraction,
+} from './discord-dm-welcome.js'
 
 type DiscordGuildMemberSummary = {
   id: string
@@ -1159,6 +1165,9 @@ export async function startDiscordPresenceBot() {
     return
   }
 
+  // Every bot DM to a linked person starts with the pinned welcome.
+  setDiscordDirectMessageChannelPreparer(ensureDiscordDmWelcome)
+
   const client = new Client({
     intents: [
       GatewayIntentBits.Guilds,
@@ -1406,6 +1415,19 @@ export async function startDiscordPresenceBot() {
               interaction.customId === 'guild-ctp:open' &&
               !interaction.message.flags.has(MessageFlags.Ephemeral),
           },
+        ),
+      )
+      return
+    }
+
+    if (interaction.customId.startsWith(dmWelcomeCustomIdPrefix)) {
+      runInBackground(
+        'Failed to run a Discord button or form action',
+        // Its answers are private replies; the welcome itself never changes.
+        runDiscordMessageAction(
+          interaction,
+          () => handleDmWelcomeButtonInteraction(interaction),
+          { privateLaunch: true },
         ),
       )
       return

@@ -80,6 +80,11 @@ export type CallCardModel = {
   steps: CallCardStep[] | null
   /** Label of the step the composer is on, matching one of `steps`. */
   currentStep: string | null
+  /**
+   * The composer step's instruction, e.g. "Pick up to 5 games". The header
+   * shows it in place of the brand line, with the step number.
+   */
+  stepInstruction?: string | null
 }
 
 function timeParts(date: Date, timezoneId: string) {
@@ -173,7 +178,7 @@ function sentenceCase(text: string) {
 export function describeCallCard(model: CallCardModel) {
   const parts = [
     model.steps
-      ? `Your call to play${model.currentStep ? `, step: ${model.currentStep}` : ''}.`
+      ? `Your call to play${model.currentStep ? `, step: ${model.currentStep}` : ''}.${model.stepInstruction ? ` ${model.stepInstruction}.` : ''}`
       : `Call to play from ${model.host.name}.`,
     model.status ? `Status: ${model.status.label}.` : null,
     model.update ? `Update: ${model.update}` : null,

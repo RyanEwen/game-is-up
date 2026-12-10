@@ -57,6 +57,11 @@ function play(
   return [...state.history].reverse() as SimulatedLifecycleEntryWithAction[]
 }
 
+/** A thread's call message: the first one after its pinned welcome. */
+function callMessage<T extends { id: string }>(messages: T[]) {
+  return messages.find((message) => !message.id.endsWith('-welcome'))!
+}
+
 /** Everything a preview shows, as one string to search. */
 const textOf = (preview: unknown) => JSON.stringify(preview)
 
@@ -94,16 +99,19 @@ test('answers and live activity appear in the Updates lists in the bot’s words
       ]),
     )
 
-  assert.match(textOf(creatorMessages[0]!.preview), /Updates/)
-  assert.match(textOf(creatorMessages[0]!.preview), /Sam/)
-  assert.match(textOf(audienceMessages[0]!.preview), /says it's starting now/)
-  assert.match(textOf(audienceMessages[0]!.preview), /voice/i)
+  assert.match(textOf(callMessage(creatorMessages).preview), /Updates/)
+  assert.match(textOf(callMessage(creatorMessages).preview), /Sam/)
+  assert.match(
+    textOf(callMessage(audienceMessages).preview),
+    /says it's starting now/,
+  )
+  assert.match(textOf(callMessage(audienceMessages).preview), /voice/i)
 })
 
 test('at start time the summary asks with Still on, and re-sends; Still on edits quietly', async () => {
   const asked = await buildSimulatorCallToPlayPreviews(play(['start-time']))
   assert.ok(
-    actionsOf(asked.creatorMessages[0]!.preview).includes(
+    actionsOf(callMessage(asked.creatorMessages).preview).includes(
       simulatedDmActionIds.creatorConfirmCheckIn,
     ),
   )
@@ -125,8 +133,11 @@ test('an ended call draws both messages in their ended states', async () => {
   const { creatorMessages, audienceMessages } =
     await buildSimulatorCallToPlayPreviews(play(['start-time', 'creator-end']))
 
-  assert.match(textOf(audienceMessages[0]!.preview), /Call to Play Ended/)
-  assert.ok(creatorMessages[0]!.preview.imageUrls?.length)
+  assert.match(
+    textOf(callMessage(audienceMessages).preview),
+    /Call to Play Ended/,
+  )
+  assert.ok(callMessage(creatorMessages).preview.imageUrls?.length)
 })
 
 test('an auto-play prompt draws, and closes in place with its reason', async () => {
@@ -156,10 +167,24 @@ test("once the guest says they're in, their invite offers I'll be late", async (
   )
 
   assert.ok(
-    actionsOf(audienceMessages[0]!.preview).includes(
+    actionsOf(callMessage(audienceMessages).preview).includes(
       simulatedDmActionIds.audienceRunningLate,
     ),
   )
+})
+
+test('the call has temporary channels, shown as buttons on the summary and an accepted invite', async () => {
+  const { creatorMessages, audienceMessages } =
+    await buildSimulatorCallToPlayPreviews(
+      play(['audience-interested'], 'live'),
+    )
+  const summary = creatorMessages.find((m) => m.id === 'creator-summary')!
+  const invite = audienceMessages.find((m) => m.id === 'audience-anchor')!
+
+  for (const preview of [summary.preview, invite.preview]) {
+    assert.match(textOf(preview.buttonRows), /Text channel/)
+    assert.match(textOf(preview.buttonRows), /Voice channel/)
+  }
 })
 
 test('the page round trip: request and response contracts hold, and every drawn button moves the scenario', async () => {
@@ -293,4 +318,30 @@ test('previews never show an empty box, as the bot never sends one', async () =>
       )
     }
   }
+})
+
+test("each person's DM opens with the pinned welcome", async () => {
+  const { creatorMessages, audienceMessages } =
+    await buildSimulatorCallToPlayPreviews(play([]))
+
+  for (const messages of [creatorMessages, audienceMessages]) {
+    assert.equal(messages[0]!.label, 'Welcome (pinned)')
+    assert.match(textOf(messages[0]!.preview), /aren't read or passed on/)
+    assert.match(textOf(messages[0]!.preview.buttonRows), /Help/)
+    assert.doesNotMatch(textOf(messages[0]!.preview.buttonRows), /Clean up/)
+  }
+})
+
+test('the ended host summary keeps the temporary channels as buttons, beside Delete Discord channel', async () => {
+  const { creatorMessages } = await buildSimulatorCallToPlayPreviews(
+    play(['audience-interested', 'creator-end'], 'live'),
+  )
+  const summary = callMessage(creatorMessages)
+  const labels = textOf(summary.preview.buttonRows)
+
+  assert.match(labels, /Text channel/)
+  assert.match(labels, /Voice channel/)
+  assert.match(labels, /Delete Discord channel/)
+  // The box beside the card keeps the invite link but not the channels.
+  assert.doesNotMatch(textOf(summary.preview.embeds), /Text channel/)
 })

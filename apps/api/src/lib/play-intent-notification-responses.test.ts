@@ -161,6 +161,57 @@ test('creator summary DMs keep the temporary Discord invite URL out of the summa
   )
 })
 
+test("beside the image, the host's summary gives the temporary channels buttons and keeps only status and invite in the box", () => {
+  const preview = buildCreatorPlayIntentSummaryPreview({
+    id: 'play-intent-1',
+    headline: 'Friday Night Helldivers',
+    note: '',
+    selectionMode: 'ENTIRE_LIBRARY',
+    scope: 'FRIENDS_ONLY',
+    windowStartsAt: new Date('2026-04-25T20:00:00.000Z'),
+    windowEndsAt: new Date('2026-04-25T22:00:00.000Z'),
+    expiresAt: new Date('2026-04-25T22:00:00.000Z'),
+    voiceChannelName: null,
+    user: {
+      displayName: 'Ryan',
+      timezoneId: 'UTC',
+    },
+    targetDiscordServers: [],
+    targetFriends: [],
+    games: [],
+    notifications: [],
+    discordSpace: {
+      status: 'ACTIVE',
+      textChannelName: 'chat',
+      textChannelUrl: 'https://discord.com/channels/1/2',
+      voiceChannelName: 'voice',
+      voiceChannelUrl: 'https://discord.com/channels/1/3',
+      inviteUrl: 'https://discord.gg/test-invite',
+      deleteAfter: null,
+    },
+    callCardImageUrl: 'https://example.com/card.png',
+    currentTime: new Date('2026-04-25T20:30:00.000Z'),
+  })
+  const names = (preview.embeds as { toJSON(): APIEmbed }[])
+    .flatMap((embed) => embed.toJSON().fields ?? [])
+    .map((field) => field.name)
+  const rows = preview.components.map((row) =>
+    (row.toJSON().components as { label?: string }[]).map(
+      (component) => component.label,
+    ),
+  )
+
+  assert.ok(names.includes('Status'))
+  assert.ok(names.includes('Invite link'))
+  assert.ok(!names.includes('Text channel'))
+  assert.ok(!names.includes('Voice channel'))
+  // The channels follow the host's action, with Open in App last.
+  assert.deepEqual(rows, [
+    ['End call to play'],
+    ['Text channel', 'Voice channel', 'Open in App'],
+  ])
+})
+
 test('the joined acknowledgement DM no longer repeats the voice channel line', () => {
   const preview = buildNotificationDirectMessagePreview({
     notificationId: 'notification-1',

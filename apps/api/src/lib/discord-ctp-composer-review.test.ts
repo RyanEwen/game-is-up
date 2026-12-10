@@ -9,7 +9,11 @@ import {
   type DiscordCtpComposerDraft,
   type PrismaClient,
 } from '../generated/prisma/client.js'
-import type { ButtonInteraction, ModalSubmitInteraction } from 'discord.js'
+import type {
+  ButtonInteraction,
+  ModalSubmitInteraction,
+  StringSelectMenuInteraction,
+} from 'discord.js'
 import {
   actionRowsOf,
   cardsOf,
@@ -25,6 +29,9 @@ const prisma = {
     findMany: async () => [{ gameId: 'game', game: { title: 'Game' } }],
   },
   discordServerMembership: { findMany: async () => [] },
+  friend: { findMany: async () => [] },
+  friendsList: { findMany: async () => [] },
+  discordServerPreference: { findMany: async () => [] },
   discordServer: { findMany: async () => [{ name: 'Selected server' }] },
   userIdentity: { findUnique: async () => ({ user }) },
   discordCtpComposerDraft: {
@@ -40,6 +47,7 @@ const {
   renderComposerView,
   handleCtpComposerButtonInteraction,
   handleCtpComposerModalSubmit,
+  handleCtpComposerSelectInteraction,
 } = await import('./discord-ctp-composer.js')
 
 const draft: DiscordCtpComposerDraft = {
@@ -349,4 +357,85 @@ test('with a call card image the step shows the image instead of the text summar
   )
   // Controls keep the draft id even though they sit beside an image.
   assert.ok(controlIdsOf(view).some((id) => id.includes(draft.id)))
+})
+
+/**
+ * Pick from one of the composer's dropdowns on a draft at `step`, and return
+ * the step the draft was saved on last (unchanged when the pick did not
+ * finish its step).
+ */
+async function stepAfterPick(
+  step: DiscordCtpComposerStep,
+  selectAction: string,
+  values: string[],
+  overrides: Partial<DiscordCtpComposerDraft> = {},
+) {
+  const saved: Partial<DiscordCtpComposerDraft>[] = []
+  const update = mock.method(
+    prisma.discordCtpComposerDraft,
+    'update',
+    async (args: { data: Partial<DiscordCtpComposerDraft> }) => {
+      saved.push(args.data)
+      return { ...draft, step, ...overrides, ...args.data }
+    },
+  )
+  const findFirst = mock.method(
+    prisma.discordCtpComposerDraft,
+    'findFirst',
+    async () => ({ ...draft, step, ...overrides }),
+  )
+
+  try {
+    await handleCtpComposerSelectInteraction({
+      customId: `guild-ctp:${draft.id}:${selectAction}`,
+      user: { id: user.discordUserId },
+      values,
+      deferred: true,
+      replied: false,
+      isModalSubmit: () => false,
+      editReply: async () => undefined,
+    } as unknown as StringSelectMenuInteraction)
+  } finally {
+    update.mock.restore()
+    findFirst.mock.restore()
+  }
+
+  return [...saved].reverse().find((data) => data.step)?.step ?? step
+}
+
+test('picking a voice setup, even the current one, moves on to Review', async () => {
+  assert.equal(
+    await stepAfterPick(DiscordCtpComposerStep.DETAILS, 'select:voice', [
+      'none',
+    ]),
+    DiscordCtpComposerStep.REVIEW,
+  )
+})
+
+test('picking Friends moves on, but specific friends waits for the friends pick', async () => {
+  assert.equal(
+    await stepAfterPick(DiscordCtpComposerStep.AUDIENCE, 'select:scope', [
+      'friends-only',
+    ]),
+    DiscordCtpComposerStep.DETAILS,
+  )
+  assert.equal(
+    await stepAfterPick(DiscordCtpComposerStep.AUDIENCE, 'select:scope', [
+      'specific-friends',
+    ]),
+    DiscordCtpComposerStep.AUDIENCE,
+  )
+})
+
+test('picking servers for a server call moves on; clearing them does not', async () => {
+  assert.equal(
+    await stepAfterPick(DiscordCtpComposerStep.AUDIENCE, 'select:servers', [
+      'server',
+    ]),
+    DiscordCtpComposerStep.DETAILS,
+  )
+  assert.equal(
+    await stepAfterPick(DiscordCtpComposerStep.AUDIENCE, 'select:servers', []),
+    DiscordCtpComposerStep.AUDIENCE,
+  )
 })

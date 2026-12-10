@@ -23,6 +23,10 @@ import {
   buildDiscordMessageHeading,
 } from './discord-dm-formatting.js'
 import { deleteSettledDiscordDirectMessagesForUser } from './discord-dm-cleanup.js'
+import {
+  ensureDiscordDmWelcome,
+  replyToStrayDirectMessage,
+} from './discord-dm-welcome.js'
 import { env } from './env.js'
 import { clearCurrentPlayIntent, getCurrentPlayIntent } from './play-intents.js'
 import { formatPlayIntentWindowLabel } from './play-intent-time-format.js'
@@ -606,12 +610,34 @@ export async function handleDiscordDirectMessagePayload(
 }
 
 export async function handleDiscordDirectMessageCommand(message: Message) {
-  if (message.author.bot || message.inGuild()) {
+  // System messages (such as "pinned a message") are not something anyone
+  // typed, so they get no reply.
+  if (message.author.bot || message.system || message.inGuild()) {
     return
   }
 
   const { content, source } = await resolveDirectMessageContent(message)
 
+  // Anything that is not a command (text, pictures, stickers) goes nowhere,
+  // so say so rather than staying silent. When the text could not be read at
+  // all, it may have been a command, so stay quiet rather than say that.
+  const unreadable = source === 'fetch-failed' || source === 'fetch-timeout'
+
+  if (unreadable) {
+    return
+  }
+
+  if (!parseDirectMessageCommand(content)) {
+    logger.info('Discord DM received', {
+      discordUserId: message.author.id,
+      source,
+      command: null,
+    })
+    await replyToStrayDirectMessage(message)
+    return
+  }
+
+  await ensureDiscordDmWelcome(message.author.id, message.channelId)
   await handleDiscordDirectMessagePayload({
     authorId: message.author.id,
     content,

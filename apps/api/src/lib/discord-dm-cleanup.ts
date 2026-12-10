@@ -151,13 +151,27 @@ export function buildArchivedCreatorCleanupComponents(
     hasDeletableDiscordSpace?: boolean
     /** Draw the buttons even where the bot can't take taps (admin previews). */
     forceInteractive?: boolean
+    /** The kept temporary channels, as buttons like the live summary's. */
+    channelLinks?: ArchivedChannelLink[]
   } = {},
 ) {
   if (!(options.forceInteractive ?? supportsDiscordInteractiveMessages())) {
     return [buildOpenInAppRow(playIntentId)]
   }
 
+  const channelLinks = options.channelLinks ?? []
+
   return buildArchiveCleanupRow({
+    extraRows:
+      channelLinks.length > 0
+        ? [
+            new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+              ...channelLinks.map((link) =>
+                buildOpenInAppButton(link.url, link.label),
+              ),
+            ),
+          ]
+        : [],
     archiveCustomId: `${creatorPlayIntentSummaryPrefix}:${playIntentId}:cleanup`,
     openInAppUrl: buildPlayAppUrl(playIntentId),
     extraButtons: options.hasDeletableDiscordSpace
@@ -289,6 +303,43 @@ function buildArchivedLinkEmbeds(detailLines: string[]) {
   ]
 }
 
+/** A kept temporary channel and its link, for the ended summary's buttons. */
+type ArchivedChannelLink = {
+  label: 'Text channel' | 'Voice channel'
+  url: string
+}
+
+/**
+ * The ended summary's channel buttons: the temporary channels that still
+ * exist (until the space is deleted), as on the live summary.
+ */
+function buildArchivedChannelLinks(
+  discordSpace: ArchivedCreatorDiscordSpace | null | undefined,
+): ArchivedChannelLink[] {
+  if (!discordSpace || discordSpace.status === 'DELETED') {
+    return []
+  }
+
+  const serverId = discordSpace.serverId ?? null
+  const links: ArchivedChannelLink[] = []
+  const textChannelUrl = serverId
+    ? buildDiscordChannelUrl(serverId, discordSpace.textChannelId)
+    : null
+  const voiceChannelUrl = serverId
+    ? buildDiscordChannelUrl(serverId, discordSpace.voiceChannelId)
+    : null
+
+  if (textChannelUrl) {
+    links.push({ label: 'Text channel', url: textChannelUrl })
+  }
+
+  if (voiceChannelUrl) {
+    links.push({ label: 'Voice channel', url: voiceChannelUrl })
+  }
+
+  return links
+}
+
 type ArchivedCreatorDiscordSpace = {
   status:
     | 'REQUESTED'
@@ -412,14 +463,30 @@ export function buildArchivedCreatorPlayIntentPreview(
     discordSpaceStatus !== 'REQUESTED' &&
     discordSpaceStatus !== 'PROVISIONING'
 
+  // With buttons, the kept channels are buttons (as on the live summary) and
+  // the box beside the card keeps only the rest, such as the invite link.
+  const interactive =
+    options.forceInteractive ?? supportsDiscordInteractiveMessages()
+  const channelLinks = interactive
+    ? buildArchivedChannelLinks(playIntent.discordSpace)
+    : []
+  const channelsWithButtons = new Set<string>(
+    channelLinks.map((link) => link.label),
+  )
+
   return {
     content: '',
     embeds: buildArchivedPlayIntentEmbeds(summaryBody),
-    /** The embeds to keep beside an ended call card: just the channel links. */
-    linkEmbeds: buildArchivedLinkEmbeds(detailLines),
+    /** The embeds to keep beside an ended call card: just the links without a button. */
+    linkEmbeds: buildArchivedLinkEmbeds(
+      detailLines.filter(
+        (line) => !channelsWithButtons.has(line.slice(0, line.indexOf(': '))),
+      ),
+    ),
     components: buildArchivedCreatorCleanupComponents(playIntentId, {
       hasDeletableDiscordSpace,
       forceInteractive: options.forceInteractive,
+      channelLinks,
     }),
   }
 }
@@ -675,7 +742,12 @@ function upsertTrackedDirectMessageEntry(
   state.entries.set(key, entry)
 }
 
-async function collectTrackedDirectMessageStateForUser(
+/**
+ * Every bot DM the app tracks for a person (call summaries, invites, prompts
+ * and the pinned welcome), each marked active or not. Active ones are kept by
+ * the cleanup sweep. Exported for tests.
+ */
+export async function collectTrackedDirectMessageStateForUser(
   userId: string,
   now: Date,
 ) {
@@ -688,6 +760,8 @@ async function collectTrackedDirectMessageStateForUser(
         },
         select: {
           providerUserId: true,
+          discordDmWelcomeChannelId: true,
+          discordDmWelcomeMessageId: true,
         },
       }),
       prisma.playIntent.findMany({
@@ -761,6 +835,14 @@ async function collectTrackedDirectMessageStateForUser(
     channelIds: new Set<string>(),
     entries: new Map<string, TrackedDirectMessageEntry>(),
   }
+
+  // The pinned welcome (discord-dm-welcome.ts) is always active, so no
+  // cleanup or sweep ever removes it.
+  upsertTrackedDirectMessageEntry(state, {
+    channelId: discordIdentity?.discordDmWelcomeChannelId ?? null,
+    messageId: discordIdentity?.discordDmWelcomeMessageId ?? null,
+    isActive: true,
+  })
 
   for (const summary of creatorSummaries) {
     upsertTrackedDirectMessageEntry(state, {
