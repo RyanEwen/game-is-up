@@ -1501,7 +1501,7 @@ export function buildPlayIntentDirectMessageEmbeds(
                 inline: false,
               },
             ]),
-        // The call's update log lives here, on the invite, newest first.
+        // The call's update log lives here, on the invite, newest last.
         {
           name: fieldName('Updates'),
           value: options.intentDetails?.updatesBox ?? null,
@@ -2587,7 +2587,7 @@ function buildCreatorPlayIntentSummaryEmbeds(
                   inline: false,
                 },
               ]),
-          // The call's update log lives here, on the summary, newest first.
+          // The call's update log lives here, on the summary, newest last.
           {
             name: fieldName('Updates'),
             value: updatesBox,

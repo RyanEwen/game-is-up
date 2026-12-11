@@ -274,9 +274,12 @@ function mentionActor(body: string, actor: PlayIntentUpdatesLogEntry['actor']) {
 const embedFieldValueLimit = 1024
 
 /**
- * The "Updates" list for the box under a call's picture: every update,
- * newest first, trimmed to fit one embed field with a count of the rest.
+ * The "Updates" list for the box under a call's picture, oldest at the top
+ * and newest at the bottom, the way a chat reads. A list too long for one
+ * embed field drops its oldest updates and counts them, but always keeps the
+ * "posted this call" line at the top, since it is how people reach the host.
  *
+ * @param entries The log, newest first, as the loaders return it.
  * @param options.useMentions Name whoever caused each update as a Discord
  *   mention (the default), as the box's Players list does. Pass false where
  *   that list names people plainly: a freshly delivered invite, and the
@@ -292,29 +295,33 @@ export function buildPlayIntentUpdatesBoxValue(
     return null
   }
 
-  const lines = entries.map((entry) =>
-    formatUpdateLine(entry, useMentions || Boolean(entry.alwaysMention)),
-  )
-  const kept: string[] = []
+  const toLine = (entry: PlayIntentUpdatesLogEntry) =>
+    formatUpdateLine(entry, useMentions || Boolean(entry.alwaysMention))
+  const postedLines = entries
+    .filter((entry) => entry.title === callPostedUpdateTitle)
+    .map(toLine)
+  const updateLines = entries
+    .filter((entry) => entry.title !== callPostedUpdateTitle)
+    .map(toLine)
 
-  for (const [index, line] of lines.entries()) {
-    const remaining = lines.length - index - 1
-    const moreLine = remaining > 0 ? `...and ${remaining} earlier` : ''
-    const candidate = [...kept, line].join('\n')
+  // The list showing only the `shownCount` newest updates.
+  const render = (shownCount: number) => {
+    const hiddenCount = updateLines.length - shownCount
 
-    // Leave room for the "...and N earlier" line if this is not the last.
-    if (
-      candidate.length + (moreLine ? moreLine.length + 1 : 0) >
-      embedFieldValueLimit
-    ) {
-      const hidden = lines.length - kept.length
-      return [...kept, `...and ${hidden} earlier`].join('\n')
-    }
-
-    kept.push(line)
+    return [
+      ...postedLines,
+      ...(hiddenCount > 0 ? [`...${hiddenCount} earlier`] : []),
+      ...updateLines.slice(0, shownCount).reverse(),
+    ].join('\n')
   }
 
-  return kept.join('\n')
+  let shownCount = updateLines.length
+
+  while (shownCount > 0 && render(shownCount).length > embedFieldValueLimit) {
+    shownCount -= 1
+  }
+
+  return render(shownCount)
 }
 
 /**
@@ -338,6 +345,9 @@ const respondCallToActionLine =
 /**
  * Renders the full log DM content from entries ordered newest-first. Exported
  * so the debug DM preview surfaces render exactly what the bot sends.
+ *
+ * Unlike the box, this lists newest first: the message's own text is its push
+ * notification, which is cut off, so the new update has to come at the top.
  *
  * The output is deliberately plain text (no `-#` subtext or other markdown):
  * every new log event re-sends this DM, and Android push notifications show

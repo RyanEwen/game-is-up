@@ -41,7 +41,7 @@ const entry = (title: string, body: string, timestampLabel: string) => ({
   timestampLabel,
 })
 
-test('the Updates list shows every update newest first: time, then emoji', () => {
+test('the Updates list reads like a chat, newest last: time, then emoji', () => {
   const value = buildPlayIntentUpdatesBoxValue([
     entry(
       '🎙 Someone joined the voice channel',
@@ -53,7 +53,7 @@ test('the Updates list shows every update newest first: time, then emoji', () =>
 
   assert.equal(
     value,
-    'Tue 7:45pm · 🎙 Mike joined voice.\nTue 7:12pm · ✅ Mike is in.',
+    'Tue 7:12pm · ✅ Mike is in.\nTue 7:45pm · 🎙 Mike joined voice.',
   )
 })
 
@@ -78,10 +78,10 @@ test('the Updates list mentions whoever caused each update, unless asked for pla
   assert.equal(
     buildPlayIntentUpdatesBoxValue([answered, renamed, noDiscord]),
     [
-      'Tue 7:12pm · ✅ <@1234> is interested.',
-      // A name changed since, or no Discord account: the line stays as written.
-      'Tue 7:10pm · ✅ Old Name is in.',
+      // No Discord account, or a name changed since: the line stays as written.
       'Tue 7:05pm · ✅ Alex is in.',
+      'Tue 7:10pm · ✅ Old Name is in.',
+      'Tue 7:12pm · ✅ <@1234> is interested.',
     ].join('\n'),
   )
   assert.equal(
@@ -105,7 +105,7 @@ test('the posted line mentions the host even where other names are plain', () =>
   // a link, so anyone invited can open their profile and message them.
   assert.equal(
     buildPlayIntentUpdatesBoxValue([answered, posted], { useMentions: false }),
-    'Fri 12:14pm · ✅ Sam is in.\nFri 11:50am · 📣 <@42> posted this call.',
+    'Fri 11:50am · 📣 <@42> posted this call.\nFri 12:14pm · ✅ Sam is in.',
   )
   // The fallback log message raises a push, so it stays plain throughout.
   assert.match(
@@ -118,7 +118,7 @@ test('an empty log has no Updates list at all', () => {
   assert.equal(buildPlayIntentUpdatesBoxValue([]), null)
 })
 
-test('a long log is trimmed to one embed field, counting the rest', () => {
+test('a long log drops its oldest updates, but keeps the posted line on top', () => {
   const entries = Array.from({ length: 40 }, (_, index) =>
     entry(
       '✅ Another player is interested',
@@ -126,11 +126,27 @@ test('a long log is trimmed to one embed field, counting the rest', () => {
       'Tue 7:12pm',
     ),
   )
-  const value = buildPlayIntentUpdatesBoxValue(entries)!
+  const posted = buildCallPostedUpdateEntry(
+    { displayName: 'Ryan', discordUserId: '42' },
+    new Date('2026-12-08T23:00:00Z'),
+    'America/Toronto',
+  )
+  const lines = buildPlayIntentUpdatesBoxValue([...entries, posted])!.split(
+    '\n',
+  )
+  const hiddenCount = Number(/^\.\.\.(\d+) earlier$/.exec(lines[1] ?? '')?.[1])
 
-  assert.ok(value.length <= 1024)
-  assert.match(value, /\.\.\.and \d+ earlier$/)
-  assert.ok(value.startsWith('Tue 7:12pm · ✅ Player number 0'))
+  assert.ok(lines.join('\n').length <= 1024)
+  assert.match(lines[0] ?? '', /<@42> posted this call\.$/)
+  // Every update is either listed or counted, and the newest comes last.
+  assert.equal(hiddenCount + lines.length - 2, entries.length)
+  assert.match(lines.at(-1) ?? '', /Player number 0 /)
+
+  // The host's own log has no posted line, so the count leads it.
+  assert.match(
+    buildPlayIntentUpdatesBoxValue(entries) ?? '',
+    /^\.\.\.\d+ earlier\n/,
+  )
 })
 
 test('list lines drop the call reference that notifications keep', () => {
@@ -149,7 +165,7 @@ test('list lines drop the call reference that notifications keep', () => {
   )
 
   assert.equal(
-    buildPlayIntentUpdatesBoxValue([late, launched]),
+    buildPlayIntentUpdatesBoxValue([launched, late]),
     [
       'Tue 7:30pm · ⏰ <@1234> is interested but about 15 minutes late.',
       'Tue 7:48pm · 🎮 Ryan just launched Helldivers 2.',

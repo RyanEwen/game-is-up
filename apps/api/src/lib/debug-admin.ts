@@ -240,7 +240,7 @@ function buildCreatorSummaryRevisions(
   },
   now: Date,
 ) {
-  // The host's own update log, newest first, as their summary's box lists it.
+  // The host's own update log, newest first, as the box builder takes it.
   const hostLogRows = intent.notifications
     .filter(
       (notification) =>

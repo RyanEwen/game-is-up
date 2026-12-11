@@ -137,13 +137,13 @@ export function InviteMessageMock({
               value: <DiscordChannel name="game-night" />,
             },
             {
-              // The update log lives here, newest first.
+              // The update log lives here, newest last.
               name: 'Updates',
               value: (
                 <>
-                  Fri 8:31pm · 🎙 Morgan joined the voice channel
+                  Fri 8:12pm · ✅ Sam is interested.
                   <br />
-                  Fri 8:12pm · ✅ Sam is in
+                  Fri 8:31pm · 🎙 Morgan just joined the voice channel.
                 </>
               ),
             },
