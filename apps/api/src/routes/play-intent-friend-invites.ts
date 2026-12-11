@@ -25,7 +25,7 @@ function handleInviteError(
   next: NextFunction,
 ) {
   if (error instanceof PlayIntentNotificationResponseError) {
-    response.status(error.statusCode).json({ error: error.message })
+    sendError(response, error.statusCode, error.message)
   } else if (error instanceof z.ZodError) {
     sendError(
       response,

@@ -10,17 +10,7 @@
 
 import { Router, type NextFunction, type Request, type Response } from 'express'
 import { z } from 'zod'
-import {
-  simulatorPreviewsRequestSchema,
-  simulatorPreviewsResponseSchema,
-  type SimulatedAutoPlayEntryWithAction,
-  type SimulatedLifecycleEntryWithAction,
-} from '@game-is-up/shared'
 import { buildDebugAdminSnapshot } from '../lib/debug-admin.js'
-import {
-  buildSimulatorAutoPlayPreviews,
-  buildSimulatorCallToPlayPreviews,
-} from '../lib/dm-simulator-previews.js'
 import {
   renderDebugComposerCallCard,
   renderDebugPlayIntentCallCard,
@@ -72,54 +62,6 @@ function sendCallCard(response: Response, png: Buffer | null) {
 }
 
 debugRouter.use(requireAdmin)
-
-/**
- * The DM lifecycle simulator's messages, drawn by the bot's own builders from
- * the scenario the page sends (no live rows are read or written).
- */
-debugRouter.post('/simulator/previews', async (request, response, next) => {
-  const parsed = simulatorPreviewsRequestSchema.safeParse(request.body)
-
-  if (!parsed.success) {
-    sendError(response, 400, 'Invalid simulator scenario.')
-    return
-  }
-
-  try {
-    const body = parsed.data
-
-    if (body.kind === 'call-to-play') {
-      const drawn = await buildSimulatorCallToPlayPreviews(
-        body.history satisfies SimulatedLifecycleEntryWithAction[],
-      )
-      response.json(
-        simulatorPreviewsResponseSchema.parse({
-          threads: [
-            { key: 'creator', messages: drawn.creatorMessages },
-            { key: 'audience', messages: drawn.audienceMessages },
-          ],
-          meta: drawn.meta,
-        }),
-      )
-      return
-    }
-
-    const drawn = await buildSimulatorAutoPlayPreviews(
-      body.history satisfies SimulatedAutoPlayEntryWithAction[],
-    )
-    response.json(
-      simulatorPreviewsResponseSchema.parse({
-        threads: [
-          { key: 'prompt', messages: drawn.promptMessages },
-          { key: 'created-call', messages: drawn.createdCallMessages },
-        ],
-        meta: drawn.meta,
-      }),
-    )
-  } catch (error) {
-    next(error)
-  }
-})
 
 debugRouter.get('/admin', async (_request, response, next) => {
   try {

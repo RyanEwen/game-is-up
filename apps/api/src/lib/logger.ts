@@ -131,3 +131,24 @@ export const logger = {
   error: (message: string, fields?: LogFields) =>
     emit('error', message, fields),
 }
+
+/**
+ * A request path safe to log (LOG-6): segments that identify something become `:id` (a UUID, or
+ * a share token: 16 or more URL-safe characters including a digit, capital or underscore, which
+ * random tokens have and route names such as `invitable-server-members` do not); the query
+ * string is dropped.
+ */
+export function redactPathIdentifiers(path: string): string {
+  return path
+    .split('?')[0]!
+    .split('/')
+    .map((segment) =>
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        segment,
+      ) ||
+      (/^[A-Za-z0-9_-]{16,}$/.test(segment) && /[0-9A-Z_]/.test(segment))
+        ? ':id'
+        : segment,
+    )
+    .join('/')
+}

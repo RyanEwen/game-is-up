@@ -28,7 +28,7 @@ export const scopeSlugByScope: Record<PlayIntentScope, PlayIntentNotifyScope> =
 export const scopeLabels: Record<PlayIntentScope, string> = {
   [PlayIntentScope.FRIENDS_ONLY]: 'Friends only',
   [PlayIntentScope.MUTUAL_FRIENDS]: 'Anyone in your network',
-  [PlayIntentScope.SPECIFIC_FRIENDS]: 'Specific friends',
+  [PlayIntentScope.SPECIFIC_FRIENDS]: 'Specific people',
   [PlayIntentScope.SPECIFIC_FRIENDS_LIST]: 'Friends list',
   [PlayIntentScope.SPECIFIC_DISCORD_SERVER]: 'Specific Discord servers',
 }
@@ -68,6 +68,7 @@ export function buildComposerPlayIntentRequest(
     | 'gameIds'
     | 'notifyScope'
     | 'targetDiscordServerIds'
+    | 'targetDiscordUserIds'
     | 'targetUserIds'
     | 'targetFriendsListId'
     | 'title'
@@ -92,6 +93,10 @@ export function buildComposerPlayIntentRequest(
     targetUserIds:
       draft.notifyScope === PlayIntentScope.SPECIFIC_FRIENDS
         ? draft.targetUserIds
+        : [],
+    targetDiscordUserIds:
+      draft.notifyScope === PlayIntentScope.SPECIFIC_FRIENDS
+        ? draft.targetDiscordUserIds
         : [],
     targetFriendsListId:
       draft.notifyScope === PlayIntentScope.SPECIFIC_FRIENDS_LIST

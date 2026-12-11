@@ -14,6 +14,8 @@ export type PlayIntentPlayer = {
   avatarUrl: string | null
   status: 'interested' | 'late' | 'pass' | 'waiting'
   runningLateMinutes?: number | null
+  /** A short note under the name, for example that they are not on Game's Up! yet. */
+  caption?: string
 }
 
 /**

@@ -103,10 +103,12 @@ const composerSteps: React.ComponentProps<typeof ComposerStepMock>[] = [
   {
     sample: 'composer-audience',
     title: 'Post a call to play: Audience',
-    guidance: "Only the friends you choose, even if they don't have the games.",
+    guidance:
+      "Only the people you choose (friends, or people on this server), even if they don't have the games.",
     controls: [
-      { select: 'Specific friends (current), pick to continue' },
+      { select: 'Specific people (current), pick to continue' },
       { select: 'Choose which friends should see this call' },
+      { select: "Add people from this server who aren't on Game's Up!" },
       {
         buttons: [
           { label: 'Back: Games', style: 'secondary' },
@@ -550,6 +552,24 @@ export function GettingStartedGuide({
             each step. Picking from a step&apos;s list moves you on to the next
             step; <strong>Next</strong> keeps a choice as it is.
           </Typography>
+          <GuideTip>
+            Want someone who isn&apos;t on Game&apos;s Up! yet? Choose{' '}
+            <strong>Specific people</strong> and pick them under{' '}
+            <strong>On your servers</strong> (in Discord, from the member picker
+            when you post from a server). They get the call by DM, and answering
+            signs them in with Discord. Up to 15 per call. People playing one of
+            your picked games right now are listed first.
+          </GuideTip>
+          <GuideTip>
+            Want it open-ended? On the Voice step, tick{' '}
+            <strong>Anyone with the link can join</strong>, then copy the link
+            from the call&apos;s page into your group chat. Anyone who opens it
+            signs in with Discord and picks an answer, up to 50 people. The link
+            shows the call&apos;s card when pasted, and{' '}
+            <strong>Post in a Discord channel</strong> on the call&apos;s page
+            (or <strong>Post in a channel</strong> on your summary DM) has the
+            bot post it for you.
+          </GuideTip>
         </GuideStep>
 
         <GuideStep

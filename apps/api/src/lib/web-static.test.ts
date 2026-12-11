@@ -97,3 +97,40 @@ test('a path names a file only when its last segment has an extension', () => {
     false,
   )
 })
+
+test('a route with head tags gets them in the shell; a failing hook serves the plain shell', async (context) => {
+  const distDir = await mkdtemp(path.join(tmpdir(), 'giu-web-dist-'))
+  context.after(() => rm(distDir, { recursive: true, force: true }))
+  await writeFile(
+    path.join(distDir, 'index.html'),
+    '<!doctype html><html><head><title>App</title></head><body>shell</body></html>',
+  )
+
+  const app = express()
+  serveWebApp(app, distDir, {
+    headTagsForRoute: async (request) => {
+      if (request.path === '/broken') {
+        throw new Error('boom')
+      }
+
+      return request.path === '/join/abc'
+        ? '<meta property="og:title" content="Call" />'
+        : null
+    },
+  })
+  const server = app.listen(0)
+  context.after(() => server.close())
+  const { port } = server.address() as AddressInfo
+  const get = async (urlPath: string) =>
+    (await fetch(`http://127.0.0.1:${port}${urlPath}`)).text()
+
+  assert.match(
+    await get('/join/abc'),
+    /<meta property="og:title" content="Call" \/><\/head>/,
+  )
+  assert.doesNotMatch(await get('/network'), /og:title/)
+
+  const broken = await get('/broken')
+  assert.match(broken, /shell/)
+  assert.doesNotMatch(broken, /og:title/)
+})

@@ -928,8 +928,9 @@ export function useDashboardApp() {
         variant="soft"
         sx={{
           p: 3,
-          border: '1px solid #272f3c',
-          backgroundColor: '#0b1220',
+          border: '1px solid',
+          borderColor: 'neutral.outlinedBorder',
+          bgcolor: 'background.level1',
         }}
       >
         <Stack spacing={1.5}>
@@ -975,9 +976,26 @@ export function useDashboardApp() {
             {!inviterAlreadyFriend && latestInviteAttribution.inviterUserId ? (
               <Button
                 color="primary"
-                onClick={() => window.location.assign('/friends')}
+                loading={
+                  friendPendingId === latestInviteAttribution.inviterUserId
+                }
+                onClick={() => {
+                  const inviterUserId = latestInviteAttribution.inviterUserId
+
+                  if (inviterUserId) {
+                    void handleToggleFriend({
+                      id: inviterUserId,
+                      displayName:
+                        latestInviteAttribution.inviterDisplayName ??
+                        'Your inviter',
+                      friendEligible: true,
+                    })
+                  }
+                }}
               >
-                Open friends
+                {latestInviteAttribution.inviterDisplayName
+                  ? `Add ${latestInviteAttribution.inviterDisplayName} as a friend`
+                  : 'Add them as a friend'}
               </Button>
             ) : null}
             {!hasLibraryEntries ? (

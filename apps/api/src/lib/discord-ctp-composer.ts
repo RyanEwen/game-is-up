@@ -38,7 +38,9 @@ import {
   type ModalActionRowComponentBuilder,
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
+  type UserSelectMenuInteraction,
   StringSelectMenuBuilder,
+  UserSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
 } from 'discord.js'
 import {
@@ -51,9 +53,12 @@ import {
   type DiscordCtpComposerDraft,
 } from '../generated/prisma/client.js'
 import {
+  describePendingCallInviteSkipReason,
+  maximumPendingCallInviteCount,
   maximumPlayIntentGameSelectionCount,
   maximumPlayIntentNoteLength,
   normalizePlayIntentNote,
+  type PendingCallInviteResult,
   type PlayIntentNotifyScope,
 } from '@game-is-up/shared'
 import { getDiscordBotRest } from './discord-bot-runtime.js'
@@ -188,7 +193,7 @@ const scopeDescriptions: Record<PlayIntentScope, string> = {
   [PlayIntentScope.MUTUAL_FRIENDS]:
     'Anyone in your network, plus your friends, where there are matching games.',
   [PlayIntentScope.SPECIFIC_FRIENDS]:
-    "Only the friends you choose, even if they don't have the games.",
+    "Only the people you choose (friends, or people on this server), even if they don't have the games.",
   [PlayIntentScope.SPECIFIC_FRIENDS_LIST]:
     "Only the friends in the list you choose, even if they don't have the games.",
   [PlayIntentScope.SPECIFIC_DISCORD_SERVER]:
@@ -210,7 +215,8 @@ export function isCtpComposerCustomId(customId: string) {
 
 /** Modal actions must reserve the initial interaction response for showModal. */
 export function ctpComposerInteractionOpensModal(
-  interaction: ButtonInteraction | StringSelectMenuInteraction,
+  interaction:
+    ButtonInteraction | StringSelectMenuInteraction | UserSelectMenuInteraction,
 ) {
   const action = composerAction(interaction.customId)
   return (
@@ -467,7 +473,10 @@ async function buildAudienceSummary(draft: DiscordCtpComposerDraft) {
   const scopeLabel = scopeLabels[draft.notifyScope]
 
   if (draft.notifyScope === PlayIntentScope.SPECIFIC_FRIENDS) {
-    if (draft.targetUserIds.length === 0) {
+    if (
+      draft.targetUserIds.length === 0 &&
+      draft.targetDiscordUserIds.length === 0
+    ) {
       return `${scopeLabel} (none chosen yet)`
     }
 
@@ -486,8 +495,19 @@ async function buildAudienceSummary(draft: DiscordCtpComposerDraft) {
       .sort((left, right) => left.localeCompare(right))
     const visible = names.slice(0, 6)
     const overflow = names.length - visible.length
+    const notOnApp = draft.targetDiscordUserIds.length
+    const notOnAppLabel =
+      notOnApp > 0
+        ? `${notOnApp} ${notOnApp === 1 ? 'person' : 'people'} not on Game's Up! yet`
+        : null
+    const parts = [
+      visible.length > 0
+        ? `${visible.join(', ')}${overflow > 0 ? ` +${overflow} more` : ''}`
+        : null,
+      notOnAppLabel,
+    ].filter(Boolean)
 
-    return `${scopeLabel}: ${visible.join(', ')}${overflow > 0 ? ` +${overflow} more` : ''}`
+    return `${scopeLabel}: ${parts.join(', plus ')}`
   }
 
   if (draft.notifyScope === PlayIntentScope.SPECIFIC_FRIENDS_LIST) {
@@ -648,9 +668,10 @@ function collectDraftIssues(draft: DiscordCtpComposerDraft) {
 
   if (
     draft.notifyScope === PlayIntentScope.SPECIFIC_FRIENDS &&
-    draft.targetUserIds.length === 0
+    draft.targetUserIds.length === 0 &&
+    draft.targetDiscordUserIds.length === 0
   ) {
-    issues.push('Choose at least one friend (Audience).')
+    issues.push('Choose at least one person (Audience).')
   }
 
   if (
@@ -960,6 +981,12 @@ export async function renderComposerView(
         loadFriendsListOptions(user.id),
         loadServerOptions(user.id),
       ])
+      // Members of the server the composer was opened in can be picked only when that server is
+      // in the sender's network (selected, with the bot), which is what the save checks too.
+      const canPickServerMembers = Boolean(
+        draft.sourceServerId &&
+        serverOptions.some((server) => server.id === draft.sourceServerId),
+      )
       const availableScopes = [
         PlayIntentScope.MUTUAL_FRIENDS,
         PlayIntentScope.SPECIFIC_DISCORD_SERVER,
@@ -967,8 +994,9 @@ export async function renderComposerView(
         PlayIntentScope.SPECIFIC_FRIENDS,
         PlayIntentScope.SPECIFIC_FRIENDS_LIST,
       ].filter((scope) => {
+        // In a server, specific people can also be picked from its members.
         if (scope === PlayIntentScope.SPECIFIC_FRIENDS) {
-          return friendOptions.length > 0
+          return friendOptions.length > 0 || canPickServerMembers
         }
 
         if (scope === PlayIntentScope.SPECIFIC_FRIENDS_LIST) {
@@ -1045,6 +1073,31 @@ export async function renderComposerView(
         if (pageCount > 1) {
           components.push(buildPageRow('friends', page, pageCount))
         }
+      }
+
+      // Composed in a server: anyone on it can be picked with Discord's own member picker. People
+      // not on Game's Up! yet get a DM invite when the call is posted.
+      if (
+        draft.notifyScope === PlayIntentScope.SPECIFIC_FRIENDS &&
+        canPickServerMembers
+      ) {
+        const peopleSelect = new UserSelectMenuBuilder()
+          .setCustomId(`${composerCustomIdPrefix}select:people`)
+          .setPlaceholder(
+            "Add people from this server who aren't on Game's Up!",
+          )
+          .setMinValues(0)
+          .setMaxValues(maximumPendingCallInviteCount)
+
+        if (draft.targetDiscordUserIds.length > 0) {
+          peopleSelect.setDefaultUsers(draft.targetDiscordUserIds)
+        }
+
+        components.push(
+          new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+            peopleSelect,
+          ),
+        )
       }
 
       if (
@@ -1360,11 +1413,27 @@ function buildClosedView(
  * answers, in the creator's timezone) when it renders, otherwise the text
  * summary with cover art.
  */
+/** Lines for the sender about invites to people not on Game's Up! yet. */
+function describePendingInvitesForSender(result: PendingCallInviteResult) {
+  return [
+    ...(result.sentCount > 0
+      ? [
+          `${result.sentCount} ${result.sentCount === 1 ? 'person' : 'people'} not on Game's Up! yet got a DM invite.`,
+        ]
+      : []),
+    ...result.skipped.map(
+      (skip) =>
+        `${skip.displayName} ${describePendingCallInviteSkipReason(skip.reason)}.`,
+    ),
+  ]
+}
+
 async function buildPostedView(
   draft: DiscordCtpComposerDraft,
   user: ComposerUser,
   notifiedFriendCount: number,
   playIntentId: string | null,
+  pendingInvites: PendingCallInviteResult = { sentCount: 0, skipped: [] },
 ): Promise<ComposerView> {
   // The call is already posted: a failed card load must not turn the
   // confirmation into an error, so it falls back to the text summary.
@@ -1400,7 +1469,10 @@ async function buildPostedView(
         blocks: [
           {
             kind: 'text',
-            text: `${notifiedFriendCount} ${notifiedFriendCount === 1 ? 'person was' : 'people were'} notified. Responses show up in the app and in your Game's Up! DMs.`,
+            text: [
+              `${notifiedFriendCount} ${notifiedFriendCount === 1 ? 'person was' : 'people were'} notified. Responses show up in the app and in your Game's Up! DMs.`,
+              ...describePendingInvitesForSender(pendingInvites),
+            ].join('\n'),
           },
           { kind: 'divider' },
           ...summaryBlocks,
@@ -1820,8 +1892,67 @@ async function advanceDraftStep(draft: DiscordCtpComposerDraft) {
   return nextStep ? updateDraft(draft.id, { step: nextStep }) : draft
 }
 
+/**
+ * Sort the people picked with Discord's member picker: friends on Game's Up! join the friend
+ * picks, people not on Game's Up! yet become pending invites (at most
+ * `maximumPendingCallInviteCount`), and app users who are not friends are named back to the
+ * sender. Bots and the sender are ignored.
+ */
+async function splitPickedServerMembers(
+  userId: string,
+  senderDiscordUserId: string,
+  pickedUsers: Array<{
+    id: string
+    bot: boolean
+    username: string
+    globalName: string | null
+  }>,
+) {
+  const people = pickedUsers.filter(
+    (picked) => !picked.bot && picked.id !== senderDiscordUserId,
+  )
+  const [identities, friendOptions] = await Promise.all([
+    prisma.userIdentity.findMany({
+      where: {
+        provider: AuthProvider.DISCORD,
+        providerUserId: { in: people.map((picked) => picked.id) },
+      },
+      select: { providerUserId: true, userId: true },
+    }),
+    loadFriendOptions(userId),
+  ])
+  const appUserIdByDiscordId = new Map(
+    identities.map((identity) => [identity.providerUserId, identity.userId]),
+  )
+  const friendIds = new Set(friendOptions.map((friend) => friend.id))
+  const friendUserIds: string[] = []
+  const notOnAppDiscordUserIds: string[] = []
+  const skippedNames: string[] = []
+
+  for (const picked of people) {
+    const appUserId = appUserIdByDiscordId.get(picked.id)
+
+    if (!appUserId) {
+      notOnAppDiscordUserIds.push(picked.id)
+    } else if (friendIds.has(appUserId)) {
+      friendUserIds.push(appUserId)
+    } else {
+      skippedNames.push(picked.globalName ?? picked.username)
+    }
+  }
+
+  return {
+    friendUserIds,
+    notOnAppDiscordUserIds: notOnAppDiscordUserIds.slice(
+      0,
+      maximumPendingCallInviteCount,
+    ),
+    skippedNames,
+  }
+}
+
 export async function handleCtpComposerSelectInteraction(
-  interaction: StringSelectMenuInteraction,
+  interaction: StringSelectMenuInteraction | UserSelectMenuInteraction,
 ) {
   try {
     const action = composerAction(interaction.customId)
@@ -1912,6 +2043,29 @@ export async function handleCtpComposerSelectInteraction(
       }
 
       stepComplete = merged.length > 0 && pageCount === 1
+    } else if (action === 'select:people' && interaction.isUserSelectMenu()) {
+      const picked = await splitPickedServerMembers(
+        user.id,
+        interaction.user.id,
+        [...interaction.users.values()],
+      )
+
+      updatedDraft = await updateDraft(draft.id, {
+        targetDiscordUserIds: picked.notOnAppDiscordUserIds,
+        targetUserIds: [
+          ...new Set([...draft.targetUserIds, ...picked.friendUserIds]),
+        ],
+      })
+
+      if (picked.skippedNames.length > 0) {
+        notice = {
+          severity: 'info',
+          message: `${picked.skippedNames.join(', ')} ${picked.skippedNames.length === 1 ? 'is' : 'are'} already on Game's Up!. Add them as friends to pick them here.`,
+        }
+      }
+
+      // Friends can still be picked on this step, so it waits for Next.
+      stepComplete = false
     } else if (action === 'select:friends-list') {
       updatedDraft = await updateDraft(draft.id, {
         targetFriendsListId: interaction.values[0] ?? null,
@@ -2311,6 +2465,7 @@ async function postDraft(
         user,
         response.notifiedFriendCount,
         response.activeIntent?.id ?? null,
+        response.pendingInvites,
       ),
     )
   } catch (error) {
@@ -2342,6 +2497,7 @@ async function respondWithComposerFailure(
   interaction:
     | ButtonInteraction
     | StringSelectMenuInteraction
+    | UserSelectMenuInteraction
     | ModalSubmitInteraction
     | ChatInputCommandInteraction,
 ) {

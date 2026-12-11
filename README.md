@@ -23,7 +23,7 @@ Game's Up! is for groups of friends who play together and organise it on Discord
 ## Features
 
 - **Shared libraries:** add the games you play, by search or by importing from Steam, and see which friends own and want to play the same ones.
-- **Calls to play:** pick one to five games, a time (now or later) and an audience, and the Discord bot invites exactly the friends who can join.
+- **Calls to play:** pick one to five games, a time (now or later) and an audience, and the Discord bot invites exactly the friends who can join. You can also invite people from your Discord servers who are not on Game's Up! yet, or share a link anyone can join from.
 - **One-tap answers in Discord:** recipients answer "I'm interested", "Can't make it" or "I'll be late" from the message itself, and one running updates message per call keeps everyone current without a flood of pings.
 - **Calls as pictures:** every call to play arrives in Discord as an image with cover art, the time in your own timezone, the note and everyone's answers, kept up to date as people respond.
 - **Guides with pictures:** a [getting started guide](https://gamesup.app/getting-started) for players and a [server setup guide](https://gamesup.app/server-setup) for admins.

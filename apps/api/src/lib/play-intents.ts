@@ -87,6 +87,13 @@ import {
   provisionPlayIntentDiscordSpaceByPlayIntentId,
 } from './play-intent-discord-spaces.js'
 import { prisma } from './prisma.js'
+import { createShareToken } from './play-intent-share-links.js'
+import { buildClientCallLinkUrl } from './play-intent-urls.js'
+import {
+  loadPendingInviteesByPlayIntentId,
+  recordPendingInviteCallEvent,
+  syncPlayIntentPendingInvites,
+} from './play-intent-pending-invites.js'
 import {
   formatPlayIntentDurationLabel,
   formatPlayIntentTimeLabel,
@@ -144,6 +151,16 @@ const activePlayIntentInclude = {
       inviteUrl: true,
       deleteAfter: true,
       lastSyncError: true,
+    },
+  },
+  pendingInvites: {
+    select: {
+      discordUserId: true,
+      displayName: true,
+      avatarUrl: true,
+    },
+    orderBy: {
+      createdAt: 'asc',
     },
   },
   _count: {
@@ -655,6 +672,7 @@ function serializeActivePlayIntent(
   intent: {
     id: string
     allowParticipantInvites: boolean
+    shareToken: string | null
     headline: string
     note: string
     voiceChannelId: string | null
@@ -691,6 +709,11 @@ function serializeActivePlayIntent(
         avatarUrl: string | null
       }
     }[]
+    pendingInvites: {
+      discordUserId: string
+      displayName: string
+      avatarUrl: string | null
+    }[]
     _count: { notifications: number }
   },
   interestedUsers: Array<{
@@ -719,7 +742,15 @@ function serializeActivePlayIntent(
         avatarUrl: toClientAvatarUrl(entry.friendUser.avatarUrl),
       }))
       .sort((left, right) => left.displayName.localeCompare(right.displayName)),
+    pendingInvitees: intent.pendingInvites.map((invite) => ({
+      discordUserId: invite.discordUserId,
+      displayName: invite.displayName,
+      avatarUrl: toClientAvatarUrl(invite.avatarUrl),
+    })),
     targetFriendsListId: intent.targetFriendsListId,
+    shareLinkUrl: intent.shareToken
+      ? buildClientCallLinkUrl(intent.shareToken)
+      : null,
     platforms: intent.platforms
       .map((platform) => platform.platformLabel)
       .sort((left, right) => left.localeCompare(right)),
@@ -2004,19 +2035,12 @@ export async function upsertCurrentPlayIntent(
       : null
   const targetedFriends =
     payload.notifyScope === 'specific-friends'
-      ? normalizedTargetUserIds.map((targetUserId) => {
-          const matchedFriend = explicitFriendUsers.find(
-            (friend) => friend.id === targetUserId,
-          )
-
-          if (!matchedFriend) {
-            throw new PlayIntentValidationError(
-              'Only people you already added as friends can be chosen for a specific-friends call to play.',
-            )
-          }
-
-          return matchedFriend
-        })
+      ? await resolveSpecificPeopleTargets(
+          userId,
+          normalizedTargetUserIds,
+          explicitFriendUsers,
+          payload.playIntentId ?? null,
+        )
       : payload.notifyScope === 'friends-list' && targetFriendsListId
         ? await resolveFriendsListTargetedFriends(
             userId,
@@ -2033,10 +2057,18 @@ export async function upsertCurrentPlayIntent(
 
   if (
     payload.notifyScope === 'specific-friends' &&
-    targetedFriends.length === 0
+    targetedFriends.length === 0 &&
+    (payload.targetDiscordUserIds ?? []).length === 0 &&
+    !(
+      payload.targetDiscordUserIds === undefined &&
+      payload.playIntentId &&
+      (await prisma.playIntentPendingInvite.count({
+        where: { playIntentId: payload.playIntentId },
+      })) > 0
+    )
   ) {
     throw new PlayIntentValidationError(
-      'Choose at least one friend for a specific-friends call to play.',
+      'Choose at least one person for a specific-people call to play.',
     )
   }
 
@@ -2377,15 +2409,22 @@ export async function upsertCurrentPlayIntent(
     requiresFreshResponse: boolean
   }> = []
 
+  // The share link's token: decided under the call lock when editing, fresh when creating.
+  let shareToken = resolveShareToken(payload.shareLinkEnabled, null)
+
   await prisma.$transaction(async (transaction) => {
     if (editingPlayIntentId) {
       await transaction.$queryRaw`SELECT "id" FROM "PlayIntent" WHERE "id" = ${editingPlayIntentId} FOR UPDATE`
       const lockedIntent = await transaction.playIntent.findUniqueOrThrow({
         where: { id: editingPlayIntentId },
-        select: { allowParticipantInvites: true },
+        select: { allowParticipantInvites: true, shareToken: true },
       })
       allowParticipantInvites =
         payload.allowParticipantInvites ?? lockedIntent.allowParticipantInvites
+      shareToken = resolveShareToken(
+        payload.shareLinkEnabled,
+        lockedIntent.shareToken,
+      )
       const latestNotifications = await transaction.notification.findMany({
         where: {
           playIntentId: editingPlayIntentId,
@@ -2444,6 +2483,7 @@ export async function upsertCurrentPlayIntent(
           selectionMode: toPrismaSelectionMode(payload.selectionMode),
           headline,
           allowParticipantInvites,
+          shareToken,
           note,
           voiceChannelId: payload.voiceChannelId ?? null,
           voiceChannelName: payload.voiceChannelName ?? null,
@@ -2492,6 +2532,7 @@ export async function upsertCurrentPlayIntent(
           selectionMode: toPrismaSelectionMode(payload.selectionMode),
           headline,
           allowParticipantInvites,
+          shareToken,
           note,
           voiceChannelId: payload.voiceChannelId ?? null,
           voiceChannelName: payload.voiceChannelName ?? null,
@@ -2946,6 +2987,31 @@ export async function upsertCurrentPlayIntent(
     }
   }
 
+  // People already invited who are not on Game's Up! yet get the change as an Updates line, like
+  // members. Recorded before the sync below, so only people invited before this edit get it.
+  if (activeIntentId && existingIntent && updatedFields.length > 0) {
+    await recordPendingInviteCallEvent({
+      playIntentId: activeIntentId,
+      title: callChangedCallEventTitle,
+      body: buildCallChangedCallEventBody(
+        sender.displayName,
+        updatedFields.map(formatPlayIntentUpdatedFieldChange),
+        false,
+      ),
+    })
+  }
+
+  // People not on Game's Up! yet: invite the new ones, withdraw the removed ones and refresh the
+  // rest. After the ordinary invites, so the cards they get already list everyone.
+  const pendingInvites = activeIntentId
+    ? await syncPlayIntentPendingInvites({
+        playIntentId: activeIntentId,
+        senderUserId: userId,
+        targetDiscordUserIds: payload.targetDiscordUserIds,
+        isSpecificPeopleCall: payload.notifyScope === 'specific-friends',
+      })
+    : { sentCount: 0, skipped: [] }
+
   if (activeIntentId && !options.skipCreatorSummarySync) {
     await syncCreatorPlayIntentSummaryMessages([activeIntentId])
   }
@@ -2956,10 +3022,118 @@ export async function upsertCurrentPlayIntent(
     )
   }
 
+  if (activeIntentId) {
+    const pendingInvitees = await loadPendingInviteesByPlayIntentId([
+      activeIntentId,
+    ])
+    activeIntent = {
+      ...activeIntent,
+      pendingInvitees: pendingInvitees.get(activeIntentId) ?? [],
+    }
+  }
+
   publishPlayIntentInvalidation()
 
   return {
     activeIntent,
     notifiedFriendCount: deliveredNotificationCount,
+    pendingInvites,
   }
+}
+
+/**
+ * The people on Game's Up! picked for a specific-people call: the sender's friends, plus
+ * server-mates who share a network server with them (and so already see each other in Discover)
+ * but are not friends, plus, when editing, anyone the call already targets (for example someone
+ * who joined from a pending invite and is not in either group). Anyone else is refused; a
+ * non-friend who muted the sender is left out quietly.
+ */
+async function resolveSpecificPeopleTargets(
+  userId: string,
+  targetUserIds: string[],
+  friendUsers: Array<{
+    id: string
+    handle: string
+    displayName: string
+    avatarUrl: string | null
+  }>,
+  editingPlayIntentId: string | null,
+) {
+  const friendById = new Map(friendUsers.map((friend) => [friend.id, friend]))
+  const otherIds = targetUserIds.filter(
+    (targetUserId) => !friendById.has(targetUserId),
+  )
+  const serverMateById = new Map<string, (typeof friendUsers)[number]>()
+  // Picked people who muted the sender are dropped quietly, so a mute never reveals itself and
+  // never blocks the sender's later edits.
+  const mutedTargetIds = new Set<string>()
+
+  if (otherIds.length > 0) {
+    const [networkUserIds, mutes, currentTargets] = await Promise.all([
+      getMutualDiscoveryAudienceUserIds(userId),
+      prisma.playIntentMute.findMany({
+        where: { mutedUserId: userId, userId: { in: otherIds } },
+        select: { userId: true },
+      }),
+      editingPlayIntentId
+        ? prisma.playIntentTargetFriend.findMany({
+            where: {
+              playIntentId: editingPlayIntentId,
+              playIntent: { userId },
+            },
+            select: { friendUserId: true },
+          })
+        : Promise.resolve([]),
+    ])
+    const allowedIds = new Set([
+      ...networkUserIds,
+      ...currentTargets.map((target) => target.friendUserId),
+    ])
+
+    for (const mute of mutes) {
+      allowedIds.delete(mute.userId)
+      mutedTargetIds.add(mute.userId)
+    }
+
+    const serverMates = await prisma.user.findMany({
+      where: {
+        id: { in: otherIds.filter((otherId) => allowedIds.has(otherId)) },
+      },
+      select: { id: true, handle: true, displayName: true, avatarUrl: true },
+    })
+
+    for (const serverMate of serverMates) {
+      serverMateById.set(serverMate.id, serverMate)
+    }
+  }
+
+  return targetUserIds
+    .filter((targetUserId) => !mutedTargetIds.has(targetUserId))
+    .map((targetUserId) => {
+      const person =
+        friendById.get(targetUserId) ?? serverMateById.get(targetUserId)
+
+      if (!person) {
+        throw new PlayIntentValidationError(
+          'Pick your friends, or people who share one of your network servers.',
+        )
+      }
+
+      return person
+    })
+}
+
+/**
+ * The call's share token after a save: unchanged when the request leaves the setting out, a new
+ * token when the link is turned on and has none, kept when it is already on, and null when off.
+ */
+function resolveShareToken(
+  shareLinkEnabled: boolean | undefined,
+  currentToken: string | null,
+) {
+  if (shareLinkEnabled === undefined) {
+    return currentToken
+  }
+
+  return shareLinkEnabled ? (currentToken ?? createShareToken()) : null
 }

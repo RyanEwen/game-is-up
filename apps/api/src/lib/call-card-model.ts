@@ -116,17 +116,32 @@ function timeParts(date: Date, timezoneId: string) {
   }
 }
 
+/** The zone's short name at that moment ("EST", "GMT+1"), so a reader in another zone can tell. */
+function zoneAbbreviation(date: Date, timezoneId: string) {
+  return (
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: timezoneId,
+      timeZoneName: 'short',
+    })
+      .formatToParts(date)
+      .find((entry) => entry.type === 'timeZoneName')?.value ?? ''
+  )
+}
+
 /**
  * The When block for a call.
  *
  * @param startsAt Scheduled start, or null for a draft that starts when posted.
  * @param durationMinutes How long the call stays live.
  * @param timezoneId The viewer's timezone; times are fixed in it.
+ * @param options.labelTimezone Name the zone after the end time. For a viewer whose own zone is
+ *   unknown (someone not on Game's Up! yet), whose card is drawn in the sender's zone instead.
  */
 export function buildCallCardWhen(
   startsAt: Date | null,
   durationMinutes: number,
   timezoneId: string | null | undefined,
+  options: { labelTimezone?: boolean } = {},
 ): CallCardWhen {
   const zone = normalizeTimezoneId(timezoneId) ?? 'Etc/UTC'
 
@@ -139,18 +154,19 @@ export function buildCallCardWhen(
   }
 
   const start = timeParts(startsAt, zone)
-  const end = timeParts(
-    new Date(startsAt.getTime() + durationMinutes * 60 * 1000),
-    zone,
-  )
+  const endsAt = new Date(startsAt.getTime() + durationMinutes * 60 * 1000)
+  const end = timeParts(endsAt, zone)
+  const zoneSuffix = options.labelTimezone
+    ? ` ${zoneAbbreviation(endsAt, zone)}`.trimEnd()
+    : ''
 
   return {
     eyebrow: start.weekday.toUpperCase(),
     headline: start.time,
     details: [
       end.date === start.date
-        ? `until ${end.time}`
-        : `until ${end.weekday.slice(0, 3)} ${end.time}`,
+        ? `until ${end.time}${zoneSuffix}`
+        : `until ${end.weekday.slice(0, 3)} ${end.time}${zoneSuffix}`,
       start.date,
     ],
   }

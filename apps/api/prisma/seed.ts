@@ -60,6 +60,8 @@ async function main() {
   await prisma.$transaction([
     prisma.report.deleteMany(),
     prisma.discordAutoPlayPrompt.deleteMany(),
+    prisma.discordCallInviteSend.deleteMany(),
+    prisma.discordInviteSenderOptOut.deleteMany(),
     prisma.notification.deleteMany(),
     prisma.playIntentPlatform.deleteMany(),
     prisma.playIntentGame.deleteMany(),
@@ -639,6 +641,16 @@ async function main() {
       },
       targetFriends: {
         create: [{ friendUserId: viewer.id }, { friendUserId: mira.id }],
+      },
+      // Someone Noa picked who is not on Game's Up! yet (a made-up Discord id).
+      pendingInvites: {
+        create: [
+          {
+            inviterUserId: noa.id,
+            discordUserId: '100000000000000001',
+            displayName: 'Robin (not on the app yet)',
+          },
+        ],
       },
     },
   })

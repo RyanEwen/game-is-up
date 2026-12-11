@@ -15,6 +15,7 @@ import {
   FriendValidationError,
 } from '../lib/friends.js'
 import { requireSignedInUserId } from '../lib/route-auth.js'
+import { sendError } from '../lib/http-error.js'
 
 const friendParamsSchema = z.object({
   userId: z.uuid(),
@@ -37,7 +38,7 @@ friendsRouter.post('/:userId', async (request, response, next) => {
     response.status(204).send()
   } catch (error) {
     if (error instanceof FriendValidationError) {
-      response.status(error.status).json({ error: error.message })
+      sendError(response, error.status, error.message)
       return
     }
     next(error)
@@ -59,7 +60,7 @@ friendsRouter.delete('/:userId', async (request, response, next) => {
     response.status(204).send()
   } catch (error) {
     if (error instanceof FriendValidationError) {
-      response.status(error.status).json({ error: error.message })
+      sendError(response, error.status, error.message)
       return
     }
     next(error)

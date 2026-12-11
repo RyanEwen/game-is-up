@@ -12,8 +12,38 @@ import type { CardMessage } from './discord-card.js'
 import { cardsOf, controlIdsOf } from '../test-utils/discord-card-view.js'
 
 const optedOutIds = new Set<string>()
+const senderOptOuts = new Set<string>()
 
 globalThis.__gameIsUpPrisma__ = {
+  discordInviteSenderOptOut: {
+    findMany: async (args: {
+      where: { discordUserId: { in: string[] }; senderDiscordUserId: string }
+    }) =>
+      args.where.discordUserId.in
+        .filter((id) =>
+          senderOptOuts.has(`${id}:${args.where.senderDiscordUserId}`),
+        )
+        .map((discordUserId) => ({ discordUserId })),
+    upsert: async (args: {
+      create: { discordUserId: string; senderDiscordUserId: string }
+    }) => {
+      senderOptOuts.add(
+        `${args.create.discordUserId}:${args.create.senderDiscordUserId}`,
+      )
+      return args.create
+    },
+    deleteMany: async (args: {
+      where: { discordUserId: string; senderDiscordUserId: string }
+    }) => {
+      senderOptOuts.delete(
+        `${args.where.discordUserId}:${args.where.senderDiscordUserId}`,
+      )
+      return { count: 1 }
+    },
+  },
+  playIntentPendingInvite: {
+    findMany: async () => [],
+  },
   discordInviteOptOut: {
     findMany: async (args: { where: { discordUserId: { in: string[] } } }) =>
       args.where.discordUserId.in
@@ -35,6 +65,7 @@ const {
   handleDiscordInviteOptOutInteraction,
   inviteCooldownMs,
   isDiscordInviteOptOutCustomId,
+  parseDiscordInviteOptOutCustomId,
   releaseDiscordInviteCooldown,
   resetDiscordInviteCooldownsForTests,
   screenDiscordInviteRecipients,
@@ -44,6 +75,7 @@ const start = Date.UTC(2026, 11, 8, 12)
 
 beforeEach(() => {
   optedOutIds.clear()
+  senderOptOuts.clear()
   resetDiscordInviteCooldownsForTests()
 })
 
@@ -130,4 +162,55 @@ test('the allow button lifts the opt-out', async () => {
 
   assert.equal(optedOutIds.has('discord-3'), false)
   assert.match(cardsOf(replies[0]!)[0]?.text ?? '', /on again/)
+})
+
+test('an invite with a known sender offers stopping that sender or everyone', () => {
+  const row = buildDiscordInviteOptOutRow({
+    discordUserId: '123456789',
+    label: 'Alex',
+  }).toJSON()
+  const buttons = row.components as Array<{
+    custom_id?: string
+    label?: string
+  }>
+
+  assert.deepEqual(
+    buttons.map((button) => button.label),
+    ['Stop invites from Alex', 'Stop all invites'],
+  )
+  assert.deepEqual(
+    parseDiscordInviteOptOutCustomId(buttons[0]?.custom_id ?? ''),
+    { action: 'stop', senderDiscordUserId: '123456789' },
+  )
+  assert.equal(
+    parseDiscordInviteOptOutCustomId('invite-opt-out:stop-from:x'),
+    null,
+  )
+})
+
+test('stopping one sender screens only their invites', async () => {
+  const { interaction, replies } = pressButton(
+    'invite-opt-out:stop-from:123456789',
+    'discord-5',
+  )
+  await handleDiscordInviteOptOutInteraction(interaction)
+
+  assert.match(cardsOf(replies[0]!)[0]?.text ?? '', /from them/)
+  assert.ok(
+    controlIdsOf(replies[0]!).includes('invite-opt-out:allow-from:123456789'),
+  )
+
+  const fromThatSender = await screenDiscordInviteRecipients(
+    ['discord-5'],
+    start,
+    '123456789',
+  )
+  const fromSomeoneElse = await screenDiscordInviteRecipients(
+    ['discord-5'],
+    start,
+    '987654321',
+  )
+
+  assert.deepEqual(fromThatSender.allowed, [])
+  assert.deepEqual(fromSomeoneElse.allowed, ['discord-5'])
 })

@@ -2,7 +2,7 @@
  * The "Players" section of call-to-play Discord messages (the creator's summary and each
  * invite): one line of totals, then the players with an emoji for their answer. It replaces the
  * separate Audience, Responses and Interested Players sections. Shared by the live bot payloads
- * and the debug DM simulator so the two cannot drift.
+ * and the debug DM previews so the two cannot drift.
  *
  * Who is listed depends on the audience: for a call to specific people (picked by name or from a
  * friends list) everyone invited is listed, waiting or not; for wider audiences only people who

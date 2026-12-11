@@ -205,10 +205,11 @@ test("beside the image, the host's summary gives the temporary channels buttons 
   assert.ok(names.includes('Voice channel invite'))
   assert.ok(!names.includes('Text channel'))
   assert.ok(!names.includes('Voice channel'))
-  // The channels follow the host's action, with Open in App last.
+  // The channels follow the host's action, then sharing, with Open in App last.
   assert.deepEqual(rows, [
     ['End call to play'],
-    ['Text channel', 'Voice channel', 'Open in App'],
+    ['Text channel', 'Voice channel'],
+    ['Post in a channel', 'Open in App'],
   ])
 })
 

@@ -66,6 +66,7 @@ const draft: DiscordCtpComposerDraft = {
   targetPage: 0,
   targetFriendsListId: null,
   targetDiscordServerIds: [],
+  targetDiscordUserIds: [],
   startMode: DiscordCtpComposerStartMode.NOW,
   startAt: null,
   durationMinutes: 60,
@@ -437,5 +438,24 @@ test('picking servers for a server call moves on; clearing them does not', async
   assert.equal(
     await stepAfterPick(DiscordCtpComposerStep.AUDIENCE, 'select:servers', []),
     DiscordCtpComposerStep.AUDIENCE,
+  )
+})
+
+test('the member picker for people not on the app needs a network server to pick from', async () => {
+  // Opened in a server that is not in the sender's network: no member picker, since every pick
+  // would be refused when posting.
+  const view = await renderComposerView(
+    {
+      ...draft,
+      step: DiscordCtpComposerStep.AUDIENCE,
+      notifyScope: PlayIntentScope.SPECIFIC_FRIENDS,
+      sourceServerId: 'not-in-network',
+    },
+    user,
+  )
+
+  assert.ok(
+    !controlIdsOf(view).some((id) => id.endsWith('select:people')),
+    'no member picker outside the network',
   )
 })

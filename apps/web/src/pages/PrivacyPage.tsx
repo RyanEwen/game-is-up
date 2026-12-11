@@ -19,7 +19,7 @@ import { productLinks } from '../lib/productLinks'
 
 /** The contact for privacy questions and deletion requests (the company address, D-017). */
 const contactEmail = 'contact@dynamic-solutions.ca'
-const lastUpdated = '8 December 2026'
+const lastUpdated = '11 December 2026'
 
 /** A paragraph that opens with a bold label, as the "What we collect" items do. */
 function Item({ label, children }: { label: string; children: ReactNode }) {
@@ -67,10 +67,13 @@ export function PrivacyPage() {
           is visible to your friends by default, not to the public.
         </Item>
         <Item label="Calls to play.">
-          Each call you send: its games, time, audience and note, who it went
-          to, and how each person answered (interested, can&apos;t make it,
-          running late). We also keep the ids of the Discord messages the bot
-          sent for it, so it can update and later delete them.
+          Each call you send: its games, time, audience and note, who it went to
+          (including who joined through its share link, if you turned one on,
+          and the Discord channels you posted it in), and how each person
+          answered (interested, can&apos;t make it, running late). We also keep
+          the ids of the Discord messages the bot sent for it, so it can update
+          and later delete them. A post in a channel is not deleted: when the
+          call ends it is changed to say so.
         </Item>
         <Item label="What the bot sees in Discord.">
           In Discord servers the Game&apos;s Up! bot shares with you, it sees
@@ -78,12 +81,28 @@ export function PrivacyPage() {
           kept against their account and used for library suggestions, the
           trending row and prompts to start a call. People who have not signed
           up are only counted anonymously: a daily total per game and server,
-          with no Discord id or anything else that identifies them.
+          with no Discord id or anything else that identifies them. When someone
+          on a server you share with them picks people for a call to play, the
+          game you are playing at that moment is shown to them if it is one of
+          the call&apos;s games, as it is in Discord&apos;s own member list.
+          That is read live and not stored.
+        </Item>
+        <Item label="If you are invited before you sign up.">
+          Someone can invite you to a call to play while you are not on
+          Game&apos;s Up! yet, if you share a Discord server with them and the
+          bot. We keep your Discord user id, display name and avatar, who
+          invited you, the ids of the invite DM and the updates shown in it, so
+          the bot can update it and the call can list you. When you sign in with
+          that Discord account the invite becomes yours in the app. We also note
+          that the person sent you an invite and when, to limit how often they
+          can invite you.
         </Item>
         <Item label="If you turn off invites.">
-          Invites to Game&apos;s Up! sent by DM have a button to stop them. If
-          you press it, we keep your Discord user id and when you pressed it, so
-          no one can invite you again. This applies even if you never sign up.
+          Invites sent by DM have buttons to stop them, from the person who sent
+          that invite or from everyone. If you press one, we keep your Discord
+          user id (and that person&apos;s Discord user id) and when you pressed
+          it, so they, or no one, can invite you again. This applies even if you
+          never sign up.
         </Item>
         <Item label="Messages.">
           The bot cannot read what people write in Discord servers. In a
@@ -187,6 +206,14 @@ export function PrivacyPage() {
           <ListItem>
             <Typography level="body-md">
               Unfinished call-to-play drafts in Discord expire after 24 hours.
+            </Typography>
+          </ListItem>
+          <ListItem>
+            <Typography level="body-md">
+              A call invite to someone not on Game&apos;s Up! yet is deleted
+              when the call ends, when they are taken off it, when they stop
+              invites, or when they sign in. The note of who invited whom and
+              when is deleted after two days.
             </Typography>
           </ListItem>
           <ListItem>

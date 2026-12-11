@@ -26,7 +26,7 @@ test('past the sign-in budget a client gets 429 in the error shape; another clie
       headers: { 'X-Forwarded-For': client },
     })
 
-  for (let attempt = 0; attempt < 30; attempt += 1) {
+  for (let attempt = 0; attempt < 120; attempt += 1) {
     assert.equal((await signIn('203.0.113.5')).status, 204)
   }
 

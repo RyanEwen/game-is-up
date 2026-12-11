@@ -52,6 +52,7 @@ const draft: DiscordCtpComposerDraft = {
   targetPage: 0,
   targetFriendsListId: null,
   targetDiscordServerIds: [],
+  targetDiscordUserIds: [],
   startMode: DiscordCtpComposerStartMode.NOW,
   startAt: null,
   durationMinutes: 60,

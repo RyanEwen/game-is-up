@@ -101,6 +101,7 @@ import {
   type SystemNotificationCopy,
 } from './play-intent-system-notifications.js'
 import {
+  buildClientCallLinkUrl,
   buildClientPlayIntentUrl,
   buildClientPlayUrl,
 } from './play-intent-urls.js'
@@ -168,6 +169,7 @@ import {
   formatPlayIntentWindowLabel,
 } from './play-intent-time-format.js'
 import {
+  callChannelPostPrefix,
   creatorPlayIntentSummaryPrefix,
   playIntentFriendInvitePrefix,
   playIntentMutePrefix,
@@ -300,6 +302,8 @@ function notificationUsesInviteOwnedAudienceResponseThread(
 
 type CreatorPlayIntentSummarySnapshot = {
   id: string
+  /** The share link's token while it is on (absent in previews built without one). */
+  shareToken?: string | null
   headline: string
   note: string
   selectionMode: 'ENTIRE_LIBRARY' | 'SELECTED_GAMES'
@@ -620,6 +624,16 @@ async function deliverScheduledGoTimeAudienceNotifications(options: {
   result: ScheduledGoTimeAudienceNotificationResult
 }) {
   const { playIntent, result } = options
+
+  // People not on Game's Up! yet hear it too, as people who have not answered, even on a call
+  // with no members yet. Lazy import: that module builds on this one.
+  const { recordPendingInviteCallEvent } =
+    await import('./play-intent-pending-invites.js')
+  await recordPendingInviteCallEvent({
+    playIntentId: playIntent.id,
+    title: goTimeCallEventTitle,
+    body: buildGoTimeCallEventBody(playIntent.user.displayName, false),
+  })
 
   if (result.createdNotifications.length === 0) {
     return
@@ -1056,10 +1070,10 @@ function summarizePlayIntentAudience(
       .sort((left, right) => left.localeCompare(right))
 
     if (names.length <= 4) {
-      return `Specific friends (${names.join(', ')})`
+      return `Specific people (${names.join(', ')})`
     }
 
-    return `Specific friends (${names.slice(0, 4).join(', ')} +${names.length - 4} more)`
+    return `Specific people (${names.slice(0, 4).join(', ')} +${names.length - 4} more)`
   }
 
   if (scope === 'MUTUAL_FRIENDS') {
@@ -2013,6 +2027,8 @@ function buildCreatorPlayIntentSummaryComponents(
     pendingCheckInId?: string | null
     /** The call's temporary space, whose channels become buttons. */
     discordSpace?: CreatorPlayIntentSummarySnapshot['discordSpace']
+    /** The call's share token while its link is on, for the "Share link" button. */
+    shareToken?: string | null
   } = {},
 ) {
   if (!(options.forceInteractive ?? supportsDiscordInteractiveMessages())) {
@@ -2050,10 +2066,40 @@ function buildCreatorPlayIntentSummaryComponents(
             return row
           })(),
       ...channelRows,
+      // Sharing: post the call in a channel, and the share link while it is on.
+      ...(isActive
+        ? [buildCallSharingRow(playIntentId, options.shareToken ?? null)]
+        : []),
     ],
     buildPlayAppUrl(playIntentId),
     'Open in App',
   )
+}
+
+/**
+ * The host summary's sharing row: "Post in a channel" (which opens a private channel dropdown,
+ * `discord-call-channel-posts.ts`) and, while the call's link is on, a "Share link" button that
+ * opens it, so the host can copy it from Discord.
+ */
+function buildCallSharingRow(playIntentId: string, shareToken: string | null) {
+  const row =
+    new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`${callChannelPostPrefix}${playIntentId}:open`)
+        .setLabel('Post in a channel')
+        .setStyle(ButtonStyle.Secondary),
+    )
+
+  if (shareToken) {
+    row.addComponents(
+      new ButtonBuilder()
+        .setLabel('Share link')
+        .setStyle(ButtonStyle.Link)
+        .setURL(buildClientCallLinkUrl(shareToken)),
+    )
+  }
+
+  return row
 }
 
 /**
@@ -2551,7 +2597,7 @@ function buildCreatorPlayIntentSummaryEmbeds(
  */
 /**
  * The host summary's card: the call's card plus the summary's status and who
- * it was sent to. Pure, so the admin DM simulator draws it the same way.
+ * it was sent to. Pure, so previews and tests can draw it from loaded rows.
  */
 export function buildCreatorSummaryCallCardModel(
   snapshot: Parameters<typeof buildCreatorPlayIntentSummaryPreview>[0],
@@ -2721,6 +2767,7 @@ export function buildCreatorPlayIntentSummaryPreview(snapshot: {
           currentTime,
         ),
         discordSpace: typedSnapshot.discordSpace,
+        shareToken: typedSnapshot.shareToken,
       },
     ),
   }
@@ -2741,6 +2788,7 @@ async function getCreatorPlayIntentSummarySnapshot(playIntentId: string) {
       windowEndsAt: true,
       expiresAt: true,
       voiceChannelName: true,
+      shareToken: true,
       creatorDiscordDmChannelId: true,
       creatorDiscordDmMessageId: true,
       discordSpace: {
@@ -2967,6 +3015,7 @@ async function sendOrEditCreatorPlayIntentSummary(
     {
       pendingCheckInId: findPendingCreatorCheckInId(snapshot, new Date()),
       discordSpace: snapshot.discordSpace,
+      shareToken: snapshot.shareToken,
     },
   )
   const callCard = await loadCreatorSummaryCallCard(
@@ -3092,6 +3141,16 @@ export async function syncCreatorPlayIntentSummaryMessages(
       () => sendOrEditCreatorPlayIntentSummary(playIntentId, options),
     )
   }
+
+  // Whatever changed the host's summary also changes what people not on Game's Up! yet see;
+  // their DMs are edited shortly, a burst of changes at a time. Imported lazily to avoid a cycle.
+  const { schedulePendingInviteDmRefresh } =
+    await import('./play-intent-pending-invite-dm.js')
+  schedulePendingInviteDmRefresh(uniquePlayIntentIds)
+  // Channel posts of the call show its card too.
+  const { scheduleChannelPostRefresh } =
+    await import('./play-intent-channel-posts.js')
+  scheduleChannelPostRefresh(uniquePlayIntentIds)
 }
 
 export async function refreshTrackedCreatorPlayIntentSummaryMessages() {
@@ -3157,6 +3216,7 @@ export async function refreshTrackedCreatorPlayIntentSummaryMessages() {
         {
           pendingCheckInId: findPendingCreatorCheckInId(snapshot, currentTime),
           discordSpace: snapshot.discordSpace,
+          shareToken: snapshot.shareToken,
         },
       ),
     })
@@ -3224,6 +3284,16 @@ export async function announcePlayIntentUpdate(options: {
     },
     data: { deliveredAt: new Date() },
   })
+  // People not on Game's Up! yet see every update too, as a quiet edit of their invite. Lazy
+  // import: that module builds on this one.
+  const { schedulePendingInviteDmRefresh } =
+    await import('./play-intent-pending-invite-dm.js')
+  schedulePendingInviteDmRefresh([options.playIntentId])
+  // Channel posts show the call's "in so far" count, which answers change.
+  const { scheduleChannelPostRefresh } =
+    await import('./play-intent-channel-posts.js')
+  scheduleChannelPostRefresh([options.playIntentId])
+
   const call = await prisma.playIntent.findUnique({
     where: { id: options.playIntentId },
     select: {
@@ -4180,7 +4250,7 @@ function buildRunningLateAcceptedMessage(
  * interactive component support or there is nothing actionable to link.
  *
  * @param forceInteractive Draw the buttons even without the gateway, as the
- *   other invite controls do for admin previews and the DM simulator.
+ *   other invite controls do for admin previews.
  */
 function buildRecipientDiscordSpaceLinkComponents(
   discordSpace?: PlayIntentDiscordSpaceRecipientContext | null,
@@ -6669,6 +6739,7 @@ export async function handleCreatorPlayIntentSummaryInteraction(
               currentTime,
             ),
             discordSpace: refreshedSnapshot.discordSpace,
+            shareToken: refreshedSnapshot.shareToken,
           },
         )
       : [buildLinkRow()],

@@ -197,8 +197,10 @@ export function InviteLandingView() {
             sx={{
               p: { xs: 3, md: 4 },
               borderRadius: 'xl',
-              border: '1px solid #272f3c',
-              background: 'linear-gradient(135deg, #10182b, #16233a)',
+              border: '1px solid',
+              borderColor: 'neutral.outlinedBorder',
+              background:
+                'linear-gradient(135deg, var(--joy-palette-background-surface), var(--joy-palette-background-level1))',
               boxShadow: 'xl',
             }}
           >

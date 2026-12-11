@@ -19,6 +19,8 @@ import {
 import { sweepUpgradePlayIntentDiscordSpaceInvites } from './discord-space-invites.js'
 import { prisma } from './prisma.js'
 import { logger } from './logger.js'
+import { sweepEndedPendingCallInvites } from './play-intent-pending-invites.js'
+import { sweepEndedChannelPosts } from './play-intent-channel-posts.js'
 
 const playIntentCleanupIntervalMs = 60 * 1000
 const staleDiscordDmSweepIntervalMs = 60 * 60 * 1000
@@ -113,6 +115,8 @@ async function runCleanupSweep() {
     }
 
     await sweepExpiredPlayIntentNotifications()
+    await sweepEndedPendingCallInvites()
+    await sweepEndedChannelPosts()
     await sweepDueDiscordAutoPlayPrompts()
     await publishElapsedPlayIntentTimeBoundaryInvalidation()
 

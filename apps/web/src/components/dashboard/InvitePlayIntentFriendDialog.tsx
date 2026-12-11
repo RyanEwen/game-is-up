@@ -19,7 +19,11 @@ import { DashboardModal } from './DashboardModal'
 import { DashboardModalActionBar } from './DashboardModalActionBar'
 import { apiRequest } from '../../lib/apiQuery'
 import { queryKeys } from '../../lib/queryKeys'
-import { useResetOnChange } from '@dynamic-solutions-canada/web-app-kit'
+import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded'
+import {
+  EmptyState,
+  useResetOnChange,
+} from '@dynamic-solutions-canada/web-app-kit'
 
 /** Keeps the chosen friend and any failure visible until an invitation succeeds. */
 export function InvitePlayIntentFriendDialog({
@@ -133,10 +137,12 @@ export function InvitePlayIntentFriendDialog({
           ))}
         </Select>
         {!loading && !error && friends.length === 0 ? (
-          <Typography level="body-sm">
-            No eligible friends to invite. Friends must have a matching playable
-            game and not already be invited.
-          </Typography>
+          <EmptyState
+            compact
+            icon={<GroupsRoundedIcon />}
+            title="No friends to invite"
+            description="Friends who are already on this call, or who can't join it, aren't listed."
+          />
         ) : null}
         {error ? <Alert color="danger">{error}</Alert> : null}
         {notice ? <Alert color="success">{notice}</Alert> : null}

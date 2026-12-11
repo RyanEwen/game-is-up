@@ -12,6 +12,7 @@ const prisma = {
     findMany: async () => [],
   },
   playIntent: { findUnique: async () => null },
+  playIntentPendingInvite: { findMany: async () => [] },
   $transaction: async (operation: unknown): Promise<unknown> => {
     void operation
     return undefined

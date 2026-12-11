@@ -18,6 +18,12 @@
 // First: configures zod before any schema below (or in the modules they import) is created.
 import './validation-config.js'
 import { z } from 'zod'
+import {
+  discordUserIdSchema,
+  maximumPendingCallInviteCount,
+  pendingCallInviteeSchema,
+  pendingCallInviteResultSchema,
+} from './pending-call-invites.js'
 import { runningLateMinutesSchema } from './running-late.js'
 import { maximumPlayIntentNoteLength } from './play-intent-note.js'
 export {
@@ -132,11 +138,11 @@ export const steamLibraryImportAccountSchema = z.object({
 })
 
 export * from './play-intent-update-effects.js'
-export * from './debug-dm-simulator-state.js'
-export * from './debug-dm-simulator-history.js'
 export * from './discord-formatting.js'
 export * from './play-intent-note.js'
 export * from './play-intent-players.js'
+export * from './pending-call-invites.js'
+export * from './call-share-links.js'
 
 export const steamLibraryImportPreviewResponseSchema = z.object({
   status: steamLibraryImportStatusSchema,
@@ -420,6 +426,12 @@ export const playIntentDetailSchema = playIntentPreviewSchema.extend({
   audienceSummary: z.string().min(1),
   passedUsers: z.array(playIntentPreviewUserSchema).default([]),
   targetedFriends: z.array(playIntentPreviewUserSchema).default([]),
+  /** People invited who have not signed in to Game's Up! yet. */
+  pendingInvitees: z.array(pendingCallInviteeSchema).default([]),
+  /** The call's share link while it is on; only the host is sent it. */
+  shareLinkUrl: z.url().nullable().default(null),
+  /** Whether the viewer has added the host as a friend (offered after joining from an invite). */
+  hostIsViewerFriend: z.boolean().default(false),
   targetFriendsListId: z.uuid().nullable().default(null),
   expandedGameScope: playIntentExpandedGameScopeSchema.nullable().default(null),
 })
@@ -449,12 +461,16 @@ export const playIntentDetailResponseSchema = z.object({
 
 export const activePlayIntentSchema = z.object({
   allowParticipantInvites: z.boolean().default(true),
+  /** The call's share link while it is on, for the host; null when off. */
+  shareLinkUrl: z.url().nullable().default(null),
   id: z.uuid(),
   title: z.string().min(1),
   selectionMode: playIntentSelectionModeSchema,
   notifyScope: playIntentNotifyScopeSchema,
   targetServers: z.array(playIntentTargetDiscordServerSchema).default([]),
   targetedFriends: z.array(playIntentPreviewUserSchema),
+  /** People picked who are not on Game's Up! yet; the composer reloads them when editing. */
+  pendingInvitees: z.array(pendingCallInviteeSchema).default([]),
   targetFriendsListId: z.uuid().nullable().default(null),
   platforms: z.array(platformLabelSchema).min(1),
   games: z.array(playIntentGameSchema),
@@ -535,8 +551,9 @@ export const playIntentDiscordSpaceRetryResponseSchema = z.object({
  * block enforces the inter-field rules that pure shape validation cannot:
  *
  * - Exactly one of `durationMinutes` or `endAt` must be provided.
- * - `targetUserIds` is required for and exclusive to the `specific-friends`
- *   audience scope.
+ * - `targetUserIds` (people on Game's Up!) and `targetDiscordUserIds` (people
+ *   not on it yet, at most `maximumPendingCallInviteCount`) are exclusive to
+ *   the `specific-friends` audience scope, which needs at least one of them.
  * - `targetFriendsListId` is required for and exclusive to the `friends-list`
  *   audience scope.
  * - `targetDiscordServerIds` is required for and exclusive to the
@@ -556,6 +573,8 @@ export const upsertPlayIntentRequestSchema = z
     includeSelf: z.boolean().optional().default(false),
     createDiscordSpace: z.boolean().optional().default(false),
     allowParticipantInvites: z.boolean().optional(),
+    /** Whether anyone with the call's share link can join. Absent leaves it as it is. */
+    shareLinkEnabled: z.boolean().optional(),
     note: z.string().trim().max(maximumPlayIntentNoteLength).optional(),
     voiceChannelId: z.string().trim().min(1).max(32).optional(),
     voiceChannelName: z.string().trim().min(1).max(100).optional(),
@@ -564,6 +583,14 @@ export const upsertPlayIntentRequestSchema = z
     endAt: z.iso.datetime().optional(),
     gameIds: z.array(z.uuid()).min(1).max(maximumPlayIntentGameSelectionCount),
     targetUserIds: z.array(z.uuid()).max(25).default([]),
+    /**
+     * Absent means "leave the call's current picks of people not on Game's Up! yet as they are",
+     * so an older client that does not know this field never withdraws them by leaving it out.
+     */
+    targetDiscordUserIds: z
+      .array(discordUserIdSchema)
+      .max(maximumPendingCallInviteCount)
+      .optional(),
     targetFriendsListId: z.uuid().optional(),
     targetDiscordServerIds: z
       .array(z.string().trim().min(1).max(64))
@@ -582,13 +609,28 @@ export const upsertPlayIntentRequestSchema = z
 
     if (
       value.notifyScope === 'specific-friends' &&
-      value.targetUserIds.length === 0
+      value.targetUserIds.length === 0 &&
+      (value.targetDiscordUserIds ?? []).length === 0 &&
+      // Editing with the field left out keeps existing picks, which the API checks.
+      !(value.playIntentId && value.targetDiscordUserIds === undefined)
     ) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         message:
-          'Choose at least one friend for a specific-friends call to play.',
+          'Choose at least one person for a specific-people call to play.',
         path: ['targetUserIds'],
+      })
+    }
+
+    if (
+      value.notifyScope !== 'specific-friends' &&
+      (value.targetDiscordUserIds ?? []).length > 0
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          "People not on Game's Up! yet can only be picked for a specific-people call to play.",
+        path: ['targetDiscordUserIds'],
       })
     }
 
@@ -675,6 +717,11 @@ export const upsertPlayIntentRequestSchema = z
 export const upsertPlayIntentResponseSchema = z.object({
   activeIntent: activePlayIntentSchema,
   notifiedFriendCount: z.number().int().nonnegative(),
+  /** Invites to people not on Game's Up! yet: how many went out and who was skipped, and why. */
+  pendingInvites: pendingCallInviteResultSchema.default({
+    sentCount: 0,
+    skipped: [],
+  }),
 })
 
 // ---------------------------------------------------------------------------
@@ -1173,163 +1220,6 @@ export const debugAdminResponseSchema = z.object({
   recentErrors: z.array(debugErrorLogSchema),
 })
 
-/**
- * The admin DM simulator asks the API to draw its messages with the bot's own
- * builders. It sends the scenario's history (the shared simulator state
- * machine's entries, oldest first); the API sends back each message's preview
- * and when it was sent or last edited.
- */
-/** How long the simulator form's editable fields may be (the schema and the form share them). */
-/**
- * The most steps one simulator scenario is drawn for. The page sends the whole
- * history on every step, and this keeps it well under the API's JSON body limit.
- */
-export const maximumSimulatorHistoryLength = 100
-
-export const simulatorDraftLimits = {
-  gameTitle: 120,
-  scheduledForLabel: 80,
-  note: maximumPlayIntentNoteLength,
-} as const
-
-const simulatorEntryBaseSchema = z.object({
-  id: z.number().int(),
-  actor: z.enum(['creator', 'audience', 'system']),
-  summary: z.string().max(500),
-  occurredAt: z.iso.datetime(),
-})
-
-export const simulatorCallToPlayEntrySchema = simulatorEntryBaseSchema.extend({
-  scenarioKind: z.literal('call-to-play'),
-  action: z.enum([
-    'session-created',
-    'scenario-updated',
-    'scheduled-start-reached',
-    'audience-interested',
-    'audience-pass',
-    'audience-running-late',
-    'audience-mute',
-    'creator-joined-voice',
-    'audience-joined-voice',
-    'creator-launched-game',
-    'audience-launched-game',
-    'creator-check-in-confirmed',
-    'creator-start-now',
-    'creator-end',
-    'creator-archived',
-    'audience-archived',
-  ]),
-  draftSnapshot: z.object({
-    creatorName: z.string().max(80),
-    audienceName: z.string().max(80),
-    gameTitle: z.string().max(simulatorDraftLimits.gameTitle),
-    scheduledForLabel: z.string().max(simulatorDraftLimits.scheduledForLabel),
-    note: z.string().max(simulatorDraftLimits.note),
-  }),
-  stateSnapshot: z.object({
-    stage: z.enum(['scheduled', 'check-in', 'confirmed', 'ended']),
-    audienceResponse: z.enum(['interested', 'pass']).nullable(),
-    audienceRunningLate: z.boolean(),
-    audienceRunningLateMinutes: z.number().int().nullable().optional(),
-    creatorCheckInState: z
-      .enum(['pending', 'confirmed', 'canceled'])
-      .nullable(),
-    hasGoTimeBroadcast: z.boolean(),
-    hasVoiceChannelActivity: z.boolean(),
-    hasGameLaunchActivity: z.boolean(),
-    latestAudienceUpdateFields: z.array(z.string().max(80)).nullable(),
-    latestAudienceUpdateRequiresFreshResponse: z.boolean(),
-    creatorThreadArchived: z.boolean(),
-    audienceThreadArchived: z.boolean(),
-  }),
-})
-
-export const simulatorAutoPlayEntrySchema = simulatorEntryBaseSchema.extend({
-  scenarioKind: z.literal('auto-play-prompt'),
-  action: z.enum([
-    'session-created',
-    'auto-play-composer-opened',
-    'auto-play-duration-selected',
-    'auto-play-audience-confirmed',
-    'auto-play-declined',
-    'auto-play-expired',
-    'auto-play-archived',
-    'creator-end',
-  ]),
-  draftSnapshot: z.object({
-    creatorName: z.string().max(80),
-    gameTitle: z.string().max(simulatorDraftLimits.gameTitle),
-    friendRecipientCount: z.number().int().min(0),
-    networkRecipientCount: z.number().int().min(0),
-  }),
-  stateSnapshot: z.object({
-    status: z.enum([
-      'initial',
-      'composing',
-      'audience',
-      'created',
-      'created-ended',
-      'declined',
-      'expired',
-      'archived',
-    ]),
-    durationMinutes: z.number().int().nullable(),
-    notifyScope: z.enum(['friends-only', 'network']).nullable(),
-    closedReason: z.string().max(500).nullable(),
-  }),
-})
-
-export const simulatorPreviewsRequestSchema = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('call-to-play'),
-    history: z
-      .array(simulatorCallToPlayEntrySchema)
-      .min(1)
-      .max(maximumSimulatorHistoryLength),
-  }),
-  z.object({
-    kind: z.literal('auto-play'),
-    history: z
-      .array(simulatorAutoPlayEntrySchema)
-      .min(1)
-      .max(maximumSimulatorHistoryLength),
-  }),
-])
-
-const simulatorPreviewMessageSchema = z.object({
-  id: z.string(),
-  label: z.string(),
-  preview: debugDmPreviewSchema,
-  explanation: z.array(z.string()).optional(),
-  isInteractive: z.boolean().optional(),
-})
-
-const simulatorMessageMetaSchema = z.record(
-  z.string(),
-  z.object({ sentAt: z.string(), editedAt: z.string().nullable() }),
-)
-
-export const simulatorPreviewsResponseSchema = z.object({
-  /** Call to play: the host's and the guest's threads. Auto-play: the prompt and the created call. */
-  threads: z.array(
-    z.object({
-      key: z.string(),
-      messages: z.array(simulatorPreviewMessageSchema),
-    }),
-  ),
-  meta: simulatorMessageMetaSchema,
-})
-
-export type SimulatorPreviewsRequest = z.infer<
-  typeof simulatorPreviewsRequestSchema
->
-export type SimulatorPreviewsResponse = z.infer<
-  typeof simulatorPreviewsResponseSchema
->
-export type SimulatorPreviewMessage = z.infer<
-  typeof simulatorPreviewMessageSchema
->
-
 // ---------------------------------------------------------------------------
 // User-defined aliases (per-platform handles, per-game preferred titles) and
 // audience-side mutes that suppress notifications from a specific creator.
@@ -1686,7 +1576,6 @@ export type PlayIntentMutesResponse = z.infer<
   typeof playIntentMutesResponseSchema
 >
 
-export * from './debug-dm-simulator.js'
 export * from './dateTime.js'
 export * from './api-errors.js'
 

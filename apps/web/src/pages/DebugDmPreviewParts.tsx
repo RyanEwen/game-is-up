@@ -1,7 +1,7 @@
 /**
  * Building blocks for the admin Discord previews: markdown, buttons, selects
- * and Components V2 cards. Kept apart from the simulator page so both legacy
- * embeds and cards render controls the same way.
+ * and Components V2 cards, so both legacy embeds and cards render controls the
+ * same way.
  */
 import {
   Box,

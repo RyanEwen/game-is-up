@@ -25,7 +25,9 @@ import { DiscordServerPicker } from '../components/dashboard/DiscordServerPicker
 import { DashboardModalActionBar } from '../components/dashboard/DashboardModalActionBar'
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded'
 import DnsRoundedIcon from '@mui/icons-material/DnsRounded'
+import GroupsRoundedIcon from '@mui/icons-material/GroupsRounded'
 import RadioButtonUncheckedRoundedIcon from '@mui/icons-material/RadioButtonUncheckedRounded'
+import SearchOffRoundedIcon from '@mui/icons-material/SearchOffRounded'
 import SmartToyRoundedIcon from '@mui/icons-material/SmartToyRounded'
 import { EmptyState } from '@dynamic-solutions-canada/web-app-kit'
 import { DashboardPageSections } from '../components/dashboard/DashboardPageSections'
@@ -763,9 +765,21 @@ export function InviteUsersCard({
                   }
                 />
                 {inviteMembersLoading ? (
-                  <Typography level="body-sm" sx={{ color: 'neutral.400' }}>
-                    Loading Discord members...
-                  </Typography>
+                  <Stack
+                    spacing={1}
+                    role="status"
+                    aria-busy="true"
+                    aria-label="Loading Discord members"
+                  >
+                    {[0, 1, 2].map((row) => (
+                      <Skeleton
+                        key={row}
+                        variant="rectangular"
+                        height={56}
+                        sx={{ borderRadius: 'md' }}
+                      />
+                    ))}
+                  </Stack>
                 ) : inviteMembersNotice ? (
                   <Card color={inviteMembersNotice.tone} variant="soft">
                     <Stack
@@ -873,14 +887,19 @@ export function InviteUsersCard({
                     })}
                   </Stack>
                 ) : inviteMemberQuery.trim().length > 0 ? (
-                  <Typography level="body-sm" sx={{ color: 'neutral.400' }}>
-                    No server members match that search.
-                  </Typography>
+                  <EmptyState
+                    compact
+                    icon={<SearchOffRoundedIcon />}
+                    title="No matching members"
+                    description="No server members match that search."
+                  />
                 ) : (
-                  <Typography level="body-sm" sx={{ color: 'neutral.400' }}>
-                    No Discord members are available to browse for this server
-                    yet.
-                  </Typography>
+                  <EmptyState
+                    compact
+                    icon={<GroupsRoundedIcon />}
+                    title="No members to show yet"
+                    description="No Discord members are available to browse for this server yet."
+                  />
                 )}
               </Stack>
             ) : null}

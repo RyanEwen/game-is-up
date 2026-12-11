@@ -209,7 +209,7 @@ export function formatNotifyScopeLabel(
     case 'specific-discord-server':
       return 'Specific Discord servers'
     case 'specific-friends':
-      return 'Specific friends'
+      return 'Specific people'
     case 'friends-list':
       return 'Friends list'
     default:
@@ -226,7 +226,7 @@ export function formatNotifyScopeDescription(
     case 'specific-discord-server':
       return 'Only the in-app people from the selected network Discord servers, where there are matching games.'
     case 'specific-friends':
-      return "Only the friends you choose, even if they don't have the games."
+      return "Only the people you choose: friends, or people on your servers, even if they don't have the games."
     case 'friends-list':
       return "Only the friends in the list you choose, even if they don't have the games."
     default:

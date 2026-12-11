@@ -65,6 +65,7 @@ import {
 } from '../lib/session.js'
 import { publishDashboardInvalidation } from '../lib/dashboard-events.js'
 import { toClientAvatarUrl } from '../lib/game-media.js'
+import { convertPendingCallInvitesForUser } from '../lib/play-intent-pending-invites.js'
 import { logger } from '../lib/logger.js'
 import { sendError } from '../lib/http-error.js'
 import { signInLimit } from '../lib/rate-limits.js'
@@ -351,6 +352,16 @@ authRouter.get('/discord/callback', signInLimit, async (request, response) => {
 
     await syncDiscordServersForUser(userResult.user.id, guilds)
     await markDiscordGuildSync(userResult.user.id)
+
+    // Calls they were invited to before they had an account are waiting for them now.
+    await convertPendingCallInvitesForUser(
+      userResult.user.id,
+      profile.id,
+    ).catch((conversionError: unknown) => {
+      logger.error('Pending call invite conversion failed', {
+        error: conversionError,
+      })
+    })
 
     if (userResult.isNewDiscordIdentity) {
       await recordDiscordInviteAttribution({

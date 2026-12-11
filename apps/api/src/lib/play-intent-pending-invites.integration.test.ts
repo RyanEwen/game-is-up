@@ -1,0 +1,350 @@
+/**
+ * Real PostgreSQL checks for pending invites (people not on Game's Up! yet picked for a call):
+ * screening and limits on save, withdrawal when the host removes someone, conversion at sign-in
+ * (and that the converted person survives the host's later edits), one-sender opt-outs, and the
+ * cleanup sweep. Discord is not reachable here, so member lookups come from a fixed list and DMs
+ * are emulated. Run by `npm run test:integration` against a disposable `*_test` database.
+ */
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import test from 'node:test'
+import { upsertPlayIntentRequestSchema } from '@game-is-up/shared'
+import { prisma } from './prisma.js'
+import { assertDisposableDatabase } from '../test-utils/disposable-database.js'
+import { upsertCurrentPlayIntent } from './play-intents.js'
+import { respondToPlayIntentFromWeb } from './play-intent-notification-responses.js'
+import { buildPlayIntentDetail } from './play-intent-detail.js'
+import { callChangedCallEventTitle } from './play-intent-call-events.js'
+import {
+  convertPendingCallInvitesForUser,
+  senderDailyLimit,
+  setNetworkServerMembersForTests,
+  sweepEndedPendingCallInvites,
+  withdrawPendingCallInvitesAfterOptOut,
+} from './play-intent-pending-invites.js'
+
+test('pending invites: screening, limits, conversion, opt-outs and cleanup', async () => {
+  assertDisposableDatabase()
+  const prefix = randomUUID().slice(0, 8)
+  // Discord ids are numeric snowflakes; the prefix keeps runs apart.
+  const numericPrefix = String(Date.now()).slice(-8)
+  const discordId = (n: number) =>
+    `9${numericPrefix}${String(n).padStart(4, '0')}`
+  const hostDiscordId = discordId(1)
+  const ana = discordId(2)
+  const ben = discordId(3)
+  const cy = discordId(4) // stopped invites from everyone
+  const dee = discordId(5) // already on Game's Up!
+  const eve = discordId(6) // not on any shared server
+  const fay = discordId(7)
+
+  const [host, appMember] = await Promise.all(
+    ['host', 'app-member'].map((name) =>
+      prisma.user.create({
+        data: { handle: `${prefix}-${name}`, displayName: name },
+      }),
+    ),
+  )
+  assert.ok(host && appMember)
+  const game = await prisma.game.create({
+    data: {
+      slug: `pending-${prefix}`,
+      title: 'Pending invite test game',
+      platforms: { create: { platformLabel: 'PC' } },
+    },
+  })
+  const createdUserIds = [host.id, appMember.id]
+  const callIds: string[] = []
+
+  try {
+    await prisma.userIdentity.createMany({
+      data: [
+        { userId: host.id, provider: 'DISCORD', providerUserId: hostDiscordId },
+        { userId: appMember.id, provider: 'DISCORD', providerUserId: dee },
+      ],
+    })
+    const interest = await prisma.userGameInterest.create({
+      data: { userId: host.id, gameId: game.id, intentType: 'INTERESTED' },
+    })
+    await prisma.userGameInterestPlatform.create({
+      data: { userGameInterestId: interest.id, platformLabel: 'PC' },
+    })
+    await prisma.discordInviteOptOut.create({ data: { discordUserId: cy } })
+    setNetworkServerMembersForTests(
+      [ana, ben, cy, dee, fay].map((id, index) => ({
+        discordUserId: id,
+        displayName: ['Ana', 'Ben', 'Cy', 'Dee', 'Fay'][index] ?? 'Someone',
+        username: `user${index}`,
+        avatarUrl: null,
+      })),
+    )
+
+    // A fixed base time, so repeated saves of one call never read as a change of timing.
+    const baseTime = Date.now()
+
+    /** Save a call to specific people for the host, starting `startInMinutes` from the base time. */
+    const saveCall = (options: {
+      playIntentId?: string
+      targetDiscordUserIds: string[]
+      note?: string
+      startInMinutes?: number
+    }) =>
+      upsertCurrentPlayIntent(
+        host.id,
+        upsertPlayIntentRequestSchema.parse({
+          playIntentId: options.playIntentId,
+          title: 'Pending invite test',
+          selectionMode: 'subset',
+          notifyScope: 'specific-friends',
+          targetDiscordUserIds: options.targetDiscordUserIds,
+          gameIds: [game.id],
+          note: options.note,
+          startAt: new Date(
+            baseTime + (options.startInMinutes ?? 10) * 60000,
+          ).toISOString(),
+          durationMinutes: 60,
+        }),
+        { skipCreatorSummarySync: true },
+      )
+
+    // Screening on the first save: two go out, the rest are skipped with reasons.
+    const created = await saveCall({
+      targetDiscordUserIds: [ana, ben, cy, dee, eve],
+    })
+    const callId = created.activeIntent.id
+    callIds.push(callId)
+    assert.equal(created.pendingInvites.sentCount, 2)
+    assert.deepEqual(
+      Object.fromEntries(
+        created.pendingInvites.skipped.map((skip) => [
+          skip.discordUserId,
+          skip.reason,
+        ]),
+      ),
+      {
+        [cy]: 'not-accepting-invites',
+        [dee]: 'joined-game-is-up',
+        [eve]: 'not-on-shared-server',
+      },
+    )
+    assert.deepEqual(
+      created.activeIntent.pendingInvitees.map(
+        (invitee) => invitee.discordUserId,
+      ),
+      [ana, ben],
+    )
+    assert.equal(
+      await prisma.discordCallInviteSend.count({
+        where: { senderUserId: host.id },
+      }),
+      2,
+    )
+    // Only the host sees who is still waiting.
+    assert.equal(
+      (await buildPlayIntentDetail(host.id, callId))?.pendingInvitees.length,
+      2,
+    )
+
+    // A change to the call reaches each pending invitee's Updates list.
+    await saveCall({
+      playIntentId: callId,
+      targetDiscordUserIds: [ana, ben],
+      note: 'Changed plans',
+    })
+    assert.deepEqual(
+      (
+        await prisma.playIntentPendingInviteEvent.findMany({
+          where: { pendingInvite: { playIntentId: callId } },
+          select: { title: true },
+        })
+      ).map((event) => event.title),
+      [callChangedCallEventTitle, callChangedCallEventTitle],
+    )
+
+    // The host takes Ben off; Ana stays and nothing new is sent.
+    const edited = await saveCall({
+      playIntentId: callId,
+      targetDiscordUserIds: [ana],
+    })
+    assert.equal(edited.pendingInvites.sentCount, 0)
+    assert.deepEqual(
+      (
+        await prisma.playIntentPendingInvite.findMany({
+          where: { playIntentId: callId },
+        })
+      ).map((invite) => invite.discordUserId),
+      [ana],
+    )
+
+    // Putting Ben back the same day is refused: one invite a day from the same sender.
+    const readded = await saveCall({
+      playIntentId: callId,
+      targetDiscordUserIds: [ana, ben],
+    })
+    assert.deepEqual(readded.pendingInvites.skipped, [
+      {
+        discordUserId: ben,
+        displayName: 'Ben',
+        reason: 'already-invited-today',
+      },
+    ])
+
+    // Ana signs in: the pending invite becomes an ordinary invite and a participant invite.
+    const anaUser = await prisma.user.create({
+      data: { handle: `${prefix}-ana`, displayName: 'Ana' },
+    })
+    createdUserIds.push(anaUser.id)
+    await prisma.userIdentity.create({
+      data: { userId: anaUser.id, provider: 'DISCORD', providerUserId: ana },
+    })
+    assert.deepEqual(await convertPendingCallInvitesForUser(anaUser.id, ana), [
+      callId,
+    ])
+    assert.equal(
+      await prisma.playIntentPendingInvite.count({
+        where: { playIntentId: callId },
+      }),
+      0,
+    )
+    assert.equal(
+      await prisma.playIntentParticipantInvite.count({
+        where: { playIntentId: callId, inviteeUserId: anaUser.id },
+      }),
+      1,
+    )
+    // Her call-changed lines moved to her account's Updates list: the note set to "Changed plans",
+    // then cleared by the next save, which left the note out.
+    assert.equal(
+      await prisma.notification.count({
+        where: {
+          playIntentId: callId,
+          userId: anaUser.id,
+          type: 'SYSTEM',
+          title: callChangedCallEventTitle,
+        },
+      }),
+      2,
+    )
+    await respondToPlayIntentFromWeb({
+      userId: anaUser.id,
+      playIntentId: callId,
+      response: 'JOIN',
+    })
+
+    // Ana is now one of the call's picked people, so the host's edit sends her as a pick, and
+    // the edit keeps her on the call with her answer.
+    const anaDetail = await buildPlayIntentDetail(host.id, callId)
+    assert.deepEqual(
+      anaDetail?.targetedFriends.map((person) => person.id),
+      [anaUser.id],
+    )
+    await upsertCurrentPlayIntent(
+      host.id,
+      upsertPlayIntentRequestSchema.parse({
+        playIntentId: callId,
+        title: 'Pending invite test',
+        selectionMode: 'subset',
+        notifyScope: 'specific-friends',
+        targetUserIds: [anaUser.id],
+        gameIds: [game.id],
+        note: 'Bring snacks',
+        startAt: new Date(baseTime + 10 * 60000).toISOString(),
+        durationMinutes: 60,
+      }),
+      { skipCreatorSummarySync: true },
+    )
+    const anaInvite = await prisma.notification.findFirstOrThrow({
+      where: {
+        playIntentId: callId,
+        userId: anaUser.id,
+        type: 'FRIEND_PLAYING',
+      },
+      orderBy: { createdAt: 'desc' },
+    })
+    assert.notEqual(anaInvite.responseChoice, 'EXPIRED')
+    assert.equal(
+      (await buildPlayIntentDetail(anaUser.id, callId))?.appliesToViewer,
+      true,
+    )
+
+    // A second, later call: a one-sender opt-out withdraws its pending invite.
+    const second = await saveCall({
+      targetDiscordUserIds: [ben],
+      startInMinutes: 24 * 60 + 120,
+    })
+    callIds.push(second.activeIntent.id)
+    // Ben was invited (and removed) earlier today, so the daily rule still applies.
+    assert.equal(
+      second.pendingInvites.skipped[0]?.reason,
+      'already-invited-today',
+    )
+    await prisma.discordCallInviteSend.deleteMany({
+      where: { senderUserId: host.id, discordUserId: ben },
+    })
+    const retried = await saveCall({
+      playIntentId: second.activeIntent.id,
+      targetDiscordUserIds: [ben],
+      startInMinutes: 24 * 60 + 120,
+    })
+    assert.equal(retried.pendingInvites.sentCount, 1)
+    await withdrawPendingCallInvitesAfterOptOut({
+      discordUserId: ben,
+      senderDiscordUserId: hostDiscordId,
+    })
+    assert.equal(
+      await prisma.playIntentPendingInvite.count({
+        where: { playIntentId: second.activeIntent.id },
+      }),
+      0,
+    )
+
+    // The daily ceiling per sender.
+    await prisma.discordCallInviteSend.createMany({
+      data: Array.from({ length: senderDailyLimit }, (_, index) => ({
+        senderUserId: host.id,
+        discordUserId: discordId(100 + index),
+      })),
+    })
+    const limited = await saveCall({
+      playIntentId: second.activeIntent.id,
+      targetDiscordUserIds: [fay],
+      startInMinutes: 24 * 60 + 120,
+    })
+    assert.deepEqual(limited.pendingInvites.skipped, [
+      { discordUserId: fay, displayName: 'Fay', reason: 'daily-limit' },
+    ])
+
+    // The sweep closes the invites of an ended call.
+    await prisma.discordCallInviteSend.deleteMany({
+      where: { senderUserId: host.id },
+    })
+    await saveCall({
+      playIntentId: second.activeIntent.id,
+      targetDiscordUserIds: [ben],
+      startInMinutes: 24 * 60 + 120,
+    })
+    await prisma.playIntent.update({
+      where: { id: second.activeIntent.id },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    })
+    await sweepEndedPendingCallInvites()
+    assert.equal(
+      await prisma.playIntentPendingInvite.count({
+        where: { playIntentId: second.activeIntent.id },
+      }),
+      0,
+    )
+  } finally {
+    setNetworkServerMembersForTests(null)
+    await prisma.playIntent.deleteMany({ where: { id: { in: callIds } } })
+    await prisma.discordInviteOptOut.deleteMany({
+      where: { discordUserId: cy },
+    })
+    await prisma.discordInviteSenderOptOut.deleteMany({
+      where: { senderDiscordUserId: hostDiscordId },
+    })
+    await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } })
+    await prisma.game.delete({ where: { id: game.id } })
+    await prisma.$disconnect()
+  }
+})

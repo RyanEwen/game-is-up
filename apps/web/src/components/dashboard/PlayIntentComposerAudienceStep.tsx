@@ -1,8 +1,10 @@
 /**
  * The call-to-play composer's Audience step: the scope choice, then the picker that scope needs
- * (specific friends, a saved friends list, or Discord servers), a note about picked people who
- * do not have the selected games, and the blocking notice when nobody would receive it. Picked friends can be
- * saved as a new friends list on the spot; that save is independent of posting the call.
+ * (specific people, a saved friends list, or Discord servers), a note about picked people who
+ * do not have the selected games, and the blocking notice when nobody would receive it. Specific
+ * people are friends first, then people on the sender's servers (`PlayIntentServerMemberPicker`),
+ * including people not on Game's Up! yet. Picked friends can be saved as a new friends list on the
+ * spot; that save is independent of posting the call.
  */
 import { useState } from 'react'
 import {
@@ -28,6 +30,10 @@ import {
   formatNotifyScopeLabel,
 } from './dashboardUtils'
 import { PickerAvatar } from './PickerAvatar'
+import {
+  PlayIntentServerMemberPicker,
+  type ServerMemberPickerState,
+} from './PlayIntentServerMemberPicker'
 
 type AudiencePerson = Pick<DiscoveryPerson, 'id' | 'displayName' | 'avatarUrl'>
 
@@ -196,6 +202,9 @@ export function PlayIntentComposerAudienceStep({
   onPlayIntentFriendsListChange,
   friendsListSaving,
   onSaveFriendsList,
+  serverMemberPicker,
+  pickedPeopleOnCall,
+  callGameTitles,
 }: {
   blockingMessageTitle: string
   playIntentFilteredAudienceMessage: string | null
@@ -219,6 +228,12 @@ export function PlayIntentComposerAudienceStep({
     name: string
     friendUserIds: string[]
   }) => Promise<boolean>
+  /** People on the sender's servers, for the specific-people picker. */
+  serverMemberPicker: ServerMemberPickerState
+  /** The edited call's picked people on Game's Up!, from its saved targets. */
+  pickedPeopleOnCall: AudiencePerson[]
+  /** The call's selected games, for the "playing now" hints. */
+  callGameTitles: string[]
 }) {
   const selectedFriendsList =
     friendsLists.find((list) => list.id === selectedPlayIntentFriendsListId) ??
@@ -242,8 +257,10 @@ export function PlayIntentComposerAudienceStep({
             value: scope,
             label: formatNotifyScopeLabel(scope),
             disabled:
+              // Specific people also come from the sender's servers, so friends are optional.
               (scope === 'specific-friends' &&
-                playIntentFriendOptions.length === 0) ||
+                playIntentFriendOptions.length === 0 &&
+                playIntentDiscordServerOptions.length === 0) ||
               (scope === 'friends-list' && friendsLists.length === 0) ||
               (scope === 'specific-discord-server' &&
                 playIntentDiscordServerOptions.length === 0),
@@ -257,46 +274,54 @@ export function PlayIntentComposerAudienceStep({
       </Stack>
 
       {playIntentNotifyScope === 'specific-friends' ? (
-        playIntentFriendOptions.length > 0 ? (
-          <Stack spacing={1}>
-            <Typography level="body-xs" sx={{ color: 'neutral.300' }}>
-              Choose which friends should see this call to play.
-            </Typography>
-            <ChoiceButtonGrid
-              ariaLabel="Friends"
-              options={playIntentFriendOptions.map((friend) => ({
-                value: friend.id,
-                label: friend.displayName,
-                startDecorator: (
-                  <PickerAvatar
-                    src={friend.avatarUrl}
-                    alt={friend.displayName}
-                  />
-                ),
-              }))}
-              isSelected={(friendId) =>
-                selectedPlayIntentTargetUserIds.includes(friendId)
-              }
-              onSelect={onTogglePlayIntentTargetUser}
-            />
-            <SaveFriendsAsListControl
-              friendUserIds={pickedFriendIds}
-              saving={friendsListSaving}
-              onSaveFriendsList={onSaveFriendsList}
-            />
-            {showUnmatchedWarning ? (
-              <UnmatchedAudienceNotice
-                title="Some selected friends don't have these games"
-                message={playIntentTargetedAudienceWarningMessage ?? ''}
-                people={playIntentUnmatchedTargetUsers}
+        <Stack spacing={2}>
+          {playIntentFriendOptions.length > 0 ? (
+            <Stack spacing={1}>
+              <Typography level="title-sm">Friends</Typography>
+              <ChoiceButtonGrid
+                ariaLabel="Friends"
+                options={playIntentFriendOptions.map((friend) => ({
+                  value: friend.id,
+                  label: friend.displayName,
+                  startDecorator: (
+                    <PickerAvatar
+                      src={friend.avatarUrl}
+                      alt={friend.displayName}
+                    />
+                  ),
+                }))}
+                isSelected={(friendId) =>
+                  selectedPlayIntentTargetUserIds.includes(friendId)
+                }
+                onSelect={onTogglePlayIntentTargetUser}
               />
-            ) : null}
-          </Stack>
-        ) : (
-          <Typography level="body-xs" sx={{ color: 'neutral.400' }}>
-            Add friends first to target a specific audience.
-          </Typography>
-        )
+              <SaveFriendsAsListControl
+                friendUserIds={pickedFriendIds}
+                saving={friendsListSaving}
+                onSaveFriendsList={onSaveFriendsList}
+              />
+            </Stack>
+          ) : null}
+          <PlayIntentServerMemberPicker
+            picker={serverMemberPicker}
+            selectedUserIds={selectedPlayIntentTargetUserIds}
+            onToggleUser={onTogglePlayIntentTargetUser}
+            pickedPeopleOnCall={pickedPeopleOnCall.filter(
+              (person) =>
+                !playIntentFriendOptions.some(
+                  (friend) => friend.id === person.id,
+                ),
+            )}
+            callGameTitles={callGameTitles}
+          />
+          {showUnmatchedWarning ? (
+            <UnmatchedAudienceNotice
+              title="Some selected friends don't have these games"
+              message={playIntentTargetedAudienceWarningMessage ?? ''}
+              people={playIntentUnmatchedTargetUsers}
+            />
+          ) : null}
+        </Stack>
       ) : null}
 
       {playIntentNotifyScope === 'friends-list' ? (

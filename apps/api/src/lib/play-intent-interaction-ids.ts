@@ -15,3 +15,6 @@ export const gameInviteOptOutPrefix = 'game-invite-opt-out:'
 
 /** The buttons on a Game's Up! invite DM that stop, or allow again, all invites to the recipient. */
 export const discordInviteOptOutPrefix = 'invite-opt-out:'
+
+/** The host summary's "Post in a channel" button and the channel dropdown it opens. */
+export const callChannelPostPrefix = 'ctp-channel-post:'

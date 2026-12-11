@@ -100,6 +100,10 @@ import {
   registerDiscordSlashCommands,
 } from './discord-slash-commands.js'
 import { maybeSendPlayIntentVoiceChannelJoinNotifications } from './play-intent-launch-notifications.js'
+import {
+  handleCallChannelPostInteraction,
+  isCallChannelPostCustomId,
+} from './discord-call-channel-posts.js'
 import { logger } from './logger.js'
 import { runInBackground } from './run-in-background.js'
 import {
@@ -267,7 +271,14 @@ function buildInviteLandingUrl(options: {
   }
 }
 
-function buildDiscordInviteComponents(inviteUrl: string) {
+/**
+ * The app invite's buttons: open the invite, then the opt-outs. With a known sender the recipient
+ * can stop invites from that sender alone as well as from everyone.
+ */
+function buildDiscordInviteComponents(
+  inviteUrl: string,
+  sender: { discordUserId: string; label: string } | null,
+) {
   return [
     new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
       new ButtonBuilder()
@@ -275,7 +286,7 @@ function buildDiscordInviteComponents(inviteUrl: string) {
         .setStyle(ButtonStyle.Link)
         .setURL(inviteUrl),
     ),
-    buildDiscordInviteOptOutRow(),
+    buildDiscordInviteOptOutRow(sender),
   ]
 }
 
@@ -785,6 +796,40 @@ function isTrackableDiscordActivity(activity: Presence['activities'][number]) {
   )
 }
 
+/**
+ * What each member of these servers is playing right now (Playing or Competing activity names),
+ * keyed by Discord user id, from the bot's live presence cache. Used only for the composer's
+ * "playing now" hints: read when asked and never stored, so it shows nothing the server's own
+ * member list does not. Empty outside the gateway-owning environment, which has no presences.
+ */
+export function getLivePlayingActivityNames(serverIds: string[]) {
+  const namesByUserId = new Map<string, string[]>()
+  const client = isDiscordBotGatewayMode() ? getDiscordBotClient() : null
+
+  if (!client) {
+    return namesByUserId
+  }
+
+  for (const serverId of serverIds) {
+    const guild = client.guilds.cache.get(serverId)
+
+    for (const presence of guild?.presences.cache.values() ?? []) {
+      const names = presence.activities
+        .filter(isTrackableDiscordActivity)
+        .map((activity) => activity.name)
+
+      if (names.length > 0) {
+        const existing = namesByUserId.get(presence.userId) ?? []
+        namesByUserId.set(presence.userId, [
+          ...new Set([...existing, ...names]),
+        ])
+      }
+    }
+  }
+
+  return namesByUserId
+}
+
 async function handlePresenceUpdate(presence: Presence) {
   const activities = presence.activities
     .filter(isTrackableDiscordActivity)
@@ -1033,6 +1078,8 @@ export async function sendDiscordGuildInvites(options: {
   const { allowed: allowedMemberIds, screened } =
     await screenDiscordInviteRecipients(
       uniqueMemberIds.filter((memberId) => memberById.has(memberId)),
+      Date.now(),
+      inviterDiscordUserId ?? null,
     )
   const allowedMemberIdSet = new Set(allowedMemberIds)
   const screenedReasonById = new Map(
@@ -1081,7 +1128,12 @@ export async function sendDiscordGuildInvites(options: {
             inviteUrl: inviteLandingUrl,
             appMemberCount: appUserIdentityCount,
           }),
-          components: buildDiscordInviteComponents(inviteLandingUrl),
+          components: buildDiscordInviteComponents(
+            inviteLandingUrl,
+            inviterDiscordUserId
+              ? { discordUserId: inviterDiscordUserId, label: inviterLabel }
+              : null,
+          ),
         },
       }
     })
@@ -1326,6 +1378,17 @@ export async function startDiscordPresenceBot() {
     }
 
     if (
+      (interaction.isButton() || interaction.isStringSelectMenu()) &&
+      isCallChannelPostCustomId(interaction.customId)
+    ) {
+      runInBackground(
+        'Failed to handle a call channel post',
+        handleCallChannelPostInteraction(interaction),
+      )
+      return
+    }
+
+    if (
       interaction.isButton() &&
       isDiscordInviteOptOutCustomId(interaction.customId)
     ) {
@@ -1359,7 +1422,7 @@ export async function startDiscordPresenceBot() {
       return
     }
 
-    if (interaction.isStringSelectMenu()) {
+    if (interaction.isStringSelectMenu() || interaction.isUserSelectMenu()) {
       if (isCtpComposerCustomId(interaction.customId)) {
         runInBackground(
           'Failed to run a Discord button or form action',

@@ -5,6 +5,7 @@ import { clientBootstrapSchema } from '@game-is-up/shared'
 import {
   aliasesRouter,
   authRouter,
+  callLinksRouter,
   debugRouter,
   discordEventsRouter,
   discordServersRouter,
@@ -28,6 +29,8 @@ import {
 } from './lib/analytics.js'
 import { env } from './lib/env.js'
 import { serveWebApp } from './lib/web-static.js'
+import { buildCallLinkHeadTags } from './lib/play-intent-public-card.js'
+import { callLinkLimit } from './lib/rate-limits.js'
 import { requestContext } from './lib/request-context.js'
 
 export const app = express()
@@ -93,6 +96,7 @@ app.get('/api/bootstrap', (_request, response) => {
 app.use('/api/health', healthRouter)
 app.use('/api/auth', authRouter)
 app.use('/api/aliases', aliasesRouter)
+app.use('/api/call-links', callLinksRouter)
 app.use('/api/debug', debugRouter)
 app.use('/api/discord-servers', discordServersRouter)
 app.use('/api/discovery', discoveryRouter)
@@ -112,7 +116,12 @@ app.use('/api', (_request, response) => {
 
 // The production image also serves the built web app (DIST-12); development uses Vite instead.
 if (env.WEB_DIST_DIR) {
-  serveWebApp(app, env.WEB_DIST_DIR)
+  // A share link's page looks its call up for preview tags, so it shares the links' budget.
+  app.get('/join/{*token}', callLinkLimit)
+  serveWebApp(app, env.WEB_DIST_DIR, {
+    // A pasted share link unfolds into the call's card.
+    headTagsForRoute: buildCallLinkHeadTags,
+  })
 }
 
 app.use(handleRequestError)

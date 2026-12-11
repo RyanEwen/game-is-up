@@ -20,6 +20,7 @@ const draft: Parameters<typeof buildComposerPlayIntentRequest>[0] = {
   targetFriendsListId: null,
   notifyScope: PlayIntentScope.SPECIFIC_DISCORD_SERVER,
   targetDiscordServerIds: ['chosen-server'],
+  targetDiscordUserIds: [],
   targetUserIds: [],
   title: 'My game night',
   note: 'Bring snacks',

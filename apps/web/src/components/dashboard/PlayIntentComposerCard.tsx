@@ -40,6 +40,8 @@ import {
   playIntentPresetDurations,
 } from './dashboardUtils'
 import { DashboardModalActionBar } from './DashboardModalActionBar'
+import { maximumShareLinkJoinCount } from '@game-is-up/shared'
+import type { ServerMemberPickerState } from './PlayIntentServerMemberPicker'
 import { PlayIntentComposerAudienceStep } from './PlayIntentComposerAudienceStep'
 import {
   composerSteps,
@@ -80,6 +82,7 @@ export function PlayIntentComposerCard({
   onTogglePlayIntentTargetDiscordServer,
   selectedPlayIntentTargetUserIds,
   onTogglePlayIntentTargetUser,
+  serverMemberPicker,
   friendsLists,
   selectedPlayIntentFriendsListId,
   onPlayIntentFriendsListChange,
@@ -111,6 +114,8 @@ export function PlayIntentComposerCard({
   onPlayIntentNoteChange,
   playIntentAllowParticipantInvites,
   onPlayIntentAllowParticipantInvitesChange,
+  playIntentShareLinkEnabled,
+  onPlayIntentShareLinkEnabledChange,
   playIntentVoiceMode,
   onPlayIntentVoiceModeChange,
   playIntentVoiceChannelId,
@@ -140,6 +145,8 @@ export function PlayIntentComposerCard({
   onTogglePlayIntentTargetDiscordServer: (serverId: string) => void
   selectedPlayIntentTargetUserIds: string[]
   onTogglePlayIntentTargetUser: (userId: string) => void
+  /** People on the sender's servers, for the specific-people picker. */
+  serverMemberPicker: ServerMemberPickerState
   friendsLists: FriendsList[]
   selectedPlayIntentFriendsListId: string | null
   onPlayIntentFriendsListChange: (listId: string | null) => void
@@ -171,6 +178,9 @@ export function PlayIntentComposerCard({
   onPlayIntentNoteChange: (value: string) => void
   playIntentAllowParticipantInvites: boolean
   onPlayIntentAllowParticipantInvitesChange: (value: boolean) => void
+  /** Whether anyone with the call's share link can join. */
+  playIntentShareLinkEnabled: boolean
+  onPlayIntentShareLinkEnabledChange: (value: boolean) => void
   playIntentVoiceMode: PlayIntentVoiceMode
   onPlayIntentVoiceModeChange: (mode: PlayIntentVoiceMode) => void
   playIntentVoiceChannelId: string
@@ -371,6 +381,9 @@ export function PlayIntentComposerCard({
             }
             selectedPlayIntentTargetUserIds={selectedPlayIntentTargetUserIds}
             onTogglePlayIntentTargetUser={onTogglePlayIntentTargetUser}
+            serverMemberPicker={serverMemberPicker}
+            pickedPeopleOnCall={composerPlayIntent?.targetedFriends ?? []}
+            callGameTitles={selectedGameTitles}
             friendsLists={friendsLists}
             selectedPlayIntentFriendsListId={selectedPlayIntentFriendsListId}
             onPlayIntentFriendsListChange={onPlayIntentFriendsListChange}
@@ -633,6 +646,22 @@ export function PlayIntentComposerCard({
           />
           <Typography level="body-xs">
             Accepted participants can invite their own friends, one at a time.
+          </Typography>
+        </Stack>
+
+        <Stack spacing={0.5}>
+          <Checkbox
+            label="Anyone with the link can join"
+            checked={playIntentShareLinkEnabled}
+            disabled={playIntentSaving}
+            onChange={(event) =>
+              onPlayIntentShareLinkEnabledChange(event.target.checked)
+            }
+          />
+          <Typography level="body-xs">
+            Get a link to paste anywhere, like a group chat. People sign in with
+            Discord to join, up to {maximumShareLinkJoinCount}. Turning this off
+            stops the link working.
           </Typography>
         </Stack>
       </Stack>

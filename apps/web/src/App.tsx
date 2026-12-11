@@ -29,6 +29,14 @@ const InviteLandingView = lazy(async () => {
   const module = await import('./pages/InviteLandingView')
   return { default: module.InviteLandingView }
 })
+const CallLinkPage = lazy(async () => {
+  const module = await import('./pages/CallLinkPage')
+  return { default: module.CallLinkPage }
+})
+const CallInvitePage = lazy(async () => {
+  const module = await import('./pages/CallInvitePage')
+  return { default: module.CallInvitePage }
+})
 const ServerSetupGuidePage = lazy(async () => {
   const module = await import('./pages/ServerSetupGuidePage')
   return { default: module.ServerSetupGuidePage }
@@ -109,6 +117,22 @@ export default function App() {
         element={
           <PublicRouteSuspense>
             <InviteLandingView />
+          </PublicRouteSuspense>
+        }
+      />
+      <Route
+        path="/join/:token"
+        element={
+          <PublicRouteSuspense>
+            <CallLinkPage />
+          </PublicRouteSuspense>
+        }
+      />
+      <Route
+        path="/call-invite/:playIntentId"
+        element={
+          <PublicRouteSuspense>
+            <CallInvitePage />
           </PublicRouteSuspense>
         }
       />

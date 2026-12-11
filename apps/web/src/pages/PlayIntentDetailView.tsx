@@ -25,7 +25,7 @@ import {
 import { useNavigate, useParams } from 'react-router-dom'
 import { PageLoadingPlaceholder } from '../components/PageLoadingPlaceholder'
 import { GameInviteOptOutPicker } from '../components/dashboard/GameInviteOptOutPicker'
-import { DiscordSignInCard } from '../components/dashboard/DiscordSignInCard'
+import { SignInRequiredState } from '../components/dashboard/SignInRequiredState'
 import EventBusyRoundedIcon from '@mui/icons-material/EventBusyRounded'
 import SportsEsportsRoundedIcon from '@mui/icons-material/SportsEsportsRounded'
 import {
@@ -46,6 +46,8 @@ import { useDashboardContext } from '../contexts/useDashboardContext'
 import { ApiError, apiRequest } from '../lib/apiQuery'
 import { queryKeys } from '../lib/queryKeys'
 import { formatMonthDayTime } from '../lib/dateTime'
+import { CallShareLinkField } from '../components/dashboard/CallShareLinkField'
+import { PostCallToChannelDialog } from '../components/dashboard/PostCallToChannelDialog'
 import { InvitePlayIntentFriendDialog } from '../components/dashboard/InvitePlayIntentFriendDialog'
 import { RunningLateDialog } from '../components/dashboard/RunningLateDialog'
 import { ConfirmActionDialog } from '../components/dashboard/ConfirmActionDialog'
@@ -73,22 +75,30 @@ function formatDiscordSpaceStatusLabel(
  * The first game's cover as a banner across the top of the call's header,
  * fading into the card so the title below stays readable. Ended calls show
  * it in greys. Nothing is drawn without a cover.
+ *
+ * Joy's Card marks its first child with `data-first-child`, which is what lets
+ * a CardOverflow reach the card's top edge. This component is that child, so
+ * it passes the mark on to its CardOverflow; without it the art sits below a
+ * band of card padding.
  */
 function GameArtBanner({
   coverUrl,
   title,
   ended,
+  ...cardChildMarks
 }: {
   coverUrl: string | null
   title: string
   ended: boolean
+  'data-first-child'?: string
+  'data-last-child'?: string
 }) {
   if (!coverUrl) {
     return null
   }
 
   return (
-    <CardOverflow sx={{ p: 0, mb: -1 }}>
+    <CardOverflow {...cardChildMarks} sx={{ p: 0, mb: -1 }}>
       <Box
         sx={{
           position: 'relative',
@@ -153,7 +163,8 @@ function DetailSection({
 /**
  * Everyone the call reaches with their answer: interested (or late) people,
  * those who can't make it (when the viewer may see them), and, for calls to
- * picked friends, the ones who haven't answered yet.
+ * picked people, the ones who haven't answered yet, including people not on
+ * Game's Up! yet.
  *
  * @param showPassed Whether "can't make it" answers are visible to the viewer.
  */
@@ -188,6 +199,17 @@ function buildPlayers(intent: PlayIntentDetail, showPassed: boolean) {
         status: 'waiting',
       })
     }
+  }
+
+  // People not on Game's Up! yet (only the host is sent them) wait until they sign in.
+  for (const invitee of intent.pendingInvitees) {
+    players.push({
+      id: `discord:${invitee.discordUserId}`,
+      displayName: invitee.displayName,
+      avatarUrl: invitee.avatarUrl,
+      status: 'waiting',
+      caption: "Not on Game's Up! yet",
+    })
   }
 
   return players
@@ -235,6 +257,7 @@ export function PlayIntentDetailView() {
   const [showNonOverlappingGames, setShowNonOverlappingGames] = useState(false)
   const [inviteFriendDialogOpen, setInviteFriendDialogOpen] = useState(false)
   const [runningLateDialogOpen, setRunningLateDialogOpen] = useState(false)
+  const [isChannelPostOpen, setIsChannelPostOpen] = useState(false)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
 
   const discoveryPeopleById = useMemo(
@@ -329,44 +352,16 @@ export function PlayIntentDetailView() {
   }
 
   if (loading && !intent) {
-    return (
-      <Card variant="soft" sx={{ p: 3 }}>
-        <Typography level="title-md">Loading call to play...</Typography>
-        <Typography level="body-sm" sx={{ mt: 0.75, color: 'neutral.400' }}>
-          Pulling the latest details from the app so the link from Discord opens
-          with the full context.
-        </Typography>
-      </Card>
-    )
+    return <PageLoadingPlaceholder label="Loading call to play" />
   }
 
   if (requiresAuth) {
     return (
-      <Stack spacing={1.5}>
-        <Card variant="soft" sx={{ p: 3 }}>
-          <Stack spacing={1.5}>
-            <Typography level="title-lg">
-              Sign in to open this call to play
-            </Typography>
-            <Typography level="body-sm" sx={{ color: 'neutral.300' }}>
-              This dedicated view uses your Game&apos;s Up! account to confirm
-              which people in your network the call reaches and which games
-              actually overlap.
-            </Typography>
-            <Button
-              variant="outlined"
-              color="neutral"
-              onClick={() => navigate('/play')}
-              startDecorator={<WestRoundedIcon fontSize="small" />}
-            >
-              Back to play feed
-            </Button>
-          </Stack>
-        </Card>
-        <DiscordSignInCard
-          onClick={() => void overviewViewProps.onDiscordLogin()}
-        />
-      </Stack>
+      <SignInRequiredState
+        isSessionChecking={playViewProps.isSessionChecking}
+        title="Sign in to open this call to play"
+        description="This page uses your Game's Up! account to show which people in your network the call reaches and which games overlap."
+      />
     )
   }
 
@@ -709,6 +704,36 @@ export function PlayIntentDetailView() {
           />
         ) : null}
       </DetailSection>
+
+      {isEditingCurrentIntent ? (
+        <DetailSection
+          title="Share"
+          subtitle="For a group chat, a Discord channel, or anywhere you want people to join"
+        >
+          {intent.shareLinkUrl ? (
+            <CallShareLinkField url={intent.shareLinkUrl} />
+          ) : (
+            <Typography level="body-sm">
+              Turn on &quot;Anyone with the link can join&quot; by editing the
+              call to get a link, or post it in a Discord channel, which turns
+              the link on.
+            </Typography>
+          )}
+          <Button
+            variant="outlined"
+            color="neutral"
+            onClick={() => setIsChannelPostOpen(true)}
+            sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' } }}
+          >
+            Post in a Discord channel
+          </Button>
+          <PostCallToChannelDialog
+            playIntentId={intent.id}
+            open={isChannelPostOpen}
+            onClose={() => setIsChannelPostOpen(false)}
+          />
+        </DetailSection>
+      ) : null}
 
       {hasDiscord ? (
         <DetailSection

@@ -13,9 +13,15 @@ export const queryKeys = {
   currentPlayIntent: () => ['play-intents', 'current'] as const,
   playIntentDetail: (playIntentId: string) =>
     ['play-intents', 'detail', playIntentId] as const,
+  playIntentChannelPostOptions: (playIntentId: string) =>
+    ['play-intents', 'detail', playIntentId, 'channel-post-options'] as const,
   playIntentInvitableFriends: (playIntentId: string) =>
     ['play-intents', 'detail', playIntentId, 'invitable-friends'] as const,
   playIntentMutes: () => ['play-intents', 'mutes'] as const,
+  callLinkPreview: (token: string, signedIn: boolean) =>
+    ['call-links', token, signedIn] as const,
+  playIntentInvitableServerMembers: () =>
+    ['play-intents', 'invitable-server-members'] as const,
   library: () => ['library', 'me'] as const,
   libraryCatalog: (term: string) => ['library', 'catalog', term] as const,
   steamImportPreview: () => ['library', 'steam-import-preview'] as const,

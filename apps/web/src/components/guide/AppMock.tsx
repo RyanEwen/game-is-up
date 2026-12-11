@@ -690,6 +690,10 @@ function composerStepContent(step: AppComposerStep) {
             label="Allow participants to invite friends"
             helper="Accepted participants can invite their own friends, one at a time."
           />
+          <ComposerField
+            label="Anyone with the link can join"
+            helper="Get a link to paste anywhere, like a group chat. People sign in with Discord to join, up to 50."
+          />
         </>
       )
   }

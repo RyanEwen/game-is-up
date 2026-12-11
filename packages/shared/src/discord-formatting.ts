@@ -1,7 +1,7 @@
 /**
  * Markdown primitives shared between live Discord DM payloads and the debug DM
- * simulator. Keep this file dependency-free so it can be imported from both
- * the API runtime and the web/shared simulator code.
+ * previews. Keep this file dependency-free so it can be imported from both
+ * the API runtime and the web app.
  *
  * The decoration map is the single source of truth for emoji + label styling
  * applied to play-intent and auto-play-prompt fields across embed builders,
@@ -56,7 +56,7 @@ export function buildDecoratedSectionHeading(label: string): string {
 /**
  * Canonical wording for an auto-play prompt that closed because the bot no
  * longer sees the recipient playing the observed game. Shared between live
- * cleanup and the debug simulator so the two never drift out of lock-step.
+ * cleanup and the debug previews so the two never drift out of lock-step.
  */
 export function buildAutoPlayInactiveObservationClosedReason(
   gameTitle: string,

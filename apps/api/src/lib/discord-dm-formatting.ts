@@ -4,7 +4,7 @@
  * Builds embed payloads, button rows, decorated section headings, bullet
  * lists, and quoted/subtext lines. The shared `decorateFieldLabel` /
  * `buildDecoratedSectionHeading` functions live in `@game-is-up/shared` so
- * the live bot output and the debug DM simulator stay aligned.
+ * the live bot output and the debug DM previews stay aligned.
  */
 
 import {
@@ -194,7 +194,7 @@ export function appendOpenInAppButton(
 }
 
 // `decorateFieldLabel` and `buildDecoratedSectionHeading` were promoted to
-// the shared package so the debug DM simulator can render the same field
+// the shared package so the debug DM previews can render the same field
 // labels as the live bot. They are re-exported below for backwards
 // compatibility with existing API call sites.
 export {

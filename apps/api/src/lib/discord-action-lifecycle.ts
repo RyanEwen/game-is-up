@@ -10,6 +10,7 @@ import {
   MessageFlags,
   type ButtonInteraction,
   type StringSelectMenuInteraction,
+  type UserSelectMenuInteraction,
   type ModalSubmitInteraction,
   type InteractionUpdateOptions,
 } from 'discord.js'
@@ -32,7 +33,10 @@ import { buildDiscordNoticeReply } from './discord-notices.js'
 import { logger } from './logger.js'
 
 type ComponentInteraction =
-  ButtonInteraction | StringSelectMenuInteraction | ModalSubmitInteraction
+  | ButtonInteraction
+  | StringSelectMenuInteraction
+  | UserSelectMenuInteraction
+  | ModalSubmitInteraction
 
 /**
  * Disable actions while preserving links, layout, and the original response

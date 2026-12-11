@@ -63,6 +63,17 @@ test('a call that ends the next day names the end weekday', () => {
   assert.equal(when.details[0], 'until Wed 2:00 AM')
 })
 
+test('a card drawn in the sender zone for someone not on the app names the zone', () => {
+  const when = buildCallCardWhen(
+    new Date('2026-12-09T01:30:00Z'),
+    120,
+    'America/Toronto',
+    { labelTimezone: true },
+  )
+
+  assert.equal(when.details[0], 'until 10:30 PM EST')
+})
+
 test('a draft that starts when posted shows Now and its length', () => {
   assert.deepEqual(buildCallCardWhen(null, 60, 'America/Toronto'), {
     eyebrow: 'STARTS WHEN POSTED',

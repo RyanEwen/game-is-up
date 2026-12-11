@@ -47,6 +47,7 @@ export function playIntentListsEveryPlayer(scope: PlayIntentScope | null) {
 
 /**
  * Each call's players, keyed by call id; a call with no recipients is missing from the map.
+ * People invited who are not on Game's Up! yet are listed as waiting.
  * Labels are mentions by default; pass `useMentions: false` for a freshly delivered invite,
  * which names people plainly like the rest of its content.
  */
@@ -85,6 +86,27 @@ export async function loadPlayIntentPlayersByPlayIntentId(
     }
 
     playersByPlayIntentId.set(playIntentId, players)
+  }
+
+  // People invited who are not on Game's Up! yet have not answered, so they are waiting.
+  const pendingInvites = await prisma.playIntentPendingInvite.findMany({
+    where: { playIntentId: { in: playIntentIds } },
+    orderBy: { createdAt: 'asc' },
+    select: { playIntentId: true, discordUserId: true, displayName: true },
+  })
+
+  for (const invite of pendingInvites) {
+    const players = playersByPlayIntentId.get(invite.playIntentId) ?? []
+
+    players.push({
+      label: useMentions
+        ? buildDiscordUserLabel(invite.displayName, invite.discordUserId)
+        : invite.displayName,
+      sortName: invite.displayName,
+      status: 'waiting',
+      runningLateMinutes: null,
+    })
+    playersByPlayIntentId.set(invite.playIntentId, players)
   }
 
   return playersByPlayIntentId

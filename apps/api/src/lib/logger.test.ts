@@ -147,3 +147,27 @@ test('any Prisma error quoting an invocation logs a fixed message', (context) =>
   assert.equal(logged.message, 'database error (query details withheld)')
   assert.doesNotMatch(lines[0]!.line, /private value|prisma\.user/)
 })
+
+test('logged request paths lose ids and share tokens', async () => {
+  const { redactPathIdentifiers } = await import('./logger.js')
+
+  assert.equal(
+    redactPathIdentifiers('/api/call-links/aB3defghijklmnopqrstuvwx/join?x=1'),
+    '/api/call-links/:id/join',
+  )
+  assert.equal(
+    redactPathIdentifiers(
+      '/api/play-intents/7f1c2d3e-4b5a-4c6d-8e9f-0a1b2c3d4e5f/respond',
+    ),
+    '/api/play-intents/:id/respond',
+  )
+  assert.equal(
+    redactPathIdentifiers('/api/play-intents/me'),
+    '/api/play-intents/me',
+  )
+  // Long route names stay readable.
+  assert.equal(
+    redactPathIdentifiers('/api/play-intents/invitable-server-members'),
+    '/api/play-intents/invitable-server-members',
+  )
+})

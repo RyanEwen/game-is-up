@@ -3,8 +3,8 @@
  *
  * Defines the canonical body text and the set of interactive components for
  * each event kind (voice join, game launch, interest change, end-of-call,
- * archive cleanup) so the bot, the in-app DM simulator, and the debug
- * snapshot all render the same wording.
+ * archive cleanup) so the bot and the debug snapshot render the same
+ * wording.
  *
  * Bodies are plain text (display names, never `<@id>` mentions): they land in
  * the per-recipient updates-log DM, and Android push notifications render

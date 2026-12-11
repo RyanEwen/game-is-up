@@ -4,8 +4,9 @@
  * Exposes message-send / message-edit / message-delete primitives that
  * transparently use the discord.js gateway client when this process is the
  * gateway owner, and fall back to direct REST calls otherwise. In the
- * dev-only no-token mode it emits to the in-process DM simulator so every
- * downstream feature can run end-to-end without a live Discord connection.
+ * dev-only no-token mode sends are emulated (reported as sent, nothing
+ * reaches Discord) so every downstream feature can run end-to-end without a
+ * live Discord connection.
  */
 
 import { buildPendingDiscordDmPreview } from '@game-is-up/shared'

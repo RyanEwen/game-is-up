@@ -43,6 +43,8 @@ import {
   toSelectionMode,
 } from './play-intent-serializers.js'
 import { prisma } from './prisma.js'
+import { buildClientCallLinkUrl } from './play-intent-urls.js'
+import { loadPendingInviteesByPlayIntentId } from './play-intent-pending-invites.js'
 
 const discordSpaceGrantFailureMessage =
   "Some Discord channel access grants could not be applied. Check that the Game's Up! bot can manage roles in the Discord server."
@@ -191,10 +193,10 @@ function buildAudienceSummary(options: {
     options.scope === PlayIntentScope.SPECIFIC_FRIENDS_LIST
   ) {
     if (options.isOwnIntent && options.targetFriends.length > 0) {
-      return "Only these specific friends can receive this call, even if they don't have the games."
+      return "Only the people picked for this call can receive it, even if they don't have the games."
     }
 
-    return "Only the specific friends chosen for this call can receive it, even if they don't have the games."
+    return "Only the people picked for this call can receive it, even if they don't have the games."
   }
 
   if (options.scope === PlayIntentScope.MUTUAL_FRIENDS) {
@@ -635,6 +637,19 @@ export async function buildPlayIntentDetail(
           .sort((left, right) =>
             left.displayName.localeCompare(right.displayName),
           )
+      : [],
+    shareLinkUrl:
+      isOwnIntent && intent.shareToken
+        ? buildClientCallLinkUrl(intent.shareToken)
+        : null,
+    hostIsViewerFriend: viewerFriends.some(
+      (friend) => friend.friendedUserId === intent.userId,
+    ),
+    // Only the host sees who is still waiting, like the targeted friends above.
+    pendingInvitees: isOwnIntent
+      ? ((await loadPendingInviteesByPlayIntentId([intent.id])).get(
+          intent.id,
+        ) ?? [])
       : [],
     targetFriendsListId: isOwnIntent
       ? (intent.targetFriendsListId ?? null)

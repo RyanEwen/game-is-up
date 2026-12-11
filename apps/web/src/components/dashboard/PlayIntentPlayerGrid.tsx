@@ -125,9 +125,20 @@ export function PlayIntentPlayerGrid({
                     size="sm"
                     variant="soft"
                   />
-                  <Typography level="title-sm" noWrap>
-                    {player.displayName}
-                  </Typography>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography level="title-sm" noWrap>
+                      {player.displayName}
+                    </Typography>
+                    {player.caption ? (
+                      <Typography
+                        level="body-xs"
+                        noWrap
+                        sx={{ color: 'neutral.400' }}
+                      >
+                        {player.caption}
+                      </Typography>
+                    ) : null}
+                  </Box>
                 </Box>
               )}
             </Box>

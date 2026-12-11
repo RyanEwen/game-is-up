@@ -244,12 +244,30 @@ export function ServerSetupGuidePage() {
         <Typography level="body-md">
           Members invite people with <Command>/invite-user</Command>, or from a
           server on the app&apos;s <strong>Network</strong> tab. Every invite DM
-          names the member who sent it and has a{' '}
-          <strong>Stop these invites</strong> button; once pressed, nobody can
-          invite that person again unless they turn invites back on (pressing
-          the same button again offers that). Repeat invites to the same person
-          are held back for a week, whoever sends them. People already on
+          names the member who sent it and has two buttons:{' '}
+          <strong>Stop invites from</strong> that member, or{' '}
+          <strong>Stop all invites</strong>, after which nobody can invite that
+          person again unless they turn invites back on (pressing the same
+          button again offers that). Repeat app invites to the same person are
+          held back for a week, whoever sends them. People already on
           Game&apos;s Up! are never sent one.
+        </Typography>
+        <Typography level="body-md">
+          Members can also invite people who aren&apos;t on Game&apos;s Up! yet
+          straight to a call to play, by picking them under{' '}
+          <strong>Specific people</strong>. They get the call by DM with the
+          same stop buttons, and answer after signing in with Discord. Each
+          member can invite the same person once a day and up to 30 people a
+          day, and a call can include up to 15 people who aren&apos;t on the app
+          yet.
+        </Typography>
+        <Typography level="body-md">
+          A host can also have the bot post their call in a channel, with a Join
+          button. It is only offered in channels where both the host and the bot
+          can post, and the bot needs View Channel, Send Messages, Embed Links
+          and Attach Files there. To keep calls out of a channel, deny the bot
+          Send Messages in it. Posts never name the players, and say so when the
+          call ends.
         </Typography>
       </GuideStep>
 

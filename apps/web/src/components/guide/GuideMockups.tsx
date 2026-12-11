@@ -239,10 +239,11 @@ export function ServerInviteMock() {
         <DiscordCard title="Join Game's Up! through Game Night">
           <DiscordMuted>Avery invited you to join Game&apos;s Up!</DiscordMuted>
         </DiscordCard>
+        <DiscordButtons buttons={[{ label: 'Open Invite', style: 'link' }]} />
         <DiscordButtons
           buttons={[
-            { label: 'Open Invite', style: 'link' },
-            { label: 'Stop these invites', style: 'secondary' },
+            { label: 'Stop invites from Avery', style: 'secondary' },
+            { label: 'Stop all invites', style: 'secondary' },
           ]}
         />
       </DiscordMessage>

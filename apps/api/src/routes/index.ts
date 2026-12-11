@@ -1,4 +1,5 @@
 export { aliasesRouter } from './aliases.js'
+export { callLinksRouter } from './call-links.js'
 export { authRouter } from './auth.js'
 export { debugRouter } from './debug.js'
 export { discordEventsRouter } from './discord-events.js'

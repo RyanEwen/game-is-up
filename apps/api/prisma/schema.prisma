@@ -166,6 +166,8 @@ model User {
   reportsReceived                    Report[]                            @relation("reported")
   playIntentDiscordSpaceAccessGrants PlayIntentDiscordSpaceAccessGrant[]
   discordObservedGames               DiscordObservedGame[]
+  pendingCallInvitesSent             PlayIntentPendingInvite[]           @relation("pending_call_invite_sender")
+  discordCallInviteSends             DiscordCallInviteSend[]             @relation("discord_call_invite_sender")
 }
 
 model UserIdentity {
@@ -392,6 +394,9 @@ model PlayIntent {
   userId                    String
   selectionMode             PlayIntentSelectionMode         @default(SELECTED_GAMES)
   allowParticipantInvites   Boolean                         @default(true)
+  /// The secret in the call's share link (`/join/<token>`), or null while the link is off. Turning
+  /// the link off clears it, so an old link never works again; turning it on makes a new one.
+  shareToken                String?                         @unique
   participantInvites        PlayIntentParticipantInvite[]
   headline                  String
   note                      String                          @default("")
@@ -416,6 +421,8 @@ model PlayIntent {
   discordSpace              PlayIntentDiscordSpace?
   autoPrompts               DiscordAutoPlayPrompt[]         @relation("auto_prompt_play_intent")
   notifications             Notification[]
+  pendingInvites            PlayIntentPendingInvite[]
+  channelPosts              PlayIntentChannelPost[]
 
   @@index([userId, expiresAt])
   @@index([selectionMode, expiresAt])
@@ -643,6 +650,8 @@ model DiscordCtpComposerDraft {
   targetPage              Int                         @default(0)
   targetFriendsListId     String?
   targetDiscordServerIds  String[]                    @default([])
+  /// People not on Game's Up! yet picked with Discord's member picker (composer used in a server).
+  targetDiscordUserIds    String[]                    @default([])
   startMode               DiscordCtpComposerStartMode @default(NOW)
   startAt                 DateTime?
   durationMinutes         Int                         @default(60)
@@ -749,6 +758,57 @@ model DiscordInviteOptOut {
   createdAt     DateTime @default(now())
 }
 
+/// A Discord user who stopped Game's Up! invites from one sender only ("Stop invites from <name>"
+/// on an invite DM). Keyed by both Discord user ids, so it also covers senders using `/invite-user`
+/// without an account, and kept until the person allows that sender again. The invite screen
+/// (`screenDiscordInviteRecipients`) checks it next to `DiscordInviteOptOut`.
+model DiscordInviteSenderOptOut {
+  discordUserId       String
+  senderDiscordUserId String
+  createdAt           DateTime @default(now())
+
+  @@id([discordUserId, senderDiscordUserId])
+}
+
+/// One call-to-play invite DM sent to someone not on Game's Up! yet. Only the sender, the
+/// recipient's Discord id and the time are kept, for two days, so the per-sender limits (one
+/// invite a day to the same person, a daily ceiling overall) survive a restart. A DM that fails
+/// is removed again, so it does not count.
+model DiscordCallInviteSend {
+  id            String   @id @default(uuid())
+  senderUserId  String
+  discordUserId String
+  sentAt        DateTime @default(now())
+  sender        User     @relation("discord_call_invite_sender", fields: [senderUserId], references: [id], onDelete: Cascade)
+
+  @@index([senderUserId, sentAt])
+  @@index([sentAt])
+}
+
+/// Someone not on Game's Up! yet, invited to one call by its host. Holds only what the invite DM
+/// and the Players list need: their Discord id, name and avatar, and the DM's ids. When they sign
+/// in with that Discord account it becomes a participant invite plus an ordinary invite
+/// notification that takes over the same DM (`convertPendingCallInvitesForUser`). It is deleted
+/// when that happens, when the host removes them, when they stop invites, or when the call ends.
+model PlayIntentPendingInvite {
+  id                 String                         @id @default(uuid())
+  playIntentId       String
+  inviterUserId      String
+  discordUserId      String
+  displayName        String
+  avatarUrl          String?
+  discordDmChannelId String?
+  discordDmMessageId String?
+  createdAt          DateTime                       @default(now())
+  playIntent         PlayIntent                     @relation(fields: [playIntentId], references: [id], onDelete: Cascade)
+  inviter            User                           @relation("pending_call_invite_sender", fields: [inviterUserId], references: [id], onDelete: Cascade)
+  events             PlayIntentPendingInviteEvent[]
+
+  @@unique([playIntentId, discordUserId])
+  @@index([discordUserId])
+  @@index([inviterUserId])
+}
+
 model UserGameAlias {
   id         String   @id @default(uuid())
   userId     String
@@ -781,6 +841,8 @@ model PlayIntentParticipantInvite {
   playIntentId  String
   inviterUserId String
   inviteeUserId String
+  /// True when the invitee joined through the call's share link; counts towards the link's cap.
+  viaShareLink  Boolean    @default(false)
   createdAt     DateTime   @default(now())
   playIntent    PlayIntent @relation(fields: [playIntentId], references: [id], onDelete: Cascade)
   inviter       User       @relation("participant_inviter", fields: [inviterUserId], references: [id], onDelete: Cascade)
@@ -789,4 +851,34 @@ model PlayIntentParticipantInvite {
   @@unique([playIntentId, inviteeUserId])
   @@index([inviterUserId])
   @@index([inviteeUserId])
+}
+
+/// A call event (go time, a change to the call) as one pending invitee's Updates list shows it.
+/// Members get these as SYSTEM notification rows; someone not on Game's Up! yet has no account to
+/// hang a notification on, so their lines live here and go with the pending invite.
+model PlayIntentPendingInviteEvent {
+  id              String                  @id @default(uuid())
+  pendingInviteId String
+  title           String
+  body            String
+  createdAt       DateTime                @default(now())
+  pendingInvite   PlayIntentPendingInvite @relation(fields: [pendingInviteId], references: [id], onDelete: Cascade)
+
+  @@index([pendingInviteId, createdAt])
+}
+
+/// A call its host posted into a Discord channel ("Post in a channel"). The post shows the call's
+/// card without player names and a Join button to the call's share link; it is edited when the
+/// call changes, shows the call as closed while the link is off, and is closed for good (and the
+/// row deleted) when the call ends. One per call and channel.
+model PlayIntentChannelPost {
+  id           String     @id @default(uuid())
+  playIntentId String
+  serverId     String
+  channelId    String
+  messageId    String
+  createdAt    DateTime   @default(now())
+  playIntent   PlayIntent @relation(fields: [playIntentId], references: [id], onDelete: Cascade)
+
+  @@unique([playIntentId, channelId])
 }

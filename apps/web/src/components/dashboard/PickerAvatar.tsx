@@ -7,6 +7,8 @@
  * cover's own shape rather than a square crop that would cut off the logo.
  * Without a picture either shows the name's first letter.
  */
+// React in scope: the root test runner compiles .tsx with the classic JSX transform.
+import React from 'react'
 import { Avatar, Box } from '@mui/joy'
 
 /** Steam header art's shape (460 x 215), which most covers share. */

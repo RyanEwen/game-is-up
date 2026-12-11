@@ -5,7 +5,9 @@
  *
  * Who is listed follows the Players section in the text: everyone for calls to
  * specific people, otherwise only people who answered, with the rest counted
- * in the totals line. Answers come from the same recipient query.
+ * in the totals line. Answers come from the same recipient query. People
+ * invited who are not on Game's Up! yet (pending invites) are listed as
+ * invited.
  */
 import {
   formatPlayIntentPlayerTotals,
@@ -62,7 +64,7 @@ async function loadCalls(playIntentIds: string[]) {
   })
 }
 
-/** The call fields a card is drawn from (as loaded, or built by the admin simulator). */
+/** The call fields a card is drawn from (as loaded from the database). */
 export type PlayIntentCallCardSource = Awaited<
   ReturnType<typeof loadCalls>
 >[number]
@@ -73,10 +75,20 @@ export type PlayIntentCallCardRecipients = Awaited<
 type LoadedCall = PlayIntentCallCardSource
 type Recipients = PlayIntentCallCardRecipients
 
-/** Players for the card, plus the totals line that also counts unlisted people. */
+/** Someone invited who is not on Game's Up! yet, as the card lists them. */
+export type PlayIntentCallCardPendingInvitee = {
+  displayName: string
+  avatarUrl: string | null
+}
+
+/**
+ * Players for the card, plus the totals line that also counts unlisted people. People not on
+ * Game's Up! yet are listed as invited and counted as waiting.
+ */
 function buildAudience(
   call: LoadedCall,
   recipients: Recipients,
+  pendingInvitees: PlayIntentCallCardPendingInvitee[],
 ): CallCardModel['audience'] {
   const listEveryone = playIntentListsEveryPlayer(call.scope)
   const answered: { totals: PlayIntentPlayer; card: CallCardPlayer }[] = []
@@ -102,6 +114,18 @@ function buildAudience(
     })
   }
 
+  for (const invitee of pendingInvitees) {
+    answered.push({
+      totals: { label: invitee.displayName, status: 'waiting' },
+      card: {
+        name: toDrawableText(invitee.displayName, 'Invited player'),
+        avatarUrl: invitee.avatarUrl,
+        status: 'invited',
+        runningLateMinutes: null,
+      },
+    })
+  }
+
   if (answered.length === 0) {
     return { summary: 'No one has been invited yet', players: [] }
   }
@@ -118,7 +142,7 @@ function buildAudience(
 
 /**
  * A call's card as one viewer sees it, from already-loaded rows: no database
- * access, so the admin DM simulator draws its cards with the same code.
+ * access, so previews and tests can draw cards from rows they already have.
  */
 export function buildPlayIntentCallCardModel(
   call: LoadedCall,
@@ -126,6 +150,12 @@ export function buildPlayIntentCallCardModel(
   viewerTimezoneId: string,
   /** The voice chat's server (`loadCallCardVoicePlaces`), drawn beside it. */
   voicePlace: CallCardVoicePlace | null = null,
+  options: {
+    /** People invited who are not on Game's Up! yet. */
+    pendingInvitees?: PlayIntentCallCardPendingInvitee[]
+    /** Name the time zone, for a viewer whose card is drawn in someone else's zone. */
+    labelTimezone?: boolean
+  } = {},
 ): CallCardModel {
   const headline = call.headline.trim()
   const drawableHeadline =
@@ -151,6 +181,7 @@ export function buildPlayIntentCallCardModel(
       call.windowStartsAt,
       durationMinutes,
       viewerTimezoneId,
+      { labelTimezone: options.labelTimezone },
     ),
     voice: call.discordSpace
       ? 'Temporary voice channel'
@@ -163,7 +194,7 @@ export function buildPlayIntentCallCardModel(
       coverUrl: entry.game.coverUrl,
     })),
     note: call.note.trim() ? toDrawableText(call.note.trim(), null) : null,
-    audience: buildAudience(call, recipients),
+    audience: buildAudience(call, recipients, options.pendingInvitees ?? []),
     steps: null,
     currentStep: null,
   }
@@ -174,7 +205,12 @@ export function buildPlayIntentCallCardModel(
  * `playIntentCallCardKey`. Pairs whose call no longer exists are left out.
  */
 export async function loadPlayIntentCallCards(
-  requests: { playIntentId: string; viewerUserId: string }[],
+  requests: {
+    playIntentId: string
+    viewerUserId: string
+    /** Name the time zone: the viewer is the sender, drawing a card for someone not on the app. */
+    labelTimezone?: boolean
+  }[],
 ) {
   const playIntentIds = [
     ...new Set(requests.map((request) => request.playIntentId)),
@@ -188,14 +224,32 @@ export async function loadPlayIntentCallCards(
     return models
   }
 
-  const [calls, recipients, viewers] = await Promise.all([
+  const [calls, recipients, viewers, pendingInvites] = await Promise.all([
     loadCalls(playIntentIds),
     getRecipientResponsesByPlayIntentId(playIntentIds),
     prisma.user.findMany({
       where: { id: { in: viewerIds } },
       select: { id: true, timezoneId: true },
     }),
+    prisma.playIntentPendingInvite.findMany({
+      where: { playIntentId: { in: playIntentIds } },
+      orderBy: { createdAt: 'asc' },
+      select: { playIntentId: true, displayName: true, avatarUrl: true },
+    }),
   ])
+  const pendingInviteesByCallId = new Map<
+    string,
+    PlayIntentCallCardPendingInvitee[]
+  >()
+
+  for (const invite of pendingInvites) {
+    const invitees = pendingInviteesByCallId.get(invite.playIntentId) ?? []
+    invitees.push({
+      displayName: invite.displayName,
+      avatarUrl: invite.avatarUrl,
+    })
+    pendingInviteesByCallId.set(invite.playIntentId, invitees)
+  }
   const callsById = new Map(calls.map((call) => [call.id, call]))
   const voiceServerIdByCallId = new Map(
     calls.map((call) => [
@@ -227,6 +281,10 @@ export async function loadPlayIntentCallCards(
         recipients,
         timezoneByViewerId.get(request.viewerUserId) ?? 'Etc/UTC',
         voicePlaces.get(voiceServerIdByCallId.get(call.id) ?? '') ?? null,
+        {
+          pendingInvitees: pendingInviteesByCallId.get(call.id) ?? [],
+          labelTimezone: request.labelTimezone,
+        },
       ),
     )
   }

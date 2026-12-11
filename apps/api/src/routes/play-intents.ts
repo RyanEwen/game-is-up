@@ -14,10 +14,19 @@
  */
 
 import { Router } from 'express'
+import { listInvitableServerMembers } from '../lib/play-intent-pending-invites.js'
+import {
+  listChannelPostOptions,
+  postCallToChannel,
+} from '../lib/play-intent-channel-posts.js'
 import type { Request, Response } from 'express'
 import { Prisma } from '../generated/prisma/client.js'
 import { z } from 'zod'
 import {
+  channelPostOptionsResponseSchema,
+  channelPostRequestSchema,
+  channelPostResponseSchema,
+  invitableServerMembersResponseSchema,
   playIntentDiscordSpaceDeleteResponseSchema,
   playIntentDiscordSpaceRetryResponseSchema,
   playIntentCurrentResponseSchema,
@@ -90,8 +99,103 @@ async function handleFeed(
   }
 }
 
+/** Where the host can post their call: their network servers' channels they and the bot share. */
+playIntentRouter.get(
+  '/:playIntentId/channel-posts/options',
+  async (request, response, next) => {
+    const userId = requireSignedInUserId(request, response)
+
+    if (!userId) {
+      return
+    }
+
+    const params = z
+      .object({ playIntentId: z.uuid() })
+      .safeParse(request.params)
+
+    if (!params.success) {
+      sendError(response, 404, 'Call to play not found.')
+      return
+    }
+
+    try {
+      response.json(
+        channelPostOptionsResponseSchema.parse(
+          await listChannelPostOptions(userId, params.data.playIntentId),
+        ),
+      )
+    } catch (error) {
+      next(error)
+    }
+  },
+)
+
+/** Post the host's call into a channel, with the share link's Join button. */
+playIntentRouter.post(
+  '/:playIntentId/channel-posts',
+  notificationLimit,
+  async (request, response, next) => {
+    const userId = requireSignedInUserId(request, response)
+
+    if (!userId) {
+      return
+    }
+
+    const params = z
+      .object({ playIntentId: z.uuid() })
+      .safeParse(request.params)
+    const body = channelPostRequestSchema.safeParse(request.body)
+
+    if (!params.success || !body.success) {
+      sendError(response, 400, 'Choose a channel to post in.')
+      return
+    }
+
+    try {
+      response.json(
+        channelPostResponseSchema.parse(
+          await postCallToChannel(
+            userId,
+            params.data.playIntentId,
+            body.data.channelId,
+          ),
+        ),
+      )
+    } catch (error) {
+      next(error)
+    }
+  },
+)
+
 playIntentRouter.get('/feed', handleFeed)
 playIntentRouter.get('/examples', handleFeed)
+
+/**
+ * People the composer can pick beyond the viewer's friends: members of their network servers who
+ * are not on Game's Up! yet, and network server-mates on the app who are not their friends.
+ */
+playIntentRouter.get(
+  '/invitable-server-members',
+  // Limited like the notifying writes: a miss fetches member lists from Discord for every server.
+  notificationLimit,
+  async (request, response, next) => {
+    const userId = requireSignedInUserId(request, response)
+
+    if (!userId) {
+      return
+    }
+
+    try {
+      response.json(
+        invitableServerMembersResponseSchema.parse({
+          members: await listInvitableServerMembers(userId),
+        }),
+      )
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 playIntentRouter.get('/me', async (request, response, next) => {
   const userId = requireSignedInUserId(request, response)
@@ -450,7 +554,7 @@ playIntentRouter.post(
       response.json(playIntentRecipientResponseResultSchema.parse(result))
     } catch (error) {
       if (error instanceof PlayIntentNotificationResponseError) {
-        response.status(error.statusCode).json({ error: error.message })
+        sendError(response, error.statusCode, error.message)
         return
       }
 

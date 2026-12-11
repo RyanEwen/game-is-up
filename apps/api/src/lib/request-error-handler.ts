@@ -13,7 +13,7 @@
  */
 import type { NextFunction, Request, Response } from 'express'
 import { describeRequestFailure, sendError } from './http-error.js'
-import { logger } from './logger.js'
+import { logger, redactPathIdentifiers } from './logger.js'
 
 export function handleRequestError(
   error: unknown,
@@ -24,7 +24,10 @@ export function handleRequestError(
   _next: NextFunction,
 ): void {
   const failure = describeRequestFailure(error)
-  const where = { method: request.method, path: request.path }
+  const where = {
+    method: request.method,
+    path: redactPathIdentifiers(request.originalUrl ?? request.path),
+  }
 
   if (failure.statusCode >= 500) {
     logger.error('Request failed', { ...where, error })

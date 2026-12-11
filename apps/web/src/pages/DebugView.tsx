@@ -34,7 +34,7 @@ import { SectionNav } from '../components/dashboard/SectionNav'
 import { sectionScrollMarginTop } from '../components/dashboard/SectionNav.constants'
 import { useDashboardContext } from '../contexts/useDashboardContext'
 import { formatMonthDayYearTimeZone } from '../lib/dateTime'
-import { DmLifecycleSimulatorDialog, DmPreviewDialog } from './DebugDmSurface'
+import { DmPreviewDialog } from './DebugDmPreviewDialog'
 
 type SortDirection = 'asc' | 'desc'
 type CtpSortKey =
@@ -260,7 +260,7 @@ function CtpTableSection({
             <Option value="all">All audiences</Option>
             <Option value="network">Network</Option>
             <Option value="friends-only">Friends only</Option>
-            <Option value="specific-friends">Specific friends</Option>
+            <Option value="specific-friends">Specific people</Option>
             <Option value="specific-discord-server">
               Specific Discord servers
             </Option>
@@ -531,39 +531,6 @@ function CtpLifecycleDialog({
         )}
       </DialogContent>
     </DashboardModal>
-  )
-}
-
-function DmLifecycleSimulatorSection({ onOpen }: { onOpen: () => void }) {
-  return (
-    <Card variant="outlined" sx={{ p: 2 }}>
-      <Stack spacing={1.5}>
-        <Box>
-          <Typography level="title-lg">DM lifecycle simulator</Typography>
-          <Typography level="body-sm" sx={{ color: 'neutral.400', mt: 0.5 }}>
-            Spin up fresh in-memory call-to-play and auto-play prompt DM
-            threads. The buttons inside the simulated messages drive each flow
-            locally so you can rehearse anchor retention, prompt handoff, and
-            follow-up behavior without touching live rows.
-          </Typography>
-        </Box>
-        <Stack
-          direction={{ xs: 'column', sm: 'row' }}
-          spacing={1}
-          justifyContent="space-between"
-          alignItems={{ xs: 'stretch', sm: 'center' }}
-        >
-          <Typography level="body-xs" sx={{ color: 'neutral.500' }}>
-            Useful for checking invite-anchor retention, the Updates list,
-            audience response flips, auto-play prompt closeouts, and
-            prompt-to-summary handoff.
-          </Typography>
-          <Button variant="soft" color="primary" onClick={onOpen}>
-            Open simulator
-          </Button>
-        </Stack>
-      </Stack>
-    </Card>
   )
 }
 
@@ -1877,7 +1844,6 @@ function DebugViewContent({
   const [selectedPlayIntentId, setSelectedPlayIntentId] = useState<
     string | null
   >(null)
-  const [isSimulatorOpen, setIsSimulatorOpen] = useState(false)
   const [selectedDmPreview, setSelectedDmPreview] = useState<{
     title: string
     subtitle: string
@@ -1948,11 +1914,6 @@ function DebugViewContent({
               sections={[
                 { id: 'bot-status', label: 'Bot', desktopLabel: 'Bot Status' },
                 {
-                  id: 'simulator',
-                  label: 'Simulator',
-                  desktopLabel: 'DM Simulator',
-                },
-                {
                   id: 'ctps',
                   label: 'CTPs',
                   desktopLabel: 'Calls to Play',
@@ -1992,15 +1953,6 @@ function DebugViewContent({
               <BotStateCard
                 debugAdmin={debugAdmin}
                 formatDateTime={formatDateTime}
-              />
-            </Box>
-
-            <Box
-              id="simulator"
-              sx={{ scrollMarginTop: sectionScrollMarginTop }}
-            >
-              <DmLifecycleSimulatorSection
-                onOpen={() => setIsSimulatorOpen(true)}
               />
             </Box>
 
@@ -2083,11 +2035,6 @@ function DebugViewContent({
         ctp={selectedPlayIntent}
         events={selectedLifecycleEvents}
         formatDateTime={formatDateTime}
-      />
-
-      <DmLifecycleSimulatorDialog
-        open={isSimulatorOpen}
-        onClose={() => setIsSimulatorOpen(false)}
       />
 
       <DmPreviewDialog

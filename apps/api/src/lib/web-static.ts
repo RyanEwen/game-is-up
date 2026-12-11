@@ -13,7 +13,15 @@
  *
  * Mounted after the `/api` 404, so an unknown API path never falls back to the app shell.
  */
-import express, { type Express, type Response } from 'express'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import express, { type Express, type Request, type Response } from 'express'
+
+/**
+ * Extra `<head>` tags for one client-side route, such as link-preview tags, or null for none. It
+ * receives the request and returns ready-escaped HTML; the caller owns what the tags say.
+ */
+export type HeadTagsForRoute = (request: Request) => Promise<string | null>
 
 /** Files that must always be fetched fresh, matched by their path's last segment. */
 const alwaysFreshFiles = new Set([
@@ -60,7 +68,11 @@ function setNoStore(response: Response): void {
  * Serve the web build in `distDir`: static files with the cache rules above, then the app shell
  * for every other GET.
  */
-export function serveWebApp(app: Express, distDir: string): void {
+export function serveWebApp(
+  app: Express,
+  distDir: string,
+  options: { headTagsForRoute?: HeadTagsForRoute } = {},
+): void {
   app.use(
     express.static(distDir, {
       index: false,
@@ -83,12 +95,24 @@ export function serveWebApp(app: Express, distDir: string): void {
     response.status(404).end()
   })
 
-  app.get('/{*path}', (request, response) => {
+  app.get('/{*path}', async (request, response) => {
     setNoStore(response)
 
     // A missing file is a 404, not the app shell; `no-store` keeps a CDN from caching the miss.
     if (looksLikeFilePath(request.path)) {
       response.status(404).end()
+      return
+    }
+
+    // A route with its own head tags gets them inserted before `</head>`; anything else, or a
+    // failure to build them, gets the plain shell.
+    const headTags = options.headTagsForRoute
+      ? await options.headTagsForRoute(request).catch(() => null)
+      : null
+
+    if (headTags) {
+      const shell = await readFile(path.join(distDir, 'index.html'), 'utf8')
+      response.type('html').send(shell.replace('</head>', `${headTags}</head>`))
       return
     }
 

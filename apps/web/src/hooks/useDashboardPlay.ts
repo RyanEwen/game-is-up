@@ -65,6 +65,9 @@ import type {
   PlayIntentVoiceMode,
 } from '../components/dashboard/types'
 import { useNow } from './useNow'
+import { usePendingCallInviteSelection } from './usePendingCallInviteSelection'
+import type { ServerMemberPickerState } from '../components/dashboard/PlayIntentServerMemberPicker'
+import { describePendingInviteResult } from '../lib/pendingCallInvites'
 import { useResetOnChange } from '@dynamic-solutions-canada/web-app-kit'
 
 const emptyVoiceChannels: DiscordVoiceChannelsResponse['channels'] = []
@@ -105,11 +108,13 @@ function toComposerPlayIntent(
   return {
     id: intent.id,
     allowParticipantInvites: intent.allowParticipantInvites,
+    shareLinkUrl: intent.shareLinkUrl,
     title: intent.title,
     selectionMode: intent.selectionMode,
     notifyScope: intent.notifyScope,
     targetServers: intent.targetServers,
     targetedFriends: intent.targetedFriends,
+    pendingInvitees: intent.pendingInvitees,
     targetFriendsListId: intent.targetFriendsListId,
     platforms: intent.platforms,
     games: intent.games,
@@ -171,6 +176,7 @@ export type DashboardPlayViewProps = {
   onTogglePlayIntentTargetDiscordServer: (serverId: string) => void
   selectedPlayIntentTargetUserIds: string[]
   onTogglePlayIntentTargetUser: (userId: string) => void
+  serverMemberPicker: ServerMemberPickerState
   friendsLists: FriendsList[]
   selectedPlayIntentFriendsListId: string | null
   onPlayIntentFriendsListChange: (listId: string | null) => void
@@ -202,6 +208,8 @@ export type DashboardPlayViewProps = {
   onPlayIntentNoteChange: (value: string) => void
   playIntentAllowParticipantInvites: boolean
   onPlayIntentAllowParticipantInvitesChange: (value: boolean) => void
+  playIntentShareLinkEnabled: boolean
+  onPlayIntentShareLinkEnabledChange: (value: boolean) => void
   playIntentVoiceMode: PlayIntentVoiceMode
   onPlayIntentVoiceModeChange: (mode: PlayIntentVoiceMode) => void
   playIntentVoiceChannelId: string
@@ -285,6 +293,8 @@ export function useDashboardPlay({
     playIntentAllowParticipantInvites,
     setPlayIntentAllowParticipantInvites,
   ] = useState(true)
+  const [playIntentShareLinkEnabled, setPlayIntentShareLinkEnabled] =
+    useState(false)
   const [playIntentVoiceMode, setPlayIntentVoiceMode] =
     useState<PlayIntentVoiceMode>('none')
   const [playIntentVoiceChannelId, setPlayIntentVoiceChannelId] = useState('')
@@ -475,6 +485,14 @@ export function useDashboardPlay({
     useState(false)
   const [composerPlayIntent, setComposerPlayIntent] =
     useState<ActivePlayIntent | null>(null)
+  // People not on Game's Up! yet, picked from the sender's servers for a specific-people call.
+  const pendingInviteSelection = usePendingCallInviteSelection({
+    isPickerOpen:
+      isPlayIntentComposerOpen && playIntentNotifyScope === 'specific-friends',
+  })
+  const resetPendingInviteSelection = pendingInviteSelection.resetSelection
+  const selectedPlayIntentTargetDiscordUserIds =
+    pendingInviteSelection.selectedDiscordUserIds
 
   const resetPlayIntentComposer = useCallback(() => {
     setPlayIntentNotifyScope('network')
@@ -489,6 +507,7 @@ export function useDashboardPlay({
     setPlayIntentTitle('')
     setPlayIntentNote('')
     setPlayIntentAllowParticipantInvites(true)
+    setPlayIntentShareLinkEnabled(false)
     setPlayIntentVoiceMode('none')
     setPlayIntentVoiceChannelId('')
     setPlayIntentVoiceChannelName('')
@@ -496,57 +515,65 @@ export function useDashboardPlay({
     setSelectedPlayIntentTargetDiscordServerIds([])
     setSelectedPlayIntentTargetUserIds([])
     setSelectedPlayIntentFriendsListId(null)
-  }, [])
+    resetPendingInviteSelection([])
+  }, [resetPendingInviteSelection])
 
-  const populatePlayIntentComposer = useCallback((intent: ActivePlayIntent) => {
-    const durationMinutes = Math.max(
-      30,
-      Math.min(
-        480,
-        Math.round(
-          (new Date(intent.windowEndsAt).getTime() -
-            new Date(intent.windowStartsAt).getTime()) /
-            (60 * 1000),
+  const populatePlayIntentComposer = useCallback(
+    (intent: ActivePlayIntent) => {
+      const durationMinutes = Math.max(
+        30,
+        Math.min(
+          480,
+          Math.round(
+            (new Date(intent.windowEndsAt).getTime() -
+              new Date(intent.windowStartsAt).getTime()) /
+              (60 * 1000),
+          ),
         ),
-      ),
-    )
-    const startsAt = new Date(intent.windowStartsAt)
-    const isScheduledIntent = startsAt.getTime() > Date.now() + 60 * 1000
-
-    setPlayIntentNotifyScope(intent.notifyScope)
-    setPlayIntentStartMode(isScheduledIntent ? 'scheduled' : 'now')
-    setPlayIntentTimingMode(
-      playIntentPresetDurations.includes(
-        durationMinutes as (typeof playIntentPresetDurations)[number],
       )
-        ? 'preset'
-        : 'end-time',
-    )
-    setPlayIntentDurationMinutes(durationMinutes)
-    setPlayIntentCustomDurationInput(String(durationMinutes))
-    setPlayIntentStartAtInput(toLocalDateTimeInputValue(intent.windowStartsAt))
-    setPlayIntentEndAtInput(toLocalDateTimeInputValue(intent.windowEndsAt))
-    setPlayIntentAllowParticipantInvites(intent.allowParticipantInvites)
-    setPlayIntentTitle(intent.title)
-    setPlayIntentNote(intent.note)
-    setPlayIntentVoiceMode(
-      intent.discordSpace
-        ? 'temporary'
-        : intent.voiceChannelId
-          ? 'existing'
-          : 'none',
-    )
-    setPlayIntentVoiceChannelId(intent.voiceChannelId ?? '')
-    setPlayIntentVoiceChannelName(intent.voiceChannelName ?? '')
-    setSelectedPlayIntentGameIds(intent.games.map((game) => game.id))
-    setSelectedPlayIntentTargetDiscordServerIds(
-      intent.targetServers.map((server) => server.id),
-    )
-    setSelectedPlayIntentTargetUserIds(
-      intent.targetedFriends.map((friend) => friend.id),
-    )
-    setSelectedPlayIntentFriendsListId(intent.targetFriendsListId ?? null)
-  }, [])
+      const startsAt = new Date(intent.windowStartsAt)
+      const isScheduledIntent = startsAt.getTime() > Date.now() + 60 * 1000
+
+      setPlayIntentNotifyScope(intent.notifyScope)
+      setPlayIntentStartMode(isScheduledIntent ? 'scheduled' : 'now')
+      setPlayIntentTimingMode(
+        playIntentPresetDurations.includes(
+          durationMinutes as (typeof playIntentPresetDurations)[number],
+        )
+          ? 'preset'
+          : 'end-time',
+      )
+      setPlayIntentDurationMinutes(durationMinutes)
+      setPlayIntentCustomDurationInput(String(durationMinutes))
+      setPlayIntentStartAtInput(
+        toLocalDateTimeInputValue(intent.windowStartsAt),
+      )
+      setPlayIntentEndAtInput(toLocalDateTimeInputValue(intent.windowEndsAt))
+      setPlayIntentAllowParticipantInvites(intent.allowParticipantInvites)
+      setPlayIntentShareLinkEnabled(intent.shareLinkUrl != null)
+      setPlayIntentTitle(intent.title)
+      setPlayIntentNote(intent.note)
+      setPlayIntentVoiceMode(
+        intent.discordSpace
+          ? 'temporary'
+          : intent.voiceChannelId
+            ? 'existing'
+            : 'none',
+      )
+      setPlayIntentVoiceChannelId(intent.voiceChannelId ?? '')
+      setPlayIntentVoiceChannelName(intent.voiceChannelName ?? '')
+      setSelectedPlayIntentGameIds(intent.games.map((game) => game.id))
+      setSelectedPlayIntentTargetDiscordServerIds(
+        intent.targetServers.map((server) => server.id),
+      )
+      setSelectedPlayIntentTargetUserIds(
+        intent.targetedFriends.map((friend) => friend.id),
+      )
+      setSelectedPlayIntentFriendsListId(intent.targetFriendsListId ?? null)
+      resetPendingInviteSelection(intent.pendingInvitees)
+    },
+    [resetPendingInviteSelection],
+  )
 
   const canPostPlayIntent = libraryEntries.length > 0
   const selectedPlayIntentGameIdSet = new Set<string>(selectedPlayIntentGameIds)
@@ -595,17 +622,21 @@ export function useDashboardPlay({
           ? targetedRecipientsForCurrentSelection
           : []
   // A friends list's members are all invited, even ones missing from the loaded discovery data.
+  // Specific people count everyone picked: friends, server-mates and people not on the app yet.
   const currentRecipientCount =
     playIntentNotifyScope === 'friends-list'
       ? (selectedFriendsList?.members.length ?? 0)
-      : currentRecipients.length
+      : playIntentNotifyScope === 'specific-friends'
+        ? selectedPlayIntentTargetUserIds.length +
+          selectedPlayIntentTargetDiscordUserIds.length
+        : currentRecipients.length
   const currentAudienceLabel =
     playIntentNotifyScope === 'network'
       ? 'your friends list or network'
       : playIntentNotifyScope === 'friends-only'
         ? 'your friends list'
         : playIntentNotifyScope === 'specific-friends'
-          ? 'the friends you selected'
+          ? 'the people you selected'
           : playIntentNotifyScope === 'friends-list'
             ? 'the friends list you selected'
             : 'that Discord server'
@@ -625,8 +656,9 @@ export function useDashboardPlay({
       : selectedPlayIntentGameIds.length > maximumPlayIntentGameSelectionCount
         ? `Choose no more than ${maximumPlayIntentGameSelectionCount} games for a call to play.`
         : playIntentNotifyScope === 'specific-friends' &&
-            selectedPlayIntentTargetUserIds.length === 0
-          ? 'You must choose at least one friend before posting a friend-specific call to play.'
+            selectedPlayIntentTargetUserIds.length === 0 &&
+            selectedPlayIntentTargetDiscordUserIds.length === 0
+          ? 'Choose at least one person before posting a call to specific people.'
           : playIntentNotifyScope === 'friends-list' &&
               !selectedPlayIntentFriendsListId
             ? 'Choose a friends list before posting a friends-list call to play.'
@@ -930,6 +962,7 @@ export function useDashboardPlay({
         notifyScope: playIntentNotifyScope,
         createDiscordSpace: playIntentVoiceMode === 'temporary',
         allowParticipantInvites: playIntentAllowParticipantInvites,
+        shareLinkEnabled: playIntentShareLinkEnabled,
         ...schedulingPayload,
         ...timingPayload,
         note: playIntentNote.trim() || undefined,
@@ -945,6 +978,10 @@ export function useDashboardPlay({
         targetUserIds:
           playIntentNotifyScope === 'specific-friends'
             ? selectedPlayIntentTargetUserIds
+            : [],
+        targetDiscordUserIds:
+          playIntentNotifyScope === 'specific-friends'
+            ? selectedPlayIntentTargetDiscordUserIds
             : [],
         targetFriendsListId:
           playIntentNotifyScope === 'friends-list'
@@ -973,11 +1010,17 @@ export function useDashboardPlay({
       const discordSpaceMessage = parsedResponse.activeIntent.discordSpace
         ? ' A temporary Discord channel request was saved for this call to play.'
         : ''
+      const pendingInviteMessage = describePendingInviteResult(
+        parsedResponse.pendingInvites,
+      )
       setComposerPlayIntent(null)
       setIsPlayIntentComposerOpen(false)
       setPlayIntentNotice({
-        tone: 'success',
-        message: `${successMessage}${discordSpaceMessage}`,
+        tone:
+          parsedResponse.pendingInvites.skipped.length > 0
+            ? 'warning'
+            : 'success',
+        message: `${successMessage}${discordSpaceMessage}${pendingInviteMessage}`,
       })
       void refreshAfterChange()
     } catch (error) {
@@ -992,6 +1035,8 @@ export function useDashboardPlay({
   }, [
     canPostPlayIntent,
     refreshAfterChange,
+    selectedPlayIntentTargetDiscordUserIds,
+    playIntentShareLinkEnabled,
     parsedPlayIntentEndAt,
     playIntentDurationMinutes,
     playIntentTitle,
@@ -1412,6 +1457,7 @@ export function useDashboardPlay({
       handleTogglePlayIntentTargetDiscordServer,
     selectedPlayIntentTargetUserIds,
     onTogglePlayIntentTargetUser: handleTogglePlayIntentTargetUser,
+    serverMemberPicker: pendingInviteSelection,
     friendsLists,
     selectedPlayIntentFriendsListId,
     onPlayIntentFriendsListChange: handlePlayIntentFriendsListChange,
@@ -1445,6 +1491,8 @@ export function useDashboardPlay({
     playIntentAllowParticipantInvites,
     onPlayIntentAllowParticipantInvitesChange:
       setPlayIntentAllowParticipantInvites,
+    playIntentShareLinkEnabled,
+    onPlayIntentShareLinkEnabledChange: setPlayIntentShareLinkEnabled,
     playIntentVoiceMode,
     onPlayIntentVoiceModeChange: handlePlayIntentVoiceModeChange,
     playIntentVoiceChannelId,

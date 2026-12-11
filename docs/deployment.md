@@ -75,10 +75,11 @@ Account and product data lives in the PostgreSQL database in the `postgres-data`
 - **Profile:** the Discord user id, handle, display name and avatar URL from Discord sign-in (sign-in does not request the email address, and none is stored), plus the timezone, bio and usual-availability note the user sets.
 - **Linked accounts:** the Discord OAuth access and refresh tokens (encrypted, see [Discord token key](#discord-token-key)), the user's Discord server memberships, and, when linked, the Steam account id.
 - **Library and social graph:** games, platforms and interests; friends, blocks, mutes and friends lists; discovery server preferences; whether the user accepts invites for games they do not own, and the games they opted out of.
-- **Calls to play:** each call, its audience and games, responses, participant invitations, notifications, and the ids of the Discord messages the bot sent for it.
+- **Calls to play:** each call, its audience and games, responses, participant invitations (marked when the person joined through the call's share link), notifications, the call's share-link code while the link is on, the channels the host posted it in (server, channel and message ids, deleted when the call ends), and the ids of the Discord messages the bot sent for it.
 - **Discord activity:** for signed-up users only, the games the bot sees them playing in a server it shares with them, kept against their account and used for library suggestions, the friends' trending row and auto-play prompts. A user who signs up later has no history from before sign-up. Everyone else the bot sees, including members who never signed up, is counted only anonymously: per game, per server and per UTC day, with no Discord id or other identifier (the `DiscordGameActivityDaily` table, for trending views). Since this change was deployed, the count is the number of presence updates seen, which measures activity, not people. Rows backfilled once from the old per-person records instead count distinct people last seen playing that day, and are marked as such.
 - **Discord bot state:** composer drafts, invite attribution, reports, and the ids of each user's pinned welcome DM (on their Discord identity, so cleanups keep it).
-- **Invite opt-outs:** the Discord user id (and the time) of anyone who pressed "Stop these invites" on an invite DM, in `DiscordInviteOptOut`. These people usually have no account, so this is the one table that holds a non-user's Discord id. The one-invite-a-week cooldown is kept only in the API's memory and is never stored.
+- **Invite opt-outs:** the Discord user id (and the time) of anyone who pressed "Stop all invites" (or "Stop these invites") on an invite DM, in `DiscordInviteOptOut`, and the pair of Discord user ids for anyone who pressed "Stop invites from <name>", in `DiscordInviteSenderOptOut`. These people usually have no account. The one-app-invite-a-week cooldown is kept only in the API's memory and is never stored.
+- **Call invites to people not on Game's Up! yet:** for each one, the call, who sent it, the person's Discord user id, display name and avatar URL, the ids of the invite DM (`PlayIntentPendingInvite`), and the go-time and call-changed lines shown in that DM's Updates list (`PlayIntentPendingInviteEvent`, deleted with the invite). Each call invite sent this way is also noted as sender, recipient Discord id and time (`DiscordCallInviteSend`), which enforces the per-sender limits (one a day to the same person, 30 a day overall).
 
 ### On the user's device
 
@@ -88,7 +89,8 @@ The web app keeps the chosen theme in the browser's local storage, and its servi
 
 - Bot DM chains for a call to play are deleted 12 hours after the call's window ends; temporary Discord spaces 12 hours after their last activity.
 - Discord composer drafts expire after 24 hours.
-- An invite opt-out is kept until that person presses "Allow invites again", since forgetting it would let invites resume.
+- An invite opt-out is kept until that person presses "Allow invites again" (or "Allow them again" for one sender), since forgetting it would let invites resume.
+- A call invite to someone not on Game's Up! yet is deleted when the call ends or is deleted (by the one-minute cleanup sweep, which first edits its DM to say the call ended), when the host takes the person off, when the person stops invites, or when they sign in and it becomes an ordinary invite. Call-invite send notes are deleted after two days.
 - Everything else is kept until the account is deleted. The anonymous per-game daily counts hold no identifiers, belong to no account, and are kept.
 
 ### Account deletion
@@ -97,7 +99,8 @@ There is no self-service account deletion in the app yet. A user asks the operat
 
 - Records linked to the account (profile, linked accounts and tokens, library, friends, blocks, mutes, lists, calls to play, responses, notifications, activity observations, observed games, drafts, reports) are removed with it by cascading deletes.
 - Invite attributions the user sent are kept, with the inviter's account cleared but their Discord user id kept.
-- An invite opt-out is not linked to an account, so it stays; delete the person's `DiscordInviteOptOut` row as well if they ask for everything to go.
+- Call invites the user sent to people not on Game's Up! yet, and the notes of those sends, are deleted with the account. Their DMs stay in Discord looking live, and their buttons then lead to "This invite isn't available", so before deleting a host with upcoming calls, end those calls and let the one-minute cleanup sweep mark the DMs (and any channel posts of those calls) as ended. Channel posts are otherwise deleted from the database with the call and stay in Discord unchanged.
+- An invite opt-out is not linked to an account, so it stays; delete the person's `DiscordInviteOptOut` and `DiscordInviteSenderOptOut` rows as well if they ask for everything to go, and any `PlayIntentPendingInvite` rows with their Discord user id.
 - Other users' notifications and catalog aliases that name the user keep a dangling id.
 - Discord messages the bot already delivered stay in Discord. Because their tracking rows are deleted with the account, the retention sweep no longer cleans them up.
 

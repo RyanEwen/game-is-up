@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { ServerMemberPickerState } from '../components/dashboard/PlayIntentServerMemberPicker'
 import { Box, Button, Card, Option, Stack, Switch, Typography } from '@mui/joy'
 import { useNavigate } from 'react-router-dom'
 import type {
@@ -202,6 +203,7 @@ function PlayViewContent({
   onTogglePlayIntentTargetDiscordServer,
   selectedPlayIntentTargetUserIds,
   onTogglePlayIntentTargetUser,
+  serverMemberPicker,
   friendsLists,
   selectedPlayIntentFriendsListId,
   onPlayIntentFriendsListChange,
@@ -233,6 +235,8 @@ function PlayViewContent({
   onPlayIntentNoteChange,
   playIntentAllowParticipantInvites,
   onPlayIntentAllowParticipantInvitesChange,
+  playIntentShareLinkEnabled,
+  onPlayIntentShareLinkEnabledChange,
   playIntentVoiceMode,
   onPlayIntentVoiceModeChange,
   playIntentVoiceChannelId,
@@ -282,6 +286,7 @@ function PlayViewContent({
   onTogglePlayIntentTargetDiscordServer: (serverId: string) => void
   selectedPlayIntentTargetUserIds: string[]
   onTogglePlayIntentTargetUser: (userId: string) => void
+  serverMemberPicker: ServerMemberPickerState
   friendsLists: FriendsList[]
   selectedPlayIntentFriendsListId: string | null
   onPlayIntentFriendsListChange: (listId: string | null) => void
@@ -313,6 +318,8 @@ function PlayViewContent({
   onPlayIntentNoteChange: (value: string) => void
   playIntentAllowParticipantInvites: boolean
   onPlayIntentAllowParticipantInvitesChange: (value: boolean) => void
+  playIntentShareLinkEnabled: boolean
+  onPlayIntentShareLinkEnabledChange: (value: boolean) => void
   playIntentVoiceMode: PlayIntentVoiceMode
   onPlayIntentVoiceModeChange: (mode: PlayIntentVoiceMode) => void
   playIntentVoiceChannelId: string
@@ -469,6 +476,7 @@ function PlayViewContent({
             }
             selectedPlayIntentTargetUserIds={selectedPlayIntentTargetUserIds}
             onTogglePlayIntentTargetUser={onTogglePlayIntentTargetUser}
+            serverMemberPicker={serverMemberPicker}
             friendsLists={friendsLists}
             selectedPlayIntentFriendsListId={selectedPlayIntentFriendsListId}
             onPlayIntentFriendsListChange={onPlayIntentFriendsListChange}
@@ -505,6 +513,10 @@ function PlayViewContent({
             }
             onPlayIntentAllowParticipantInvitesChange={
               onPlayIntentAllowParticipantInvitesChange
+            }
+            playIntentShareLinkEnabled={playIntentShareLinkEnabled}
+            onPlayIntentShareLinkEnabledChange={
+              onPlayIntentShareLinkEnabledChange
             }
             playIntentVoiceMode={playIntentVoiceMode}
             onPlayIntentVoiceModeChange={onPlayIntentVoiceModeChange}
