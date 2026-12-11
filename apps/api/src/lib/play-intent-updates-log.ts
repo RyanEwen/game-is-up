@@ -59,6 +59,43 @@ export type PlayIntentUpdatesLogEntry = {
    * a Discord mention. The body still names them plainly.
    */
   actor?: { displayName: string; discordUserId: string | null } | null
+  /**
+   * Mention the actor even where the box otherwise names people plainly.
+   * Only the "posted this call" line sets it, so a fresh invite already has
+   * the host as a link people can open to message them.
+   */
+  alwaysMention?: boolean
+}
+
+/** Title of the line that opens every invite's log; its emoji leads the line. */
+export const callPostedUpdateTitle = '📣 Call to play posted'
+
+/**
+ * The oldest line of an invite's log: the host posting the call, with the
+ * host as a mention, so anyone invited can open their profile and message
+ * them. Built from the call itself, not stored, so running calls show it too.
+ *
+ * @param host The host's display name and Discord id (null draws the name).
+ * @param postedAt When the call was created.
+ * @param timezoneId The reader's timezone for the time label.
+ */
+export function buildCallPostedUpdateEntry(
+  host: { displayName: string; discordUserId: string | null },
+  postedAt: Date,
+  timezoneId: string | null | undefined,
+): PlayIntentUpdatesLogEntry {
+  return {
+    ...buildPlayIntentUpdatesLogEntry(
+      {
+        title: callPostedUpdateTitle,
+        body: `${host.displayName} posted this call.`,
+        createdAt: postedAt,
+      },
+      timezoneId,
+      host,
+    ),
+    alwaysMention: true,
+  }
 }
 
 /** Builds a log entry from a SYSTEM notification row, stamping the entry time in the recipient's timezone. */
@@ -255,7 +292,9 @@ export function buildPlayIntentUpdatesBoxValue(
     return null
   }
 
-  const lines = entries.map((entry) => formatUpdateLine(entry, useMentions))
+  const lines = entries.map((entry) =>
+    formatUpdateLine(entry, useMentions || Boolean(entry.alwaysMention)),
+  )
   const kept: string[] = []
 
   for (const [index, line] of lines.entries()) {
@@ -457,6 +496,17 @@ async function getUpdatesLogState(
         select: {
           userId: true,
           headline: true,
+          createdAt: true,
+          user: {
+            select: {
+              displayName: true,
+              identities: {
+                where: { provider: AuthProvider.DISCORD },
+                select: { providerUserId: true },
+                take: 1,
+              },
+            },
+          },
         },
       }),
       prisma.user.findUnique({
@@ -500,16 +550,32 @@ async function getUpdatesLogState(
     (rows as UpdatesLogNotificationRow[]).map((row) => row.triggeredByUserId),
   )
 
+  const entries = (rows as UpdatesLogNotificationRow[]).map((row) =>
+    buildPlayIntentUpdatesLogEntry(
+      row,
+      recipient?.timezoneId,
+      row.triggeredByUserId ? actors.get(row.triggeredByUserId) : null,
+    ),
+  )
+
+  // Everyone but the host gets the "posted this call" line last (oldest).
+  if (playIntent && playIntent.userId !== recipientUserId) {
+    entries.push(
+      buildCallPostedUpdateEntry(
+        {
+          displayName: playIntent.user.displayName,
+          discordUserId: playIntent.user.identities[0]?.providerUserId ?? null,
+        },
+        playIntent.createdAt,
+        recipient?.timezoneId,
+      ),
+    )
+  }
+
   return {
     playIntent,
     rows: rows as UpdatesLogNotificationRow[],
-    entries: (rows as UpdatesLogNotificationRow[]).map((row) =>
-      buildPlayIntentUpdatesLogEntry(
-        row,
-        recipient?.timezoneId,
-        row.triggeredByUserId ? actors.get(row.triggeredByUserId) : null,
-      ),
-    ),
+    entries,
     showRespondCallToAction: pendingResponsePairKeys.has(
       `${playIntentId}:${recipientUserId}`,
     ),

@@ -12,8 +12,10 @@ import {
 } from '../generated/prisma/client.js'
 import { buildDiscordAutoPlayPromptPreview } from './discord-auto-play-prompts.js'
 import {
+  buildCallPostedUpdateEntry,
   buildPlayIntentUpdateEventLine,
   buildPlayIntentUpdatesBoxValue,
+  buildPlayIntentUpdatesLogContent,
 } from './play-intent-updates-log.js'
 import {
   buildCreatorPlayIntentSummaryPreview,
@@ -85,6 +87,30 @@ test('the Updates list mentions whoever caused each update, unless asked for pla
   assert.equal(
     buildPlayIntentUpdatesBoxValue([answered], { useMentions: false }),
     'Tue 7:12pm · ✅ Sam is interested.',
+  )
+})
+
+test('the posted line mentions the host even where other names are plain', () => {
+  const posted = buildCallPostedUpdateEntry(
+    { displayName: 'Ryan', discordUserId: '42' },
+    new Date('2026-12-11T16:50:00Z'),
+    'America/Toronto',
+  )
+  const answered = {
+    ...entry('✅ Someone is interested', 'Sam is in.', 'Fri 12:14pm'),
+    actor: { displayName: 'Sam', discordUserId: '1234' },
+  }
+
+  // A freshly delivered invite names people plainly, but the host is still
+  // a link, so anyone invited can open their profile and message them.
+  assert.equal(
+    buildPlayIntentUpdatesBoxValue([answered, posted], { useMentions: false }),
+    'Fri 12:14pm · ✅ Sam is in.\nFri 11:50am · 📣 <@42> posted this call.',
+  )
+  // The fallback log message raises a push, so it stays plain throughout.
+  assert.match(
+    buildPlayIntentUpdatesLogContent({ entries: [posted] }),
+    /📣 Ryan posted this call\.$/,
   )
 })
 

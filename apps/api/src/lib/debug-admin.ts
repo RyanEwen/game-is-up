@@ -44,6 +44,7 @@ import {
 } from './play-intent-notification-responses.js'
 import { callToPlayEndedSystemNotification } from './play-intent-system-notifications.js'
 import {
+  buildCallPostedUpdateEntry,
   buildPlayIntentUpdatesBoxValue,
   buildPlayIntentUpdatesLogEntry,
   getPendingResponsePlayIntentPairKeys,
@@ -697,6 +698,7 @@ export async function buildDebugAdminSnapshot() {
             userId: true,
             scope: true,
             allowParticipantInvites: true,
+            createdAt: true,
             headline: true,
             selectionMode: true,
             note: true,
@@ -1623,11 +1625,22 @@ export async function buildDebugAdminSnapshot() {
                         // The invite's box carries the recipient's update log.
                         updatesBox:
                           notification.type === NotificationType.FRIEND_PLAYING
-                            ? buildPlayIntentUpdatesBoxValue(
-                                systemLogEntriesByPairKey.get(
+                            ? buildPlayIntentUpdatesBoxValue([
+                                ...(systemLogEntriesByPairKey.get(
                                   `${playIntent.id}:${notification.user.id}`,
-                                ) ?? [],
-                              )
+                                ) ?? []),
+                                // As sent: the host's posted line comes last.
+                                buildCallPostedUpdateEntry(
+                                  {
+                                    displayName: playIntent.user.displayName,
+                                    discordUserId:
+                                      playIntent.user.identities[0]
+                                        ?.providerUserId ?? null,
+                                  },
+                                  playIntent.createdAt,
+                                  notification.user.timezoneId,
+                                ),
+                              ])
                             : null,
                       }
                     : undefined,

@@ -51,6 +51,7 @@ import {
 import { loadPlayIntentPlayersByPlayIntentId } from './play-intent-players.js'
 import {
   buildPlayIntentUpdatesBoxValue,
+  buildCallPostedUpdateEntry,
   buildPlayIntentUpdatesLogEntry,
   type PlayIntentUpdatesLogEntry,
 } from './play-intent-updates-log.js'
@@ -183,9 +184,22 @@ async function loadPendingInviteUpdatesEntries(
       : Promise.resolve([]),
   ])
 
-  return [...hostRows, ...ownEvents]
-    .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
-    .map((row) => buildPlayIntentUpdatesLogEntry(row, call.user.timezoneId))
+  return [
+    ...[...hostRows, ...ownEvents]
+      .sort(
+        (left, right) => right.createdAt.getTime() - left.createdAt.getTime(),
+      )
+      .map((row) => buildPlayIntentUpdatesLogEntry(row, call.user.timezoneId)),
+    // Last (oldest): the host posting the call, as a mention they can open.
+    buildCallPostedUpdateEntry(
+      {
+        displayName: call.user.displayName,
+        discordUserId: call.user.identities[0]?.providerUserId ?? null,
+      },
+      call.createdAt,
+      call.user.timezoneId,
+    ),
+  ]
 }
 
 /**
