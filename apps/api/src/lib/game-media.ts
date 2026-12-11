@@ -540,6 +540,36 @@ export async function getCachedAvatarMedia(
 }
 
 /**
+ * The original source behind a media URL as the app stores or hands it out:
+ * a proxied game cover or avatar (`/api/media/...`) is decoded back to its
+ * CDN URL, so server-side rendering can load it; any other URL is returned
+ * as it is. Call-card players' avatars arrive proxied (`toClientAvatarUrl`),
+ * while the host's is the raw CDN URL, so both forms must resolve.
+ */
+export function resolveMediaSourceUrl(
+  url: string | null | undefined,
+): string | null {
+  const coverSource = resolveStoredGameCoverUrl(url)
+
+  if (!coverSource) {
+    return null
+  }
+
+  try {
+    const { pathname } = new URL(coverSource)
+
+    if (pathname.startsWith(avatarMediaProxyPathPrefix)) {
+      const token = pathname.slice(avatarMediaProxyPathPrefix.length)
+      return parseAvatarMediaToken(token) ?? coverSource
+    }
+  } catch {
+    // Not an absolute URL: nothing to decode.
+  }
+
+  return coverSource
+}
+
+/**
  * Cached bytes for a stored game cover or avatar URL, for server-side image
  * rendering (call-to-play cards). Uses the same disk cache and allow-listed
  * CDNs as the media proxy; any other host resolves to null rather than being
@@ -548,7 +578,7 @@ export async function getCachedAvatarMedia(
 export async function getCachedMediaForSourceUrl(
   url: string | null | undefined,
 ): Promise<CachedGameMedia | null> {
-  const coverSource = resolveStoredGameCoverUrl(url)
+  const coverSource = resolveMediaSourceUrl(url)
 
   if (!coverSource) {
     return null

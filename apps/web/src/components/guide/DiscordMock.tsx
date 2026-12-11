@@ -14,6 +14,7 @@ import { Box, Stack, Typography } from '@mui/joy'
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded'
 import VisibilityRoundedIcon from '@mui/icons-material/VisibilityRounded'
+import { guideBotAvatarUrl } from '../../lib/guideImages'
 
 const discord = {
   window: '#313338',
@@ -112,7 +113,7 @@ export function DiscordMessage({
   // The bot's Discord name and avatar (assets/brand/extras/discord-bot-avatar.svg).
   author = "Game's Up! Bot",
   isApp = true,
-  avatarSrc = '/discord-bot-avatar.svg',
+  avatarSrc = guideBotAvatarUrl(),
   privateReply = false,
   children,
 }: {
@@ -443,7 +444,7 @@ export function DiscordSlashCommand({
           >
             <Box
               component="img"
-              src="/discord-bot-avatar.svg"
+              src={guideBotAvatarUrl()}
               alt=""
               sx={{ width: 22, height: 22, borderRadius: '50%', flexShrink: 0 }}
             />
