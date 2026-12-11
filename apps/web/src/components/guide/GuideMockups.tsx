@@ -19,7 +19,6 @@ import {
   DiscordCardHeading,
   DiscordChannel,
   DiscordEmbed,
-  discordEmbedNeutralAccent,
   DiscordImage,
   DiscordMessage,
   DiscordMuted,
@@ -137,18 +136,14 @@ export function InviteMessageMock({
               name: 'Voice channel',
               value: <DiscordChannel name="game-night" />,
             },
-          ]}
-        />
-        {/* The update log is a box of its own under the links, newest first. */}
-        <DiscordEmbed
-          accent={discordEmbedNeutralAccent}
-          fields={[
             {
+              // The update log lives here, newest first.
               name: 'Updates',
               value: (
                 <>
-                  🎙 Fri 8:31pm · Morgan joined the voice channel
-                  <br />✅ Fri 8:12pm · Sam is in
+                  Fri 8:31pm · 🎙 Morgan joined the voice channel
+                  <br />
+                  Fri 8:12pm · ✅ Sam is in
                 </>
               ),
             },

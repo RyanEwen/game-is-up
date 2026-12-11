@@ -161,7 +161,7 @@ test('creator summary DMs keep the temporary Discord invite URL out of the summa
   )
 })
 
-test("beside the image, the host's summary puts its update log in an embed of its own", () => {
+test("beside the image, the host's summary keeps its update log in the same box", () => {
   const preview = buildCreatorPlayIntentSummaryPreview({
     id: 'play-intent-1',
     headline: 'Friday Night Helldivers',
@@ -186,16 +186,12 @@ test("beside the image, the host's summary puts its update log in an embed of it
     embed.toJSON(),
   )
 
-  assert.deepEqual(embeds.at(-1)?.fields, [
-    { name: 'Updates', value: '✅ Sat 8:12pm · Sam is in.', inline: false },
-  ])
-  assert.ok(
-    embeds
-      .slice(0, -1)
-      .every((embed) =>
-        (embed.fields ?? []).every((field) => field.name !== 'Updates'),
-      ),
-  )
+  assert.equal(embeds.length, 1)
+  assert.deepEqual(embeds[0]?.fields?.at(-1), {
+    name: 'Updates',
+    value: '✅ Sat 8:12pm · Sam is in.',
+    inline: false,
+  })
 })
 
 test("beside the image, the host's summary gives the temporary channels buttons and keeps only status and invite in the box", () => {

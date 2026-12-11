@@ -39,7 +39,7 @@ const entry = (title: string, body: string, timestampLabel: string) => ({
   timestampLabel,
 })
 
-test('the Updates list shows every update newest first, with emoji and time', () => {
+test('the Updates list shows every update newest first: time, then emoji', () => {
   const value = buildPlayIntentUpdatesBoxValue([
     entry(
       '🎙 Someone joined the voice channel',
@@ -51,7 +51,7 @@ test('the Updates list shows every update newest first, with emoji and time', ()
 
   assert.equal(
     value,
-    '🎙 Tue 7:45pm · Mike joined voice.\n✅ Tue 7:12pm · Mike is in.',
+    'Tue 7:45pm · 🎙 Mike joined voice.\nTue 7:12pm · ✅ Mike is in.',
   )
 })
 
@@ -71,7 +71,7 @@ test('a long log is trimmed to one embed field, counting the rest', () => {
 
   assert.ok(value.length <= 1024)
   assert.match(value, /\.\.\.and \d+ earlier$/)
-  assert.ok(value.startsWith('✅ Tue 7:12pm · Player number 0'))
+  assert.ok(value.startsWith('Tue 7:12pm · ✅ Player number 0'))
 })
 
 test("the event line is just the update's emoji and what happened", () => {
@@ -87,7 +87,7 @@ test("the event line is just the update's emoji and what happened", () => {
   )
 })
 
-test('the invite carries the Updates list in its own embed', () => {
+test("the invite's box carries the Updates list", () => {
   const preview = buildPlayIntentNotificationPromptPreview({
     notificationId: 'notification-1',
     notificationType: NotificationType.FRIEND_PLAYING,
@@ -112,19 +112,12 @@ test('the invite carries the Updates list in its own embed', () => {
   const embeds = (
     preview.callCard?.compactEmbeds as { toJSON(): APIEmbed }[]
   ).map((embed) => embed.toJSON())
-  const updatesEmbed = embeds.at(-1)
 
-  // Beside the card, the log is an embed of its own, after the links.
-  assert.ok(embeds.length >= 2)
-  assert.deepEqual(updatesEmbed?.fields, [
-    { name: 'Updates', value: '✅ Tue 7:12pm · Mike is in.', inline: false },
-  ])
-  assert.ok(
-    embeds
-      .slice(0, -1)
-      .every((embed) =>
-        (embed.fields ?? []).every((field) => field.name !== 'Updates'),
-      ),
+  // One box under the card holds the links and the update log together.
+  assert.equal(embeds.length, 1)
+  assert.deepEqual(
+    embeds[0]?.fields?.find((field) => field.name === 'Updates')?.value,
+    '✅ Tue 7:12pm · Mike is in.',
   )
 })
 

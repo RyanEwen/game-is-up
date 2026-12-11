@@ -61,150 +61,66 @@ test('getPlayIntentSystemNotificationDefinitionByTitle returns null for an unkno
 // ---------------------------------------------------------------------------
 // Running late
 test('delay estimates appear in creator and audience updates', () => {
-  const options = {
-    recipientDisplayName: 'Sam',
-    gameTitle: 'Helldivers 2',
-    runningLateMinutes: 15,
-  }
+  const options = { recipientDisplayName: 'Sam', runningLateMinutes: 15 }
+
   assert.equal(
     formatCreatorRunningLateSystemNotification(options).body,
-    'Sam is interested but about 15 minutes late for Helldivers 2.',
+    'Sam is interested but about 15 minutes late for your call to play.',
   )
   assert.equal(
     formatAudienceRunningLateSystemNotification(options).body,
-    'Sam is interested but about 15 minutes late for Helldivers 2.',
+    'Sam is interested but about 15 minutes late for this call to play.',
   )
 })
 // ---------------------------------------------------------------------------
 
-test('creator running-late notification describes the late interested player in plain text', () => {
-  const notification = formatCreatorRunningLateSystemNotification({
+test('running-late notifications describe the late player in plain text', () => {
+  const creator = formatCreatorRunningLateSystemNotification({
     recipientDisplayName: 'Sam',
-    gameTitle: 'Helldivers 2',
+  })
+  const audience = formatAudienceRunningLateSystemNotification({
+    recipientDisplayName: 'Sam',
   })
 
-  assert.equal(notification.title, creatorRunningLateSystemNotification.title)
+  assert.equal(creator.title, creatorRunningLateSystemNotification.title)
   assert.equal(
-    notification.body,
-    'Sam is interested but running late for Helldivers 2.',
-  )
-})
-
-test('creator running-late notification falls back to the call when no game is set', () => {
-  const notification = formatCreatorRunningLateSystemNotification({
-    recipientDisplayName: 'Sam',
-    gameTitle: null,
-  })
-
-  assert.equal(
-    notification.body,
+    creator.body,
     'Sam is interested but running late for your call to play.',
   )
-})
-
-test('audience running-late notification points at this call for other interested players', () => {
-  const notification = formatAudienceRunningLateSystemNotification({
-    recipientDisplayName: 'Sam',
-    gameTitle: null,
-  })
-
-  assert.equal(notification.title, audienceRunningLateSystemNotification.title)
+  assert.equal(audience.title, audienceRunningLateSystemNotification.title)
   assert.equal(
-    notification.body,
+    audience.body,
     'Sam is interested but running late for this call to play.',
   )
 })
 
 // ---------------------------------------------------------------------------
-// Creator interest update / withdrawn
+// Interest update / withdrawn
 // ---------------------------------------------------------------------------
 
-test('creator interest update notification renders the configured title and body', () => {
-  const notification = formatCreatorInterestUpdateSystemNotification({
-    recipientDisplayName: 'Sam',
-    gameTitle: 'Helldivers 2',
-  })
+// Answers never name a game: the call card above the updates already shows
+// the games, so naming one only repeated it.
+test('interest notifications name the call, never a game', () => {
+  const options = { recipientDisplayName: 'Sam' }
+  const creatorIn = formatCreatorInterestUpdateSystemNotification(options)
+  const audienceIn = formatAudienceInterestUpdateSystemNotification(options)
+  const creatorOut = formatCreatorInterestWithdrawnSystemNotification(options)
+  const audienceOut = formatAudienceInterestWithdrawnSystemNotification(options)
 
+  assert.equal(creatorIn.title, creatorInterestUpdateSystemNotification.title)
+  assert.equal(creatorIn.body, 'Sam is interested in your call to play.')
+  assert.equal(audienceIn.title, audienceInterestUpdateSystemNotification.title)
+  assert.equal(audienceIn.body, 'Sam is interested in this call to play.')
   assert.equal(
-    notification.title,
-    creatorInterestUpdateSystemNotification.title,
-  )
-  assert.equal(notification.body, 'Sam is interested in playing Helldivers 2.')
-})
-
-test('creator interest update notification falls back when no game title is provided', () => {
-  const notification = formatCreatorInterestUpdateSystemNotification({
-    recipientDisplayName: 'Sam',
-    gameTitle: null,
-  })
-
-  assert.equal(notification.body, 'Sam is interested in your call to play.')
-})
-
-test('creator interest withdrawn notification renders the configured title and body', () => {
-  const notification = formatCreatorInterestWithdrawnSystemNotification({
-    recipientDisplayName: 'Sam',
-    gameTitle: 'Helldivers 2',
-  })
-
-  assert.equal(
-    notification.title,
+    creatorOut.title,
     creatorInterestWithdrawnSystemNotification.title,
   )
-  assert.equal(notification.body, "Sam can't make it for Helldivers 2.")
-})
-
-test('creator interest withdrawn notification falls back when no game title is provided', () => {
-  const notification = formatCreatorInterestWithdrawnSystemNotification({
-    recipientDisplayName: 'Sam',
-    gameTitle: null,
-  })
-
-  assert.equal(notification.body, "Sam can't make it for your call to play.")
-})
-
-test('audience interest withdrawn notification renders the configured title and body', () => {
-  const notification = formatAudienceInterestWithdrawnSystemNotification({
-    recipientDisplayName: 'Sam',
-    gameTitle: 'Helldivers 2',
-  })
-
+  assert.equal(creatorOut.body, "Sam can't make it for your call to play.")
   assert.equal(
-    notification.title,
+    audienceOut.title,
     audienceInterestWithdrawnSystemNotification.title,
   )
-  assert.equal(notification.body, "Sam can't make it for Helldivers 2.")
-})
-
-test('audience interest withdrawn notification falls back when no game title is provided', () => {
-  const notification = formatAudienceInterestWithdrawnSystemNotification({
-    recipientDisplayName: 'Sam',
-    gameTitle: null,
-  })
-
-  assert.equal(notification.body, "Sam can't make it for this call to play.")
-})
-
-test('audience interest update notification renders the configured title and body', () => {
-  const notification = formatAudienceInterestUpdateSystemNotification({
-    recipientDisplayName: 'Sam',
-    gameTitle: 'Helldivers 2',
-  })
-
-  assert.equal(
-    notification.title,
-    audienceInterestUpdateSystemNotification.title,
-  )
-  assert.equal(notification.body, 'Sam is interested in playing Helldivers 2.')
-})
-
-test('audience interest update notification falls back when no game title is provided', () => {
-  const notification = formatAudienceInterestUpdateSystemNotification({
-    recipientDisplayName: 'Sam',
-    gameTitle: null,
-  })
-
-  assert.equal(notification.body, 'Sam is interested in this call to play.')
+  assert.equal(audienceOut.body, "Sam can't make it for this call to play.")
 })
 
 // ---------------------------------------------------------------------------
@@ -290,27 +206,19 @@ test('system notification bodies never contain Discord mention markup', () => {
   const notifications = [
     formatCreatorInterestUpdateSystemNotification({
       recipientDisplayName: 'Sam',
-      gameTitle: 'Helldivers 2',
     }),
     formatCreatorInterestWithdrawnSystemNotification({
       recipientDisplayName: 'Sam',
-      gameTitle: null,
     }),
-    formatCreatorRunningLateSystemNotification({
-      recipientDisplayName: 'Sam',
-      gameTitle: null,
-    }),
+    formatCreatorRunningLateSystemNotification({ recipientDisplayName: 'Sam' }),
     formatAudienceInterestUpdateSystemNotification({
       recipientDisplayName: 'Sam',
-      gameTitle: null,
     }),
     formatAudienceInterestWithdrawnSystemNotification({
       recipientDisplayName: 'Sam',
-      gameTitle: null,
     }),
     formatAudienceRunningLateSystemNotification({
       recipientDisplayName: 'Sam',
-      gameTitle: null,
     }),
     formatVoiceChannelJoinedSystemNotification({ actorDisplayName: 'Sam' }),
     formatGroupLaunchedGameSystemNotification({

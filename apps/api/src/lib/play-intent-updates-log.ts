@@ -175,27 +175,20 @@ function extractTitleDecoration(title: string) {
   return firstToken
 }
 
-function formatUpdatesLogEntryLine(entry: PlayIntentUpdatesLogEntry) {
-  const decoration = extractTitleDecoration(entry.title)
-  const body = entry.body.replace(/\s*\n\s*/gu, ' ').trim()
-  const timestampLabel = entry.timestampLabel?.trim()
-  const line = timestampLabel ? `${timestampLabel} — ${body}` : body
-
-  return decoration ? `${decoration} ${line}` : line
-}
-
 /**
- * One update as the box's list line: its emoji, its time in the recipient's
- * timezone, then what happened. Plain text with no dashes, since the box sits
- * on a message that also raises push notifications.
+ * One update as a list line, in the updates box and the fallback log
+ * message alike: its time in the recipient's timezone, then its emoji and
+ * what happened ("Fri 7:05pm · ✅ Alex is interested in your call to play.").
+ * Plain text with no dashes, since both sit on messages that raise push
+ * notifications.
  */
-function formatUpdatesBoxLine(entry: PlayIntentUpdatesLogEntry) {
+function formatUpdateLine(entry: PlayIntentUpdatesLogEntry) {
   const decoration = extractTitleDecoration(entry.title)
   const body = entry.body.replace(/\s*\n\s*/gu, ' ').trim()
+  const event = decoration ? `${decoration} ${body}` : body
   const timestampLabel = entry.timestampLabel?.trim()
-  const line = timestampLabel ? `${timestampLabel} · ${body}` : body
 
-  return decoration ? `${decoration} ${line}` : line
+  return timestampLabel ? `${timestampLabel} · ${event}` : event
 }
 
 /** Discord's limit on an embed field's value. */
@@ -214,7 +207,7 @@ export function buildPlayIntentUpdatesBoxValue(
     return null
   }
 
-  const lines = entries.map(formatUpdatesBoxLine)
+  const lines = entries.map(formatUpdateLine)
   const kept: string[] = []
 
   for (const [index, line] of lines.entries()) {
@@ -284,7 +277,7 @@ export function buildPlayIntentUpdatesLogContent(options: {
 
   return [
     heading,
-    renderedEntries.map((entry) => formatUpdatesLogEntryLine(entry)).join('\n'),
+    renderedEntries.map((entry) => formatUpdateLine(entry)).join('\n'),
     footerLines.join('\n'),
   ]
     .filter((part) => part.length > 0)

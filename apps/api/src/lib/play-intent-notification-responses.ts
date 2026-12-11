@@ -233,7 +233,6 @@ type ResolvablePlayIntentNotification = {
     id: string
     scope: PlayIntentScope
     selectionMode: 'ENTIRE_LIBRARY' | 'SELECTED_GAMES'
-    _count: { games: number }
     user: {
       id: string
       displayName: string
@@ -1001,19 +1000,6 @@ const recipientLinkFieldNames: Record<string, string> = {
 }
 
 /**
- * Beside a call card, the update log gets its own embed under the links, so
- * a growing list never pushes them out of sight or blurs into them. Empty
- * embeds are dropped before sending (`hasEmbedContent`).
- */
-function buildUpdatesEmbed(updatesBox: string | null | undefined) {
-  return new EmbedBuilder().addFields(
-    buildDiscordEmbedFields([
-      { name: 'Updates', value: updatesBox ?? null, inline: false },
-    ]),
-  )
-}
-
-/**
  * Beside a call card, the voice and channel block ("Text channel: #x",
  * "Voice channel: #y", "Invite link (shareable): url", ...) becomes one field
  * per line, side by side, so each link keeps its own label and stays
@@ -1515,11 +1501,10 @@ export function buildPlayIntentDirectMessageEmbeds(
                 inline: false,
               },
             ]),
-        // The call's update log lives here, on the invite, newest first;
-        // beside a card it moves to an embed of its own.
+        // The call's update log lives here, on the invite, newest first.
         {
           name: fieldName('Updates'),
-          value: compact ? null : (options.intentDetails?.updatesBox ?? null),
+          value: options.intentDetails?.updatesBox ?? null,
           inline: false,
         },
       ]),
@@ -1530,9 +1515,7 @@ export function buildPlayIntentDirectMessageEmbeds(
         : { text: 'Respond from the buttons below or open the app.' },
     )
 
-  return compact
-    ? [embed, buildUpdatesEmbed(options.intentDetails?.updatesBox)]
-    : [embed]
+  return [embed]
 }
 
 function buildScheduledCheckInEmbeds(creatorLabel: string) {
@@ -2604,11 +2587,10 @@ function buildCreatorPlayIntentSummaryEmbeds(
                   inline: false,
                 },
               ]),
-          // The call's update log lives here, on the summary, newest first;
-          // beside a card it moves to an embed of its own.
+          // The call's update log lives here, on the summary, newest first.
           {
             name: fieldName('Updates'),
-            value: compactForCallCard ? null : updatesBox,
+            value: updatesBox,
             inline: false,
           },
         ]),
@@ -2624,7 +2606,6 @@ function buildCreatorPlayIntentSummaryEmbeds(
                   : 'Open the app below if you want to post another call to play.',
             },
       ),
-    ...(compactForCallCard ? [buildUpdatesEmbed(updatesBox)] : []),
   ]
 }
 
@@ -4685,31 +4666,25 @@ function parseCreatorPlayIntentSummaryAction(
 
 function buildCreatorInterestedNotification(notification: {
   recipientDisplayName: string
-  gameTitle: string | null
 }) {
   return formatCreatorInterestUpdateSystemNotification({
     recipientDisplayName: notification.recipientDisplayName,
-    gameTitle: notification.gameTitle,
   })
 }
 
 function buildAudienceInterestedNotification(notification: {
   recipientDisplayName: string
-  gameTitle: string | null
 }) {
   return formatAudienceInterestUpdateSystemNotification({
     recipientDisplayName: notification.recipientDisplayName,
-    gameTitle: notification.gameTitle,
   })
 }
 
 function buildCreatorPassNotification(notification: {
   recipientDisplayName: string
-  gameTitle: string | null
 }) {
   return formatCreatorInterestWithdrawnSystemNotification({
     recipientDisplayName: notification.recipientDisplayName,
-    gameTitle: notification.gameTitle,
   })
 }
 
@@ -4810,17 +4785,9 @@ async function applyRecipientResponseToPlayIntentNotification(options: {
       ])
     ).get(notification.userId) ?? null
 
-  const playIntentCoversSingleGame =
-    playIntent.selectionMode === 'SELECTED_GAMES' &&
-    playIntent._count.games === 1
-  const responseGameTitle = playIntentCoversSingleGame
-    ? (notification.game?.title ?? null)
-    : null
-
   if (response === NotificationResponseChoice.DECLINE) {
     const creatorNotificationCopy = buildCreatorPassNotification({
       recipientDisplayName: notification.user.displayName,
-      gameTitle: responseGameTitle,
     })
     const shouldNotifyPass = responseTransition.shouldNotifyResponseChange
 
@@ -4886,7 +4853,6 @@ async function applyRecipientResponseToPlayIntentNotification(options: {
         gameId: notification.gameId,
         audienceCopy: formatAudienceInterestWithdrawnSystemNotification({
           recipientDisplayName: notification.user.displayName,
-          gameTitle: responseGameTitle,
         }),
       })
     }
@@ -4921,11 +4887,9 @@ async function applyRecipientResponseToPlayIntentNotification(options: {
 
   const creatorNotificationCopy = buildCreatorInterestedNotification({
     recipientDisplayName: notification.user.displayName,
-    gameTitle: responseGameTitle,
   })
   const audienceNotificationCopy = buildAudienceInterestedNotification({
     recipientDisplayName: notification.user.displayName,
-    gameTitle: responseGameTitle,
   })
 
   if (responseTransition.shouldNotifyResponseChange) {
@@ -5075,22 +5039,13 @@ async function applyRunningLateToPlayIntentNotification(options: {
     return noOpResult
   }
 
-  const playIntentCoversSingleGame =
-    playIntent.selectionMode === 'SELECTED_GAMES' &&
-    playIntent._count.games === 1
-  const responseGameTitle = playIntentCoversSingleGame
-    ? (notification.game?.title ?? null)
-    : null
-
   const creatorNotificationCopy = formatCreatorRunningLateSystemNotification({
     recipientDisplayName: notification.user.displayName,
     runningLateMinutes,
-    gameTitle: responseGameTitle,
   })
   const audienceNotificationCopy = formatAudienceRunningLateSystemNotification({
     recipientDisplayName: notification.user.displayName,
     runningLateMinutes,
-    gameTitle: responseGameTitle,
   })
 
   await prisma.$transaction(async (transaction) => {
@@ -5192,9 +5147,6 @@ export async function respondToPlayIntentFromWeb(options: {
           scope: true,
           selectionMode: true,
           expiresAt: true,
-          _count: {
-            select: { games: true },
-          },
           user: {
             select: {
               id: true,
@@ -5304,9 +5256,6 @@ export async function markRunningLateFromWeb(options: {
           scope: true,
           selectionMode: true,
           expiresAt: true,
-          _count: {
-            select: { games: true },
-          },
           user: {
             select: {
               id: true,
@@ -6137,9 +6086,6 @@ export async function handlePlayIntentNotificationInteraction(
             voiceChannelId: true,
             voiceChannelName: true,
             expiresAt: true,
-            _count: {
-              select: { games: true },
-            },
             targetDiscordServers: {
               select: { server: { select: { name: true } } },
             },
@@ -6294,9 +6240,6 @@ export async function handlePlayIntentNotificationInteraction(
                 id: true,
                 scope: true,
                 selectionMode: true,
-                _count: {
-                  select: { games: true },
-                },
                 user: {
                   select: {
                     id: true,

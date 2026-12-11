@@ -27,9 +27,6 @@ const discord = {
   input: '#383a40',
 }
 
-/** The side bar of an embed sent without a colour, such as the Updates box. */
-export const discordEmbedNeutralAccent = '#1e1f22'
-
 const buttonColors = {
   primary: { bg: '#5865f2', fg: '#ffffff' },
   secondary: { bg: '#4e5058', fg: '#ffffff' },

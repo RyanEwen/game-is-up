@@ -155,17 +155,6 @@ function formatVoiceChannelBody(
   return `${actorDisplayName} just joined ${channelLabel} for this call to play.`
 }
 
-function formatInterestBody(
-  subjectDisplayName: string,
-  gameTitle: string | null,
-  activeVerb: string,
-  fallbackTarget: string,
-) {
-  return gameTitle
-    ? `${subjectDisplayName} ${activeVerb} ${gameTitle}.`
-    : `${subjectDisplayName} ${fallbackTarget}.`
-}
-
 export function getPlayIntentSystemNotificationDefinitionByTitle(
   title: string,
 ) {
@@ -229,92 +218,56 @@ export function formatInterestedPlayerLaunchedGameSystemNotification(options: {
 
 export function formatCreatorInterestUpdateSystemNotification(options: {
   recipientDisplayName: string
-  gameTitle: string | null
 }): SystemNotificationCopy {
   return {
     title: creatorInterestUpdateSystemNotification.title,
-    body: formatInterestBody(
-      options.recipientDisplayName,
-      options.gameTitle,
-      'is interested in playing',
-      'is interested in your call to play',
-    ),
+    body: `${options.recipientDisplayName} is interested in your call to play.`,
   }
 }
 
 export function formatAudienceInterestUpdateSystemNotification(options: {
   recipientDisplayName: string
-  gameTitle: string | null
 }): SystemNotificationCopy {
   return {
     title: audienceInterestUpdateSystemNotification.title,
-    body: formatInterestBody(
-      options.recipientDisplayName,
-      options.gameTitle,
-      'is interested in playing',
-      'is interested in this call to play',
-    ),
+    body: `${options.recipientDisplayName} is interested in this call to play.`,
   }
 }
 
 export function formatCreatorRunningLateSystemNotification(options: {
   recipientDisplayName: string
-  gameTitle: string | null
   runningLateMinutes?: number | null
 }): SystemNotificationCopy {
   return {
     title: creatorRunningLateSystemNotification.title,
-    body: formatInterestBody(
-      options.recipientDisplayName,
-      options.gameTitle,
-      `is interested but ${formatRunningLateLabel(options.runningLateMinutes).toLowerCase()} for`,
-      `is interested but ${formatRunningLateLabel(options.runningLateMinutes).toLowerCase()} for your call to play`,
-    ),
+    body: `${options.recipientDisplayName} is interested but ${formatRunningLateLabel(options.runningLateMinutes).toLowerCase()} for your call to play.`,
   }
 }
 
 export function formatAudienceRunningLateSystemNotification(options: {
   recipientDisplayName: string
-  gameTitle: string | null
   runningLateMinutes?: number | null
 }): SystemNotificationCopy {
   return {
     title: audienceRunningLateSystemNotification.title,
-    body: formatInterestBody(
-      options.recipientDisplayName,
-      options.gameTitle,
-      `is interested but ${formatRunningLateLabel(options.runningLateMinutes).toLowerCase()} for`,
-      `is interested but ${formatRunningLateLabel(options.runningLateMinutes).toLowerCase()} for this call to play`,
-    ),
+    body: `${options.recipientDisplayName} is interested but ${formatRunningLateLabel(options.runningLateMinutes).toLowerCase()} for this call to play.`,
   }
 }
 
 export function formatCreatorInterestWithdrawnSystemNotification(options: {
   recipientDisplayName: string
-  gameTitle: string | null
 }): SystemNotificationCopy {
   return {
     title: creatorInterestWithdrawnSystemNotification.title,
-    body: formatInterestBody(
-      options.recipientDisplayName,
-      options.gameTitle,
-      "can't make it for",
-      "can't make it for your call to play",
-    ),
+    body: `${options.recipientDisplayName} can't make it for your call to play.`,
   }
 }
 
 export function formatAudienceInterestWithdrawnSystemNotification(options: {
   recipientDisplayName: string
-  gameTitle: string | null
 }): SystemNotificationCopy {
   return {
     title: audienceInterestWithdrawnSystemNotification.title,
-    body: formatInterestBody(
-      options.recipientDisplayName,
-      options.gameTitle,
-      "can't make it for",
-      "can't make it for this call to play",
-    ),
+    body: `${options.recipientDisplayName} can't make it for this call to play.`,
   }
 }

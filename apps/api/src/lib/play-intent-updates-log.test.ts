@@ -6,18 +6,18 @@ import {
   buildPlayIntentUpdatesLogEntry,
 } from './play-intent-updates-log.js'
 
-test('log content lists entries newest first as plain lines with the title emoji and timestamp', () => {
+test('log content lists entries newest first as plain lines: time, then the title emoji', () => {
   const content = buildPlayIntentUpdatesLogContent({
     headline: 'Friday Night Helldivers',
     entries: [
       {
         title: '⏰ Someone is running late',
-        body: 'Sam is interested but running late for Helldivers 2.',
+        body: 'Sam is interested but running late for your call to play.',
         timestampLabel: 'Fri 7:20pm',
       },
       {
         title: '✅ Someone is interested',
-        body: 'Alex is interested in playing Helldivers 2.',
+        body: 'Alex is interested in your call to play.',
         timestampLabel: 'Fri 7:05pm',
       },
     ],
@@ -28,8 +28,8 @@ test('log content lists entries newest first as plain lines with the title emoji
     [
       '📣 Updates — Friday Night Helldivers',
       [
-        '⏰ Fri 7:20pm — Sam is interested but running late for Helldivers 2.',
-        '✅ Fri 7:05pm — Alex is interested in playing Helldivers 2.',
+        'Fri 7:20pm · ⏰ Sam is interested but running late for your call to play.',
+        'Fri 7:05pm · ✅ Alex is interested in your call to play.',
       ].join('\n'),
     ].join('\n\n'),
   )
