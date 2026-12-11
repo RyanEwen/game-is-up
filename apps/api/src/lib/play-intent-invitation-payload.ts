@@ -60,9 +60,11 @@ export async function buildCurrentPlayIntentInvitationPayload(
     (user) => user.displayName,
   )
   const recipientMissingGames = missingGamesByUserId.get(friendUserId) ?? []
-  // The person's update log for this call, shown in the invite's box.
+  // The person's update log for this call, shown in the invite's box, with
+  // plain names like the rest of a freshly delivered invite.
   const updatesBox = buildPlayIntentUpdatesBoxValue(
     await loadPlayIntentUpdatesLogEntries(playIntentId, friendUserId),
+    { useMentions: false },
   )
   const preview = buildPlayIntentNotificationPromptPreview({
     interestedCount: interestedUserLabels.length,

@@ -215,7 +215,10 @@ async function buildPendingInviteDirectMessage(
     now,
     call.user.timezoneId,
   )
-  const updatesBox = buildPlayIntentUpdatesBoxValue(updatesEntries)
+  // Plain names, like this invite's Players list.
+  const updatesBox = buildPlayIntentUpdatesBoxValue(updatesEntries, {
+    useMentions: false,
+  })
   const [playersByPlayIntentId, callCards] = await Promise.all([
     loadPlayIntentPlayersByPlayIntentId([call.id], { useMentions: false }),
     loadPlayIntentCallCards([

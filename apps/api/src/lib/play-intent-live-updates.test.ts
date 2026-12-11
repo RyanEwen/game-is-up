@@ -55,6 +55,39 @@ test('the Updates list shows every update newest first: time, then emoji', () =>
   )
 })
 
+test('the Updates list mentions whoever caused each update, unless asked for plain names', () => {
+  const answered = {
+    ...entry(
+      '✅ Someone is interested',
+      'Sam is interested in your call to play.',
+      'Tue 7:12pm',
+    ),
+    actor: { displayName: 'Sam', discordUserId: '1234' },
+  }
+  const renamed = {
+    ...entry('✅ Someone is interested', 'Old Name is in.', 'Tue 7:10pm'),
+    actor: { displayName: 'New Name', discordUserId: '5678' },
+  }
+  const noDiscord = {
+    ...entry('✅ Someone is interested', 'Alex is in.', 'Tue 7:05pm'),
+    actor: { displayName: 'Alex', discordUserId: null },
+  }
+
+  assert.equal(
+    buildPlayIntentUpdatesBoxValue([answered, renamed, noDiscord]),
+    [
+      'Tue 7:12pm · ✅ <@1234> is interested in your call to play.',
+      // A name changed since, or no Discord account: the line stays as written.
+      'Tue 7:10pm · ✅ Old Name is in.',
+      'Tue 7:05pm · ✅ Alex is in.',
+    ].join('\n'),
+  )
+  assert.equal(
+    buildPlayIntentUpdatesBoxValue([answered], { useMentions: false }),
+    'Tue 7:12pm · ✅ Sam is interested in your call to play.',
+  )
+})
+
 test('an empty log has no Updates list at all', () => {
   assert.equal(buildPlayIntentUpdatesBoxValue([]), null)
 })

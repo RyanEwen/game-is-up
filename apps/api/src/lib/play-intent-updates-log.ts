@@ -35,7 +35,8 @@
  */
 
 import { prioritizePlayIntentAudienceResponses } from './play-intent-audience-response.js'
-import { NotificationType } from '../generated/prisma/client.js'
+import { AuthProvider, NotificationType } from '../generated/prisma/client.js'
+import { buildDiscordUserMention } from './discord-user-label.js'
 import { formatPlayIntentLogTimestampLabel } from './play-intent-time-format.js'
 import {
   deleteDiscordDirectMessage,
@@ -53,12 +54,18 @@ export type PlayIntentUpdatesLogEntry = {
   body: string
   /** Pre-formatted "Fri 7:05pm" label in the recipient's timezone. */
   timestampLabel?: string | null
+  /**
+   * Who caused the update, when known: the box can then show their name as
+   * a Discord mention. The body still names them plainly.
+   */
+  actor?: { displayName: string; discordUserId: string | null } | null
 }
 
 /** Builds a log entry from a SYSTEM notification row, stamping the entry time in the recipient's timezone. */
 export function buildPlayIntentUpdatesLogEntry(
   row: { title: string; body: string; createdAt: Date },
   recipientTimezoneId: string | null | undefined,
+  actor: PlayIntentUpdatesLogEntry['actor'] = null,
 ): PlayIntentUpdatesLogEntry {
   return {
     title: row.title,
@@ -67,6 +74,7 @@ export function buildPlayIntentUpdatesLogEntry(
       row.createdAt,
       recipientTimezoneId,
     ),
+    actor,
   }
 }
 
@@ -182,13 +190,33 @@ function extractTitleDecoration(title: string) {
  * Plain text with no dashes, since both sit on messages that raise push
  * notifications.
  */
-function formatUpdateLine(entry: PlayIntentUpdatesLogEntry) {
+function formatUpdateLine(
+  entry: PlayIntentUpdatesLogEntry,
+  useMentions = false,
+) {
   const decoration = extractTitleDecoration(entry.title)
-  const body = entry.body.replace(/\s*\n\s*/gu, ' ').trim()
+  const plainBody = entry.body.replace(/\s*\n\s*/gu, ' ').trim()
+  const body = useMentions ? mentionActor(plainBody, entry.actor) : plainBody
   const event = decoration ? `${decoration} ${body}` : body
   const timestampLabel = entry.timestampLabel?.trim()
 
   return timestampLabel ? `${timestampLabel} · ${event}` : event
+}
+
+/**
+ * The body with its leading name swapped for a Discord mention. Bodies start
+ * with the name of whoever caused the update, as it was when they did; if
+ * that name has changed since, or they have no Discord account, the body
+ * stays as written.
+ */
+function mentionActor(body: string, actor: PlayIntentUpdatesLogEntry['actor']) {
+  const mention = buildDiscordUserMention(actor?.discordUserId)
+
+  if (!actor || !mention || !body.startsWith(`${actor.displayName} `)) {
+    return body
+  }
+
+  return `${mention}${body.slice(actor.displayName.length)}`
 }
 
 /** Discord's limit on an embed field's value. */
@@ -198,16 +226,22 @@ const embedFieldValueLimit = 1024
  * The "Updates" list for the box under a call's picture: every update,
  * newest first, trimmed to fit one embed field with a count of the rest.
  *
+ * @param options.useMentions Name whoever caused each update as a Discord
+ *   mention (the default), as the box's Players list does. Pass false where
+ *   that list names people plainly: a freshly delivered invite, and the
+ *   invite to someone not on Game's Up! yet. Mentions in an embed never ping
+ *   anyone.
  * @returns The field value, or null when there are no updates yet.
  */
 export function buildPlayIntentUpdatesBoxValue(
   entries: PlayIntentUpdatesLogEntry[],
+  { useMentions = true }: { useMentions?: boolean } = {},
 ) {
   if (entries.length === 0) {
     return null
   }
 
-  const lines = entries.map(formatUpdateLine)
+  const lines = entries.map((entry) => formatUpdateLine(entry, useMentions))
   const kept: string[] = []
 
   for (const [index, line] of lines.entries()) {
@@ -291,6 +325,42 @@ type UpdatesLogNotificationRow = {
   createdAt: Date
   discordDmChannelId: string | null
   discordDmMessageId: string | null
+  triggeredByUserId: string | null
+}
+
+/**
+ * The people who caused updates, by user id: their display name and Discord
+ * id, so the box can mention them.
+ */
+async function loadUpdateActors(userIds: (string | null)[]) {
+  const ids = [...new Set(userIds.filter((id): id is string => Boolean(id)))]
+
+  if (ids.length === 0) {
+    return new Map<string, NonNullable<PlayIntentUpdatesLogEntry['actor']>>()
+  }
+
+  const users = await prisma.user.findMany({
+    where: { id: { in: ids } },
+    select: {
+      id: true,
+      displayName: true,
+      identities: {
+        where: { provider: AuthProvider.DISCORD },
+        select: { providerUserId: true },
+        take: 1,
+      },
+    },
+  })
+
+  return new Map(
+    users.map((user) => [
+      user.id,
+      {
+        displayName: user.displayName,
+        discordUserId: user.identities[0]?.providerUserId ?? null,
+      },
+    ]),
+  )
 }
 
 /**
@@ -405,16 +475,24 @@ async function getUpdatesLogState(
           createdAt: true,
           discordDmChannelId: true,
           discordDmMessageId: true,
+          triggeredByUserId: true,
         },
       }),
       getPendingResponsePlayIntentPairKeys([playIntentId], [recipientUserId]),
     ])
+  const actors = await loadUpdateActors(
+    (rows as UpdatesLogNotificationRow[]).map((row) => row.triggeredByUserId),
+  )
 
   return {
     playIntent,
     rows: rows as UpdatesLogNotificationRow[],
     entries: (rows as UpdatesLogNotificationRow[]).map((row) =>
-      buildPlayIntentUpdatesLogEntry(row, recipient?.timezoneId),
+      buildPlayIntentUpdatesLogEntry(
+        row,
+        recipient?.timezoneId,
+        row.triggeredByUserId ? actors.get(row.triggeredByUserId) : null,
+      ),
     ),
     showRespondCallToAction: pendingResponsePairKeys.has(
       `${playIntentId}:${recipientUserId}`,
