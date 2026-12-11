@@ -161,6 +161,43 @@ test('creator summary DMs keep the temporary Discord invite URL out of the summa
   )
 })
 
+test("beside the image, the host's summary puts its update log in an embed of its own", () => {
+  const preview = buildCreatorPlayIntentSummaryPreview({
+    id: 'play-intent-1',
+    headline: 'Friday Night Helldivers',
+    note: '',
+    selectionMode: 'SELECTED_GAMES',
+    scope: 'FRIENDS_ONLY',
+    windowStartsAt: new Date('2026-04-25T20:00:00.000Z'),
+    windowEndsAt: new Date('2026-04-25T22:00:00.000Z'),
+    expiresAt: new Date('2026-04-25T22:00:00.000Z'),
+    voiceChannelName: null,
+    user: { displayName: 'Ryan', timezoneId: 'UTC' },
+    targetDiscordServers: [],
+    targetFriends: [],
+    games: [],
+    notifications: [],
+    discordSpace: null,
+    callCardImageUrl: 'https://example.com/card.png',
+    updatesBox: '✅ Sat 8:12pm · Sam is in.',
+    currentTime: new Date('2026-04-25T20:30:00.000Z'),
+  })
+  const embeds = (preview.embeds as { toJSON(): APIEmbed }[]).map((embed) =>
+    embed.toJSON(),
+  )
+
+  assert.deepEqual(embeds.at(-1)?.fields, [
+    { name: 'Updates', value: '✅ Sat 8:12pm · Sam is in.', inline: false },
+  ])
+  assert.ok(
+    embeds
+      .slice(0, -1)
+      .every((embed) =>
+        (embed.fields ?? []).every((field) => field.name !== 'Updates'),
+      ),
+  )
+})
+
 test("beside the image, the host's summary gives the temporary channels buttons and keeps only status and invite in the box", () => {
   const preview = buildCreatorPlayIntentSummaryPreview({
     id: 'play-intent-1',
@@ -594,7 +631,8 @@ test('an invite without a call card has no card source', () => {
 })
 
 test('beside the image, a list longer than the image shows stays in the text, with plain labels', () => {
-  const players = Array.from({ length: 9 }, (_, index) => ({
+  // One more than the image names (twelve).
+  const players = Array.from({ length: 13 }, (_, index) => ({
     label: `Player ${index}`,
     status: 'interested' as const,
   }))
@@ -614,7 +652,7 @@ test('beside the image, a list longer than the image shows stays in the text, wi
         when: null,
         voice: null,
         games: [],
-        audience: { summary: '9 interested', players: [] },
+        audience: { summary: '13 interested', players: [] },
         steps: null,
         currentStep: null,
       },
@@ -627,7 +665,7 @@ test('beside the image, a list longer than the image shows stays in the text, wi
 
   assert.ok(names.includes('Players'))
   assert.ok(names.includes('Note'))
-  assert.match(compact?.fields?.at(-1)?.value ?? '', /Player 8/)
+  assert.match(compact?.fields?.at(-1)?.value ?? '', /Player 12/)
   assert.doesNotMatch(compact?.description ?? '', /Raid night/)
 })
 
@@ -788,4 +826,43 @@ test("beside the image, a temporary space's channels are left to the buttons and
   assert.ok(names.includes('Voice channel invite'))
   assert.ok(!names.includes('Text channel'))
   assert.ok(!names.includes('Voice channel'))
+})
+
+test('beside the image, a recipient outside the server sees the invite labelled for them', () => {
+  const preview = buildPlayIntentNotificationPromptPreview({
+    notificationId: 'notification-1',
+    notificationType: NotificationType.FRIEND_PLAYING,
+    title: 'Call to Play',
+    body: 'When: Tonight',
+    discordSpace: {
+      status: 'active',
+      recipientInServer: false,
+      textChannelName: 'chat',
+      textChannelUrl: 'https://discord.com/channels/1/2',
+      voiceChannelName: 'voice',
+      voiceChannelUrl: 'https://discord.com/channels/1/3',
+      inviteUrl: 'https://discord.gg/abc',
+    },
+    intentDetails: {
+      headline: 'Raid night',
+      scope: 'SPECIFIC_FRIENDS',
+      players: [],
+      callCard: {
+        host: { name: 'Ryan', avatarUrl: null },
+        title: 'Raid night',
+        when: null,
+        voice: null,
+        games: [],
+        audience: { summary: '', players: [] },
+        steps: null,
+        currentStep: null,
+      },
+    },
+  })
+  const names = (preview.callCard?.compactEmbeds as { toJSON(): APIEmbed }[])
+    .flatMap((embed) => embed.toJSON().fields ?? [])
+    .map((field) => field.name)
+
+  assert.ok(names.includes('Not in the server yet? Join here'))
+  assert.ok(!names.includes('Voice channel invite'))
 })

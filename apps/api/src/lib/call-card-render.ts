@@ -16,7 +16,7 @@
 import { createHash } from 'node:crypto'
 import { maximumPlayIntentGameSelectionCount } from '@game-is-up/shared'
 import { describeCallCard, type CallCardModel } from './call-card-model.js'
-import { buildCallCardTree, callCardWidth } from './call-card-template.js'
+import { buildCallCardTree } from './call-card-template.js'
 import {
   loadCardLogo,
   rasterizeCardImage,
@@ -129,7 +129,7 @@ function textIn(model: CallCardModel) {
 
 async function renderUncached(model: CallCardModel): Promise<CallCardImage> {
   const images = await loadImages(model)
-  const { tree, height } = buildCallCardTree(
+  const { tree, width, height } = buildCallCardTree(
     model,
     images,
     loadCardLogo(),
@@ -137,7 +137,7 @@ async function renderUncached(model: CallCardModel): Promise<CallCardImage> {
   )
   const png = await rasterizeCardImage({
     tree,
-    width: callCardWidth,
+    width,
     height,
     emojiText: textIn(model),
   })

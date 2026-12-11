@@ -87,7 +87,7 @@ test("the event line is just the update's emoji and what happened", () => {
   )
 })
 
-test("the invite's box carries the Updates list", () => {
+test('the invite carries the Updates list in its own embed', () => {
   const preview = buildPlayIntentNotificationPromptPreview({
     notificationId: 'notification-1',
     notificationType: NotificationType.FRIEND_PLAYING,
@@ -109,13 +109,22 @@ test("the invite's box carries the Updates list", () => {
       },
     },
   })
-  const fields = (
+  const embeds = (
     preview.callCard?.compactEmbeds as { toJSON(): APIEmbed }[]
-  ).flatMap((embed) => embed.toJSON().fields ?? [])
+  ).map((embed) => embed.toJSON())
+  const updatesEmbed = embeds.at(-1)
 
-  assert.deepEqual(
-    fields.find((field) => field.name === 'Updates')?.value,
-    '✅ Tue 7:12pm · Mike is in.',
+  // Beside the card, the log is an embed of its own, after the links.
+  assert.ok(embeds.length >= 2)
+  assert.deepEqual(updatesEmbed?.fields, [
+    { name: 'Updates', value: '✅ Tue 7:12pm · Mike is in.', inline: false },
+  ])
+  assert.ok(
+    embeds
+      .slice(0, -1)
+      .every((embed) =>
+        (embed.fields ?? []).every((field) => field.name !== 'Updates'),
+      ),
   )
 })
 

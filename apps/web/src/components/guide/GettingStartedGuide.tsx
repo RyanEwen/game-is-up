@@ -468,12 +468,12 @@ export function GettingStartedGuide({
               {
                 label: 'Players',
                 detail:
-                  "Who is interested, running late, waiting or can't make it.",
+                  "Down the right, grouped by answer: who is coming, running late, hasn't answered yet or can't make it.",
               },
               {
                 label: 'Voice',
                 detail:
-                  'At the end of the picture. A temporary channel gets Text channel and Voice channel buttons once you say you are in.',
+                  'Under the games. A temporary channel gets Text channel and Voice channel buttons once you say you are in.',
               },
               {
                 label: 'Buttons',

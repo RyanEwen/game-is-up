@@ -5,7 +5,14 @@ import {
   describeCallCard,
   toDrawableName,
   type CallCardModel,
+  type CallCardPlayer,
 } from './call-card-model.js'
+import {
+  buildPlayerListSection,
+  fullChipSize,
+  planPlayerGroups,
+  playerListHeight,
+} from './call-card-players.js'
 import { buildCallCardTree } from './call-card-template.js'
 
 const baseModel: CallCardModel = {
@@ -138,27 +145,133 @@ test('the composer draws placeholders without a NOW label; a posted call does no
   assert.match(textOf(invite.tree), /GAMES/)
 })
 
-test('more players make a taller card, capped at eight listed', () => {
-  const withPlayers = (count: number) =>
-    buildCallCardTree(
-      {
-        ...baseModel,
-        audience: {
-          summary: `${count} waiting`,
-          players: Array.from({ length: count }, (_, index) => ({
-            name: `Player ${index}`,
+/** A posted card with `count` people, each with the given answer. */
+function postedWithPlayers(
+  count: number,
+  status: CallCardPlayer['status'] = 'waiting',
+) {
+  return buildCallCardTree(
+    {
+      ...baseModel,
+      audience: {
+        summary: `${count} waiting`,
+        players: Array.from({ length: count }, (_, index) => ({
+          name: `Player ${index}`,
+          avatarUrl: null,
+          status,
+        })),
+      },
+    },
+    noImages,
+    null,
+    5,
+  )
+}
+
+test('a posted card lists players beside the call, wider than the composer', () => {
+  const composer = buildCallCardTree(
+    {
+      ...baseModel,
+      steps: [{ label: 'When', state: 'current' }],
+      currentStep: 'When',
+    },
+    noImages,
+    null,
+    5,
+  )
+  const small = postedWithPlayers(2)
+
+  assert.equal(composer.width, 1000)
+  assert.ok(small.width > small.height)
+  // While the list is shorter than the call beside it, more people cost no height.
+  assert.equal(postedWithPlayers(3).height, small.height)
+  // A posted card has no header row; its status sits beside the host.
+  assert.doesNotMatch(textOf(small.tree), /CALL TO PLAY/)
+})
+
+test('players are grouped by answer, and at most twelve are named', () => {
+  const tree = buildCallCardTree(
+    {
+      ...baseModel,
+      audience: {
+        summary: '',
+        players: [
+          ...Array.from({ length: 4 }, (_, index) => ({
+            name: `Coming ${index}`,
+            avatarUrl: null,
+            status: 'interested' as const,
+          })),
+          ...Array.from({ length: 12 }, (_, index) => ({
+            name: `Quiet ${index}`,
             avatarUrl: null,
             status: 'waiting' as const,
           })),
-        },
+          { name: 'Out', avatarUrl: null, status: 'cant-make-it' as const },
+        ],
       },
-      noImages,
-      null,
-      5,
-    )
+    },
+    noImages,
+    null,
+    5,
+  ).tree
+  const text = textOf(tree)
 
-  assert.ok(withPlayers(4).height > withPlayers(2).height)
-  assert.match(textOf(withPlayers(11).tree), /\+3 more/)
+  assert.match(text, /COMING 4.*NO ANSWER YET 12.*\+4 more.*CAN'T MAKE IT 1/)
+  // Everyone coming is named before anyone who has not answered.
+  assert.match(text, /Coming 3/)
+  assert.doesNotMatch(text, /Quiet 8/)
+})
+
+test('a broad call counts people the list leaves out', () => {
+  const groups = planPlayerGroups({
+    summary: '1 interested · 23 waiting',
+    counts: { interested: 1, waiting: 23 },
+    players: [{ name: 'Morgan', avatarUrl: null, status: 'interested' }],
+  })
+
+  assert.deepEqual(
+    groups.map((group) => [group.label, group.count, group.shown.length]),
+    [
+      ['COMING', 1, 1],
+      ['NO ANSWER YET', 23, 0],
+    ],
+  )
+})
+
+test('rows stay full size until the list would outgrow the column beside it', () => {
+  const audience = {
+    summary: '',
+    players: Array.from({ length: 6 }, (_, index) => ({
+      name: `Player ${index}`,
+      avatarUrl: null,
+      status: 'interested' as const,
+    })),
+  }
+  const fullHeight = playerListHeight(
+    planPlayerGroups(audience),
+    false,
+    fullChipSize,
+  )
+
+  const roomy = buildPlayerListSection(
+    audience,
+    noImages,
+    460,
+    fullHeight,
+    true,
+  )
+  const tight = buildPlayerListSection(
+    audience,
+    noImages,
+    460,
+    fullHeight - 1,
+    true,
+  )
+
+  assert.equal(roomy.height, fullHeight)
+  assert.ok(tight.height < fullHeight)
+  // A long list grows the card past the call beside it.
+  assert.ok(postedWithPlayers(12).height > postedWithPlayers(2).height)
 })
 
 test('an ended call says so loudly: banner, pill and past tense, with no update notice', () => {
@@ -174,7 +287,7 @@ test('an ended call says so loudly: banner, pill and past tense, with no update 
   )
   const text = textOf(tree)
 
-  assert.match(text, /This call to play has ended/)
+  assert.match(text, /This call has ended/)
   assert.match(text, /ENDED/)
   assert.match(text, /wanted to play/)
   assert.doesNotMatch(text, /Updated:/)

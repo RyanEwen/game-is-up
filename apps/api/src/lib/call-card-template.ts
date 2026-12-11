@@ -3,23 +3,36 @@
  * Pure: every image arrives already resolved to a data URI, so this module
  * never touches the network, fonts or the database and is cheap to test.
  *
- * Sized for phones: Discord scales the 1,000px-wide image to roughly 360dp,
- * so body text stays at 32px or more and badges at 28px.
+ * Two layouts:
+ * - The composer is one 1,000px column: a header with the step's
+ *   instruction, a step tracker, and dashed placeholders for undecided
+ *   sections. The current step's section gets a gold frame, and gold marks
+ *   only that section. It leaves out the "wants to play" host row, since only
+ *   the host sees it.
+ * - A posted call puts everything but the people in a narrower left column
+ *   and lists the players, grouped by answer, in a column on the right
+ *   (`call-card-players.ts`). The card stays wider than tall, so Discord's
+ *   desktop height limit does not shrink it into a thin strip. There is no
+ *   header row: the Discord message already names Game's Up!, and the
+ *   status pill sits beside the host.
  *
- * The composer view adds a step tracker and draws undecided sections as
- * dashed placeholders; the current step's section gets a gold frame, and
- * gold marks only that section (the header's line already says what to do).
- * It leaves out the "wants to play" host row, since only the host sees it.
+ * Sized for phones: Discord scales the image to the screen's width (roughly
+ * 360dp), so body text stays at 30px or more and badges at 22px or more.
  */
 import {
-  callCardStatusOrder,
   type CallCardModel,
-  type CallCardPlayer,
-  type CallCardPlayerStatus,
   type CallCardStatus,
   type CallCardStep,
 } from './call-card-model.js'
 import { callCardBodyFont, callCardHeadingFont } from './call-card-fonts.js'
+import {
+  avatar,
+  buildPlayerListSection,
+  fullChipSize,
+  playerChip,
+  sortCallCardPlayers,
+  type CallCardImageLookup,
+} from './call-card-players.js'
 import {
   box,
   cardImageColors as colors,
@@ -30,93 +43,36 @@ import {
   singleLine,
   type CardImageChild as Child,
   type CardImageElement,
+  type MeasuredElement as Section,
 } from './card-image-elements.js'
+
+export { callCardMaximumListedPlayers } from './call-card-players.js'
+export type { CallCardImageLookup } from './call-card-players.js'
 
 /** A Satori element; kept under this name for the call card's callers. */
 export type CallCardElement = CardImageElement
 
-/** Resolves a source image URL to a data URI, or null when it could not be loaded. */
-export type CallCardImageLookup = (url: string | null) => string | null
-
-export const callCardWidth = 1000
 const pad = 52
-const contentWidth = callCardWidth - pad * 2
 const sectionGap = 34
-/** People the card lists by name; anyone past this is only counted. */
-export const callCardMaximumListedPlayers = 8
-const maximumListedPlayers = callCardMaximumListedPlayers
 const maximumVisibleGames = 3
+/** People the composer's Audience step shows as chips; the rest are counted. */
+const composerMaximumListedPlayers = 8
 
 /**
- * How each answer looks on a player's chip: the chip's fill and outline, the
- * name's colour, and the round answer mark at the chip's end (its icon on a
- * solid disc). The mark's shape, not only its colour, tells the answers
- * apart, so they read for colour-blind players too. Before posting
- * (`invited`) every chip would say the same thing, so it has no mark.
+ * A column sections are laid out in: its width, and whether it is the posted
+ * card's narrow column, which uses smaller type and stacks the time box.
  */
-const chipLooks: Record<
-  CallCardPlayerStatus,
-  {
-    fill: string
-    border: string
-    name: string
-    mark: { icon: string; fg: string; bg: string } | null
-  }
-> = {
-  interested: {
-    fill: 'rgba(74,222,128,0.16)',
-    border: '3px solid rgba(74,222,128,0.55)',
-    name: '#e9fbef',
-    mark: { icon: iconPaths.check, fg: '#052e14', bg: '#4ade80' },
-  },
-  'running-late': {
-    fill: 'rgba(253,156,38,0.16)',
-    border: '3px solid rgba(253,156,38,0.55)',
-    name: '#fff1dd',
-    mark: { icon: iconPaths.clock, fg: '#2b1700', bg: '#fd9c26' },
-  },
-  waiting: {
-    fill: '#2d2e3c',
-    border: '3px dashed #5b5d6b',
-    name: '#c9cad3',
-    mark: { icon: iconPaths.hourglass, fg: '#d0d1da', bg: '#454756' },
-  },
-  'cant-make-it': {
-    fill: 'rgba(239,68,68,0.14)',
-    border: '3px solid rgba(239,68,68,0.5)',
-    name: '#ff9d9d',
-    mark: { icon: iconPaths.close, fg: '#2a0606', bg: '#ef4444' },
-  },
-  invited: {
-    fill: colors.chip,
-    border: '3px solid transparent',
-    name: colors.text,
-    mark: null,
-  },
-}
+type Column = { width: number; narrow: boolean }
 
-/** A round avatar, or the name's first letter on a tinted disc when there is no image. */
-function avatar(src: string | null, name: string, size: number) {
-  if (src) {
-    return image(src, size, size, { borderRadius: size / 2, flexShrink: 0 })
-  }
+const composerWidth = 1000
+const composerColumn: Column = { width: composerWidth - pad * 2, narrow: false }
 
-  return box(
-    {
-      width: size,
-      height: size,
-      flexShrink: 0,
-      borderRadius: size / 2,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: '#463f30',
-      color: colors.text,
-      fontSize: Math.round(size * 0.45),
-      fontWeight: 600,
-    },
-    (Array.from(name.trim())[0] ?? '?').toUpperCase(),
-  )
-}
+/** The posted card: left column, divider, players column. */
+const postedColumn: Column = { width: 600, narrow: true }
+const postedListWidth = 460
+const postedColumnGap = 48
+const postedWidth =
+  pad * 2 + postedColumn.width + postedColumnGap * 2 + 2 + postedListWidth
 
 /** Dashed empty box for a part of the call that is not decided yet. */
 function placeholder(
@@ -166,14 +122,20 @@ function stackSections(parts: (Section | null)[]): Section | null {
   }
 
   return {
-    height:
-      present.reduce((sum, part) => sum + part.height, 0) +
-      sectionGap * (present.length - 1),
+    height: sumHeights(present),
     node: box(
       { flexDirection: 'column', gap: sectionGap },
       ...present.map((part) => part.node),
     ),
   }
+}
+
+/** Total height of sections stacked with the card's section gap. */
+function sumHeights(sections: Section[]) {
+  return (
+    sections.reduce((sum, section) => sum + section.height, 0) +
+    sectionGap * Math.max(0, sections.length - 1)
+  )
 }
 
 /** Extra space the gold frame around the current section adds on each side. */
@@ -208,8 +170,6 @@ function withStepFrame(section: CallCardElement, current: boolean) {
 // draws into a fixed canvas and cannot measure content.
 // ---------------------------------------------------------------------------
 
-type Section = { node: CallCardElement; height: number }
-
 const statusColors: Record<CallCardStatus['tone'], { fg: string; bg: string }> =
   {
     live: { fg: '#052e14', bg: '#4ade80' },
@@ -218,8 +178,39 @@ const statusColors: Record<CallCardStatus['tone'], { fg: string; bg: string }> =
     ended: { fg: '#ffd6d6', bg: 'rgba(239,68,68,0.28)' },
   }
 
+const pillFontSize = 26
+
+/** The call's live state ("LIVE NOW"), or null when the card has none. */
+function statusPill(model: CallCardModel) {
+  if (!model.status) {
+    return null
+  }
+
+  const status = statusColors[model.status.tone]
+
+  return box(
+    {
+      flexShrink: 0,
+      padding: '6px 18px',
+      borderRadius: 22,
+      fontFamily: callCardHeadingFont,
+      fontWeight: 700,
+      fontSize: pillFontSize,
+      letterSpacing: 2,
+      color: status.fg,
+      backgroundColor: status.bg,
+    },
+    model.status.label.toUpperCase(),
+  )
+}
+
+/** Rough drawn width of the status pill, so the name beside it can give way. */
+function statusPillWidth(model: CallCardModel) {
+  return model.status ? model.status.label.length * 18 + 40 : 0
+}
+
 /**
- * The header's line: the composer's current step and what to do on it
+ * The composer header's line: the current step and what to do on it
  * ("STEP 2 OF 5  ·  PICK UP TO 5 GAMES") when it has one, otherwise the brand
  * line.
  */
@@ -234,41 +225,22 @@ function headerLine(model: CallCardModel) {
     return `${stepNumber}${model.stepInstruction.toUpperCase()}`
   }
 
-  return model.steps
-    ? "GAME'S UP!  ·  YOUR CALL TO PLAY"
-    : "GAME'S UP!  ·  CALL TO PLAY"
+  return "GAME'S UP!  ·  YOUR CALL TO PLAY"
 }
 
+/** The composer's header: logo, the step's instruction and any status. */
 function headerSection(model: CallCardModel, logo: string | null): Section {
-  const status = model.status ? statusColors[model.status.tone] : null
-
   return {
     height: 52,
     node: box(
       { alignItems: 'center', gap: 18 },
       logo ? image(logo, 52, 52, { borderRadius: 12 }) : null,
       box({ flexGrow: 1 }, eyebrow(headerLine(model))),
-      model.status && status
-        ? box(
-            {
-              flexShrink: 0,
-              padding: '6px 18px',
-              borderRadius: 22,
-              fontFamily: callCardHeadingFont,
-              fontWeight: 700,
-              fontSize: 26,
-              letterSpacing: 2,
-              color: status.fg,
-              backgroundColor: status.bg,
-            },
-            model.status.label.toUpperCase(),
-          )
-        : null,
+      statusPill(model),
     ),
   }
 }
 
-/** Why the viewer is seeing this call again, e.g. "Time changed." */
 /** True when the card is for a call that has ended; the whole card is themed to say so. */
 function isEnded(model: CallCardModel) {
   return model.status?.tone === 'ended'
@@ -284,7 +256,7 @@ function isGoldFor(model: CallCardModel, step: string) {
 }
 
 /** A loud red banner so an ended call can never be mistaken for a live one. */
-function endedSection(model: CallCardModel): Section | null {
+function endedSection(model: CallCardModel, column: Column): Section | null {
   if (!isEnded(model)) {
     return null
   }
@@ -305,13 +277,15 @@ function endedSection(model: CallCardModel): Section | null {
       icon(iconPaths.stop, '#ff8a8a', 44),
       box(
         { fontSize: 38, fontWeight: 700, color: '#ffd6d6' },
-        'This call to play has ended',
+        // The narrow column has no room for the longer wording.
+        column.narrow ? 'This call has ended' : 'This call to play has ended',
       ),
     ),
   }
 }
 
-function updateSection(model: CallCardModel): Section | null {
+/** Why the viewer is seeing this call again, e.g. "Time changed." */
+function updateSection(model: CallCardModel, column: Column): Section | null {
   // An ended call's banner replaces any earlier update notice.
   if (!model.update || isEnded(model)) {
     return null
@@ -336,7 +310,7 @@ function updateSection(model: CallCardModel): Section | null {
           fontSize: 32,
           fontWeight: 600,
           color: '#ffe4bd',
-          ...singleLine(contentWidth - 100),
+          ...singleLine(column.width - 100),
         },
         `Updated: ${model.update}`,
       ),
@@ -349,14 +323,21 @@ function updateSection(model: CallCardModel): Section | null {
  * characters, so a few lines always fit; the line count is estimated
  * because Satori cannot measure text, and anything longer is cut with "...".
  */
-function noteSection(model: CallCardModel): Section | null {
+function noteSection(model: CallCardModel, column: Column): Section | null {
   if (!model.note) {
     return null
   }
 
-  const charactersPerLine = 52
+  const fontSize = column.narrow ? 30 : 34
+  const lineHeight = column.narrow ? 42 : 46
+  const maximumLines = column.narrow ? 5 : 4
+  // About half an em per character, after the quote's rule and indent. The
+  // composer keeps the count it has always used.
+  const charactersPerLine = column.narrow
+    ? Math.floor((column.width - 30) / (fontSize * 0.5))
+    : 52
   const lines = Math.min(
-    4,
+    maximumLines,
     model.note
       .split('\n')
       .reduce(
@@ -365,7 +346,6 @@ function noteSection(model: CallCardModel): Section | null {
         0,
       ),
   )
-  const lineHeight = 46
 
   return {
     height: lines * lineHeight + 8,
@@ -379,13 +359,13 @@ function noteSection(model: CallCardModel): Section | null {
       box(
         {
           display: 'block',
-          fontSize: 34,
+          fontSize,
           lineHeight: `${lineHeight}px`,
           color: colors.text,
           whiteSpace: 'pre-wrap',
           overflow: 'hidden',
           lineClamp: lines,
-          maxWidth: contentWidth - 30,
+          maxWidth: column.width - 30,
         },
         model.note,
       ),
@@ -397,7 +377,7 @@ function noteSection(model: CallCardModel): Section | null {
 function stepTrackerSection(steps: CallCardStep[]): Section {
   const gap = 12
   const segmentWidth = Math.floor(
-    (contentWidth - gap * (steps.length - 1)) / steps.length,
+    (composerColumn.width - gap * (steps.length - 1)) / steps.length,
   )
 
   return {
@@ -440,38 +420,52 @@ function stepTrackerSection(steps: CallCardStep[]): Section {
   }
 }
 
+/**
+ * Who wants to play, with "invited by" when someone passed it on. On a posted
+ * card the status pill sits at the row's top right, where the header used to
+ * hold it.
+ */
 function hostSection(
   model: CallCardModel,
   images: CallCardImageLookup,
+  column: Column,
 ): Section {
+  const avatarSize = column.narrow ? 76 : 96
+  const nameSize = column.narrow ? 36 : 44
+  const textWidth = column.width - avatarSize - 24
+  const pill = column.narrow ? statusPill(model) : null
+  const nameWidth = textWidth - (pill ? statusPillWidth(model) + 16 : 0)
+  const height = column.narrow ? 84 : 96
+
   return {
-    height: 96,
+    height,
     node: box(
-      { alignItems: 'center', gap: 24 },
-      avatar(images(model.host.avatarUrl), model.host.name, 96),
+      { alignItems: 'center', gap: 24, height },
+      avatar(images(model.host.avatarUrl), model.host.name, avatarSize),
       box(
-        { flexDirection: 'column' },
+        { flexDirection: 'column', width: textWidth },
         box(
-          {
-            fontSize: 44,
-            fontWeight: 600,
-            // Fixed line heights stop fallback glyphs from growing the row.
-            lineHeight: 1.15,
-            height: 52,
-            color: colors.text,
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            maxWidth: contentWidth - 120,
-          },
-          model.host.name,
+          { alignItems: 'center', justifyContent: 'space-between', gap: 16 },
+          box(
+            {
+              fontSize: nameSize,
+              fontWeight: 600,
+              // Fixed line heights stop fallback glyphs from growing the row.
+              lineHeight: 1.15,
+              height: Math.round(nameSize * 1.18),
+              color: colors.text,
+              ...singleLine(nameWidth),
+            },
+            model.host.name,
+          ),
+          pill,
         ),
         box(
           {
-            fontSize: 34,
+            fontSize: column.narrow ? 30 : 34,
             lineHeight: 1.2,
             color: colors.muted,
-            ...singleLine(contentWidth - 120),
+            ...singleLine(textWidth),
           },
           // Past tense once the call is over.
           `${isEnded(model) ? 'wanted to play' : 'wants to play'}${
@@ -483,7 +477,7 @@ function hostSection(
   }
 }
 
-function titleSection(model: CallCardModel): Section | null {
+function titleSection(model: CallCardModel, column: Column): Section | null {
   if (!model.title) {
     return model.steps && !model.titleUndrawable
       ? {
@@ -501,19 +495,18 @@ function titleSection(model: CallCardModel): Section | null {
       : null
   }
 
+  const fontSize = column.narrow ? 50 : 64
+
   return {
-    height: 82,
+    height: Math.ceil(fontSize * 1.28),
     node: box(
       {
         fontFamily: callCardHeadingFont,
         fontWeight: 700,
-        fontSize: 64,
+        fontSize,
         lineHeight: 1.25,
         color: colors.text,
-        whiteSpace: 'nowrap',
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        maxWidth: contentWidth,
+        ...singleLine(column.width),
       },
       model.title,
     ),
@@ -521,14 +514,15 @@ function titleSection(model: CallCardModel): Section | null {
 }
 
 /**
- * The VOICE section at the end of the card: where the call's voice chat is.
- * A posted call without one leaves it out. The composer always shows it,
- * "Voice not set" until the Voice step is done, since voice is optional and a
- * full placeholder box would cost height on every step.
+ * The VOICE section: where the call's voice chat is. A posted call without
+ * one leaves it out. The composer always shows it, "Voice not set" until the
+ * Voice step is done, since voice is optional and a full placeholder box
+ * would cost height on every step.
  */
 function voiceSection(
   model: CallCardModel,
   images: CallCardImageLookup,
+  column: Column,
 ): Section | null {
   const text = model.voice ?? (model.steps ? 'Voice not set' : null)
 
@@ -541,7 +535,7 @@ function voiceSection(
   const channelLine = box(
     { alignItems: 'center', gap: 12, height: 44, fontSize: 36, color },
     icon(iconPaths.speaker, color, 36),
-    box(singleLine(contentWidth - (place ? 160 : 60)), text),
+    box(singleLine(column.width - (place ? 160 : 60)), text),
   )
   const heading = eyebrow(
     'VOICE',
@@ -575,7 +569,7 @@ function voiceSection(
             {
               fontSize: 30,
               color: colors.muted,
-              ...singleLine(contentWidth - 100),
+              ...singleLine(column.width - 100),
             },
             place.serverName,
           ),
@@ -585,8 +579,41 @@ function voiceSection(
   }
 }
 
+/** The time box's frame: gold while the composer is on its step. */
+function whenBoxStyle(model: CallCardModel, gold: boolean, height: number) {
+  return {
+    height,
+    boxSizing: 'border-box',
+    borderRadius: 28,
+    border: `3px solid ${
+      gold ? colors.accent : isEnded(model) ? colors.faint : '#353742'
+    }`,
+    backgroundColor: gold ? 'rgba(247,183,51,0.10)' : 'rgba(255,255,255,0.04)',
+    opacity: isEnded(model) ? 0.7 : 1,
+  }
+}
+
+/** The big start time; it never wraps, so the lines beside it give way. */
+function whenHeadline(text: string, fontSize: number) {
+  return box(
+    {
+      fontFamily: callCardHeadingFont,
+      fontWeight: 700,
+      fontSize,
+      lineHeight: 1,
+      whiteSpace: 'nowrap',
+      color: colors.text,
+    },
+    text,
+  )
+}
+
 /**
  * The time box.
+ *
+ * In the composer's wide column the end time and date sit beside the big
+ * time. The posted card's column is too narrow for that, so the box stacks:
+ * the day with the date at its right, the big time, then the end time under it.
  *
  * @param current Whether the composer is on the When step.
  * @param insideFrame Whether a step frame already outlines it (the When step
@@ -596,6 +623,7 @@ function voiceSection(
 function whenSection(
   model: CallCardModel,
   current: boolean,
+  column: Column,
   insideFrame = false,
 ): Section {
   if (!model.when) {
@@ -614,46 +642,72 @@ function whenSection(
   // composer is on its step. A posted call's time box stays grey and white,
   // like the Review step shows it.
   const gold = !isEnded(model) && Boolean(model.steps) && current
+  const eyebrowColor = gold ? colors.accent : colors.muted
+  const [endLine, ...otherDetails] = model.when.details
+
+  if (column.narrow) {
+    const height = 228
+    const innerWidth = column.width - 74
+
+    return {
+      height,
+      node: box(
+        {
+          ...whenBoxStyle(model, gold && !insideFrame, height),
+          flexDirection: 'column',
+          justifyContent: 'center',
+          gap: 4,
+          padding: '0 34px',
+        },
+        box(
+          { height: 40, alignItems: 'center', justifyContent: 'space-between' },
+          eyebrow(model.when.eyebrow, eyebrowColor),
+          otherDetails.length > 0
+            ? box(
+                {
+                  fontSize: 32,
+                  color: colors.muted,
+                  ...singleLine(Math.round(innerWidth / 2)),
+                },
+                otherDetails.join('  ·  '),
+              )
+            : null,
+        ),
+        box(
+          { height: 88, alignItems: 'center' },
+          whenHeadline(model.when.headline, 84),
+        ),
+        endLine
+          ? box(
+              {
+                height: 44,
+                fontSize: 36,
+                fontWeight: 500,
+                color: colors.text,
+                ...singleLine(innerWidth),
+              },
+              endLine,
+            )
+          : null,
+      ),
+    }
+  }
+
   const height = 182
 
   return {
     height,
     node: box(
       {
-        height,
-        boxSizing: 'border-box',
+        ...whenBoxStyle(model, gold && !insideFrame, height),
         alignItems: 'center',
         justifyContent: 'space-between',
         padding: '22px 34px',
-        borderRadius: 28,
-        border: `3px solid ${
-          gold && !insideFrame
-            ? colors.accent
-            : isEnded(model)
-              ? colors.faint
-              : '#353742'
-        }`,
-        backgroundColor:
-          gold && !insideFrame
-            ? 'rgba(247,183,51,0.10)'
-            : 'rgba(255,255,255,0.04)',
-        opacity: isEnded(model) ? 0.7 : 1,
       },
-      // The big time never wraps; the right column gives way instead.
       box(
         { flexDirection: 'column', flexShrink: 0 },
-        eyebrow(model.when.eyebrow, gold ? colors.accent : colors.muted),
-        box(
-          {
-            fontFamily: callCardHeadingFont,
-            fontWeight: 700,
-            fontSize: 96,
-            lineHeight: 1,
-            whiteSpace: 'nowrap',
-            color: colors.text,
-          },
-          model.when.headline,
-        ),
+        eyebrow(model.when.eyebrow, eyebrowColor),
+        whenHeadline(model.when.headline, 96),
       ),
       box(
         {
@@ -679,11 +733,19 @@ function whenSection(
   }
 }
 
-const tileWidth = Math.floor((contentWidth - 2 * 20) / 3)
-const tileHeight = Math.round((tileWidth * 215) / 460)
+/** Game tiles fill a column three to a row, at Steam's header art shape. */
+function tileSize(column: Column) {
+  const width = Math.floor((column.width - 2 * 20) / 3)
 
-/** Badge over a cover for a game the viewer does not own. */
-function missingBadge() {
+  return {
+    width,
+    height: Math.round((width * 215) / 460),
+    titleSize: column.narrow ? 30 : 34,
+  }
+}
+
+/** Badge over a cover for a game the viewer does not own; shorter wording on narrow tiles. */
+function missingBadge(column: Column) {
   return box(
     {
       position: 'absolute',
@@ -696,32 +758,32 @@ function missingBadge() {
       color: '#ffffff',
       backgroundColor: 'rgba(7,11,20,0.85)',
     },
-    'Not in your library',
+    column.narrow ? 'Not owned' : 'Not in your library',
   )
 }
 
 function gameTile(
   game: { title: string; coverUrl: string | null; missing?: boolean },
   images: CallCardImageLookup,
+  column: Column,
 ) {
+  const tile = tileSize(column)
   const cover = images(game.coverUrl)
 
   return box(
-    { flexDirection: 'column', gap: 10, width: tileWidth },
+    { flexDirection: 'column', gap: 10, width: tile.width },
     box(
-      { position: 'relative', width: tileWidth, height: tileHeight },
-      coverOrTitle(game, cover),
-      game.missing ? missingBadge() : null,
+      { position: 'relative', width: tile.width, height: tile.height },
+      coverOrTitle(game, cover, column),
+      game.missing ? missingBadge(column) : null,
     ),
     box(
       {
-        fontSize: 34,
+        fontSize: tile.titleSize,
         fontWeight: 500,
         color: colors.text,
-        whiteSpace: 'nowrap',
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        width: tileWidth,
+        ...singleLine(tile.width),
+        width: tile.width,
       },
       game.title,
     ),
@@ -729,16 +791,22 @@ function gameTile(
 }
 
 /** The cover art, or a named tile when there is no drawable cover. */
-function coverOrTitle(game: { title: string }, cover: string | null) {
+function coverOrTitle(
+  game: { title: string },
+  cover: string | null,
+  column: Column,
+) {
+  const tile = tileSize(column)
+
   return cover
-    ? image(cover, tileWidth, tileHeight, {
+    ? image(cover, tile.width, tile.height, {
         borderRadius: 18,
         objectFit: 'cover',
       })
     : box(
         {
-          width: tileWidth,
-          height: tileHeight,
+          width: tile.width,
+          height: tile.height,
           borderRadius: 18,
           alignItems: 'center',
           justifyContent: 'center',
@@ -747,7 +815,7 @@ function coverOrTitle(game: { title: string }, cover: string | null) {
           backgroundColor: '#2d2e3c',
           fontFamily: callCardHeadingFont,
           fontWeight: 700,
-          fontSize: 30,
+          fontSize: column.narrow ? 26 : 30,
           color: colors.text,
           textAlign: 'center',
         },
@@ -755,14 +823,16 @@ function coverOrTitle(game: { title: string }, cover: string | null) {
       )
 }
 
-/** Dashed tile for a game slot that can still be filled. */
+/** Dashed tile for a game slot that can still be filled (composer only). */
 function emptyGameTile(text: string, current: boolean) {
+  const tile = tileSize(composerColumn)
+
   return box(
-    { flexDirection: 'column', gap: 10, width: tileWidth },
+    { flexDirection: 'column', gap: 10, width: tile.width },
     box(
       {
-        width: tileWidth,
-        height: tileHeight,
+        width: tile.width,
+        height: tile.height,
         boxSizing: 'border-box',
         alignItems: 'center',
         justifyContent: 'center',
@@ -783,6 +853,7 @@ function gamesSection(
   images: CallCardImageLookup,
   current: boolean,
   maximumGames: number,
+  column: Column,
 ): Section | null {
   const chosen = model.games ?? []
 
@@ -791,7 +862,7 @@ function gamesSection(
   }
 
   const visible = chosen.slice(0, maximumVisibleGames)
-  const tiles = visible.map((game) => gameTile(game, images))
+  const tiles = visible.map((game) => gameTile(game, images, column))
 
   // Empty slots invite more picks only while picking, or before any game is chosen.
   if (
@@ -814,7 +885,7 @@ function gamesSection(
 
   // A heading like PLAYERS, so each part of the card is labelled the same way.
   return {
-    height: 40 + 18 + tileHeight + 50 + (hidden > 0 ? 56 : 0),
+    height: 40 + 18 + tileSize(column).height + 50 + (hidden > 0 ? 56 : 0),
     node: box(
       { flexDirection: 'column', gap: 18 },
       eyebrow(
@@ -840,90 +911,19 @@ function gamesSection(
   }
 }
 
-const chipWidth = Math.floor((contentWidth - 20) / 2)
-const chipHeight = 84
-
 /**
- * One player: avatar, name and the answer mark, on a chip tinted for the
- * answer so who is coming stands out at a glance. A late player's minutes,
- * when given, sit beside the mark ("15m"), since the clock alone loses them.
+ * The composer's AUDIENCE section: who will get the call, two chips to a
+ * row, or a placeholder before anyone is chosen.
  */
-function playerChip(player: CallCardPlayer, images: CallCardImageLookup) {
-  const look = chipLooks[player.status]
-  const isOut = player.status === 'cant-make-it'
-  const lateMinutes =
-    player.status === 'running-late' && player.runningLateMinutes
-      ? `${player.runningLateMinutes}m`
-      : null
-
-  return box(
-    {
-      width: chipWidth,
-      height: chipHeight,
-      boxSizing: 'border-box',
-      alignItems: 'center',
-      gap: 16,
-      padding: '0 12px 0 10px',
-      borderRadius: 42,
-      backgroundColor: look.fill,
-      border: look.border,
-    },
-    // Someone who can't make it fades back, behind those who are coming.
-    box(
-      { opacity: isOut ? 0.6 : 1, flexShrink: 0 },
-      avatar(images(player.avatarUrl), player.name, 58),
-    ),
-    box(
-      {
-        flexGrow: 1,
-        flexShrink: 1,
-        fontSize: 34,
-        fontWeight: 600,
-        color: look.name,
-        whiteSpace: 'nowrap',
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        textDecoration: isOut ? 'line-through' : 'none',
-      },
-      player.name,
-    ),
-    lateMinutes
-      ? box(
-          {
-            flexShrink: 0,
-            fontSize: 28,
-            fontWeight: 700,
-            color: chipLooks['running-late'].mark?.bg ?? colors.text,
-          },
-          lateMinutes,
-        )
-      : null,
-    look.mark
-      ? box(
-          {
-            width: 48,
-            height: 48,
-            flexShrink: 0,
-            borderRadius: 24,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: look.mark.bg,
-          },
-          icon(look.mark.icon, look.mark.fg, 32),
-        )
-      : null,
-  )
-}
-
-function playersSection(
+function audienceSection(
   model: CallCardModel,
   images: CallCardImageLookup,
   current: boolean,
 ): Section {
-  // The divider above Players is its own section, so the gold frame sits below it.
-  // The composer names the section after its Audience step; a posted call
-  // lists who answered, so it says Players.
-  const heading = model.steps ? 'AUDIENCE' : 'PLAYERS'
+  const heading = 'AUDIENCE'
+  const contentWidth = composerColumn.width
+  const chipWidth = Math.floor((contentWidth - 20) / 2)
+  const chipHeight = fullChipSize.height
   const frame = (height: number, ...children: Child[]) => ({
     height,
     node: box({ flexDirection: 'column', gap: 18 }, ...children),
@@ -942,13 +942,8 @@ function playersSection(
     )
   }
 
-  const sorted = [...model.audience.players].sort(
-    (left, right) =>
-      callCardStatusOrder.indexOf(left.status) -
-        callCardStatusOrder.indexOf(right.status) ||
-      left.name.localeCompare(right.name),
-  )
-  const listed = sorted.slice(0, maximumListedPlayers)
+  const sorted = sortCallCardPlayers(model.audience.players)
+  const listed = sorted.slice(0, composerMaximumListedPlayers)
   const hidden = sorted.length - listed.length
   const rows = Math.ceil(listed.length / 2)
 
@@ -977,7 +972,7 @@ function playersSection(
     listed.length > 0
       ? box(
           { flexWrap: 'wrap', gap: 20 },
-          listed.map((player) => playerChip(player, images)),
+          listed.map((player) => playerChip(player, images, chipWidth)),
         )
       : null,
     hidden > 0
@@ -990,26 +985,47 @@ function playersSection(
 // Whole card
 // ---------------------------------------------------------------------------
 
-/**
- * Build the card's element tree and the canvas height it needs.
- *
- * @param model What to show; null sections become placeholders in the composer.
- * @param images Resolves source image URLs to loaded data URIs.
- * @param logo Data URI of the Game's Up! mark, or null to leave it out.
- * @param maximumGames The per-call game limit, so the composer stops offering empty slots.
- */
-export function buildCallCardTree(
+const divider: Section = {
+  node: box({ height: 2, flexShrink: 0, backgroundColor: colors.line }),
+  height: 2,
+}
+
+/** The card's outer box: padding, fonts, and the ended call's red wash. */
+function cardFrame(
+  model: CallCardModel,
+  width: number,
+  height: number,
+  style: Record<string, string | number>,
+  children: Child[],
+) {
+  return box(
+    {
+      width,
+      height,
+      boxSizing: 'border-box',
+      padding: pad,
+      fontFamily: callCardBodyFont,
+      // Flat like the app's gold theme; ended calls get a dark red wash instead.
+      backgroundImage: isEnded(model)
+        ? 'linear-gradient(160deg, #3d1218 0%, #1c0c11 45%, #0b0a10 100%)'
+        : 'none',
+      backgroundColor: colors.surface,
+      ...style,
+    },
+    children,
+  )
+}
+
+/** The composer's single column, with its step frames and placeholders. */
+function buildComposerCard(
   model: CallCardModel,
   images: CallCardImageLookup,
   logo: string | null,
   maximumGames: number,
 ) {
+  const column = composerColumn
   const isCurrent = (step: string) => model.currentStep === step
-  const divider: Section = {
-    node: box({ height: 2, flexShrink: 0, backgroundColor: colors.line }),
-    height: 2,
-  }
-  const voice = voiceSection(model, images)
+  const voice = voiceSection(model, images, column)
 
   // The current step's sections get a gold frame.
   const framed = (section: Section | null, step: string) =>
@@ -1023,58 +1039,124 @@ export function buildCallCardTree(
   const sections = [
     headerSection(model, logo),
     model.steps ? stepTrackerSection(model.steps) : null,
-    endedSection(model),
-    updateSection(model),
-    // The composer is only ever seen by its host, so "you want to play"
-    // says nothing; the row is for the people the call reaches.
-    model.steps ? null : hostSection(model, images),
     // The When step sets the title, note and time, so they share one frame.
     ...(isCurrent('When')
       ? [
           framed(
             stackSections([
-              titleSection(model),
-              noteSection(model),
-              whenSection(model, true, true),
+              titleSection(model, column),
+              noteSection(model, column),
+              whenSection(model, true, column, true),
             ]),
             'When',
           ),
         ]
-      : [titleSection(model), noteSection(model), whenSection(model, false)]),
+      : [
+          titleSection(model, column),
+          noteSection(model, column),
+          whenSection(model, false, column),
+        ]),
     framed(
-      gamesSection(model, images, isCurrent('Games'), maximumGames),
+      gamesSection(model, images, isCurrent('Games'), maximumGames, column),
       'Games',
     ),
     divider,
-    framed(playersSection(model, images, isCurrent('Audience')), 'Audience'),
-    // Like Players, Voice sits under a divider, when the card has one.
+    framed(audienceSection(model, images, isCurrent('Audience')), 'Audience'),
     voice ? divider : null,
     framed(voice, 'Voice'),
   ].filter((section): section is Section => section !== null)
 
-  const height =
-    pad * 2 +
-    sections.reduce((sum, section) => sum + section.height, 0) +
-    sectionGap * (sections.length - 1)
+  const height = pad * 2 + sumHeights(sections)
 
   return {
+    width: composerWidth,
     height,
-    tree: box(
-      {
-        width: callCardWidth,
-        height,
-        boxSizing: 'border-box',
-        flexDirection: 'column',
-        gap: sectionGap,
-        padding: pad,
-        fontFamily: callCardBodyFont,
-        // Flat like the app's gold theme; ended calls get a dark red wash instead.
-        backgroundImage: isEnded(model)
-          ? 'linear-gradient(160deg, #3d1218 0%, #1c0c11 45%, #0b0a10 100%)'
-          : 'none',
-        backgroundColor: colors.surface,
-      },
+    tree: cardFrame(
+      model,
+      composerWidth,
+      height,
+      { flexDirection: 'column', gap: sectionGap },
       sections.map((section) => section.node),
     ),
   }
+}
+
+/** A posted call: the call on the left, its players grouped on the right. */
+function buildPostedCard(
+  model: CallCardModel,
+  images: CallCardImageLookup,
+  maximumGames: number,
+) {
+  const column = postedColumn
+  const voice = voiceSection(model, images, column)
+  const left = stackSections([
+    endedSection(model, column),
+    updateSection(model, column),
+    hostSection(model, images, column),
+    titleSection(model, column),
+    noteSection(model, column),
+    whenSection(model, false, column),
+    gamesSection(model, images, false, maximumGames, column),
+    voice ? divider : null,
+    voice,
+  ])
+  const leftHeight = left?.height ?? 0
+  const players = buildPlayerListSection(
+    model.audience ?? { summary: 'No one has been invited yet', players: [] },
+    images,
+    postedListWidth,
+    leftHeight,
+    !isEnded(model),
+  )
+  const contentHeight = Math.max(leftHeight, players.height)
+  const height = pad * 2 + contentHeight
+
+  return {
+    width: postedWidth,
+    height,
+    tree: cardFrame(model, postedWidth, height, { gap: postedColumnGap }, [
+      box(
+        { flexDirection: 'column', width: column.width, flexShrink: 0 },
+        left?.node,
+      ),
+      box({
+        width: 2,
+        height: contentHeight,
+        flexShrink: 0,
+        backgroundColor: colors.line,
+      }),
+      box(
+        {
+          flexDirection: 'column',
+          width: postedListWidth,
+          flexShrink: 0,
+          // An ended call's list fades back like the rest of the card.
+          opacity: isEnded(model) ? 0.7 : 1,
+        },
+        players.node,
+      ),
+    ]),
+  }
+}
+
+/**
+ * Build the card's element tree and the canvas size it needs.
+ *
+ * @param model What to show; null sections become placeholders in the composer.
+ * @param images Resolves source image URLs to loaded data URIs.
+ * @param logo Data URI of the Game's Up! mark for the composer's header, or
+ *   null to leave it out. Posted cards have no header.
+ * @param maximumGames The per-call game limit, so the composer stops offering empty slots.
+ * @returns The tree with its width and height in pixels; posted cards are
+ *   wider than the composer.
+ */
+export function buildCallCardTree(
+  model: CallCardModel,
+  images: CallCardImageLookup,
+  logo: string | null,
+  maximumGames: number,
+) {
+  return model.steps
+    ? buildComposerCard(model, images, logo, maximumGames)
+    : buildPostedCard(model, images, maximumGames)
 }

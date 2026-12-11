@@ -130,10 +130,19 @@ function buildAudience(
     return { summary: 'No one has been invited yet', players: [] }
   }
 
+  // Counted from everyone, since a broad call's list leaves out people who
+  // have not answered.
+  const counts: NonNullable<NonNullable<CallCardModel['audience']>['counts']> =
+    {}
+  for (const { totals } of answered) {
+    counts[totals.status] = (counts[totals.status] ?? 0) + 1
+  }
+
   return {
     summary: formatPlayIntentPlayerTotals(
       answered.map((entry) => entry.totals),
     ),
+    counts,
     players: answered
       .map((entry) => entry.card)
       .filter((player) => listEveryone || player.status !== 'waiting'),

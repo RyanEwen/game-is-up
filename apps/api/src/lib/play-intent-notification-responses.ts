@@ -991,12 +991,38 @@ const linkFieldNames: Record<string, string> = {
 }
 
 /**
+ * A recipient's names for the same lines: the invite is how someone outside
+ * the server gets in, so its label says who it is for. The host keeps
+ * "Voice channel invite", since for them it is a link to share.
+ */
+const recipientLinkFieldNames: Record<string, string> = {
+  ...linkFieldNames,
+  'Invite link (shareable)': 'Not in the server yet? Join here',
+}
+
+/**
+ * Beside a call card, the update log gets its own embed under the links, so
+ * a growing list never pushes them out of sight or blurs into them. Empty
+ * embeds are dropped before sending (`hasEmbedContent`).
+ */
+function buildUpdatesEmbed(updatesBox: string | null | undefined) {
+  return new EmbedBuilder().addFields(
+    buildDiscordEmbedFields([
+      { name: 'Updates', value: updatesBox ?? null, inline: false },
+    ]),
+  )
+}
+
+/**
  * Beside a call card, the voice and channel block ("Text channel: #x",
  * "Voice channel: #y", "Invite link (shareable): url", ...) becomes one field
  * per line, side by side, so each link keeps its own label and stays
  * clickable and copyable.
  */
-function splitLinkFields(value: string | null): DiscordEmbedFieldInput[] {
+function splitLinkFields(
+  value: string | null,
+  names: Record<string, string> = linkFieldNames,
+): DiscordEmbedFieldInput[] {
   return (value ?? '')
     .split('\n')
     .map((line) => line.trim())
@@ -1005,7 +1031,7 @@ function splitLinkFields(value: string | null): DiscordEmbedFieldInput[] {
       const separator = line.indexOf(': ')
       const label = separator > 0 ? line.slice(0, separator) : 'Voice channel'
       return {
-        name: linkFieldNames[label] ?? label,
+        name: names[label] ?? label,
         value: separator > 0 ? line.slice(separator + 2) : line,
         // Full width, one per line: channel links (server > channel) are
         // long and wrap badly side by side on phones.
@@ -1467,7 +1493,13 @@ export function buildPlayIntentDirectMessageEmbeds(
           inline: false,
         },
         ...(compact
-          ? splitLinkFields(voiceChannelValue).filter(
+          ? splitLinkFields(
+              voiceChannelValue,
+              // Someone already in the server has no use for "Join here".
+              discordSpace && !discordSpace.recipientInServer
+                ? recipientLinkFieldNames
+                : linkFieldNames,
+            ).filter(
               // A temporary space's channels are buttons on the invite, so
               // the box keeps only its invite link (and status). An existing
               // server voice channel has no button and keeps its link.
@@ -1483,10 +1515,11 @@ export function buildPlayIntentDirectMessageEmbeds(
                 inline: false,
               },
             ]),
-        // The call's update log lives here, on the invite, newest first.
+        // The call's update log lives here, on the invite, newest first;
+        // beside a card it moves to an embed of its own.
         {
           name: fieldName('Updates'),
-          value: options.intentDetails?.updatesBox ?? null,
+          value: compact ? null : (options.intentDetails?.updatesBox ?? null),
           inline: false,
         },
       ]),
@@ -1497,7 +1530,9 @@ export function buildPlayIntentDirectMessageEmbeds(
         : { text: 'Respond from the buttons below or open the app.' },
     )
 
-  return [embed]
+  return compact
+    ? [embed, buildUpdatesEmbed(options.intentDetails?.updatesBox)]
+    : [embed]
 }
 
 function buildScheduledCheckInEmbeds(creatorLabel: string) {
@@ -2569,10 +2604,11 @@ function buildCreatorPlayIntentSummaryEmbeds(
                   inline: false,
                 },
               ]),
-          // The call's update log lives here, on the summary, newest first.
+          // The call's update log lives here, on the summary, newest first;
+          // beside a card it moves to an embed of its own.
           {
             name: fieldName('Updates'),
-            value: updatesBox,
+            value: compactForCallCard ? null : updatesBox,
             inline: false,
           },
         ]),
@@ -2588,6 +2624,7 @@ function buildCreatorPlayIntentSummaryEmbeds(
                   : 'Open the app below if you want to post another call to play.',
             },
       ),
+    ...(compactForCallCard ? [buildUpdatesEmbed(updatesBox)] : []),
   ]
 }
 

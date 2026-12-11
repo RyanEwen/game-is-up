@@ -17,6 +17,9 @@ import { normalizeTimezoneId } from './timezone-label.js'
 export type CallCardPlayerStatus =
   'interested' | 'running-late' | 'waiting' | 'cant-make-it' | 'invited'
 
+/** An answer someone can give (or not yet), as the card groups and counts them. */
+export type CallCardAnswer = Exclude<CallCardPlayerStatus, 'invited'>
+
 export type CallCardPlayer = {
   name: string
   /** Source avatar URL (Discord or Steam CDN); null draws an initial. */
@@ -72,16 +75,24 @@ export type CallCardModel = {
   invitedBy?: string | null
   /** Why the viewer is seeing this again, e.g. "Time changed.", shown as a banner. */
   update?: string | null
-  /** Live state of the call for its creator, shown as a pill in the header. */
+  /** Live state of the call for its creator, shown as a pill beside the host. */
   status?: CallCardStatus | null
   /** Who the call reaches. Null before the Audience step. */
   audience: {
-    /** One line under the Players heading, e.g. totals or "5 friends will get a DM". */
+    /**
+     * Totals or "5 friends will get a DM": under the composer's heading, and
+     * on a posted card only when there is no one to group.
+     */
     summary: string
     /** Who a broad call went to, e.g. "Friends in Poached Phoenix". */
     sentTo?: string | null
     /** People to show as chips; empty for broad audiences shown by summary only. */
     players: CallCardPlayer[]
+    /**
+     * How many gave each answer, counting people `players` leaves out (broad
+     * calls list only people who answered). Absent: count `players`.
+     */
+    counts?: Partial<Record<CallCardAnswer, number>>
   } | null
   /** Present only in the composer: drives the tracker and placeholders. */
   steps: CallCardStep[] | null

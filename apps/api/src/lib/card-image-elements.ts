@@ -71,6 +71,12 @@ export const bundledCardImages: ReadonlySet<string> = new Set([
 
 export type CardImageChild =
   CardImageElement | string | null | false | undefined
+
+/**
+ * An element with the height it needs. Satori draws into a fixed canvas and
+ * cannot measure content, so templates add these up to size the canvas.
+ */
+export type MeasuredElement = { node: CardImageElement; height: number }
 export type CardImageStyle = Record<string, string | number>
 
 /** A flex box; Satori requires explicit display on every container. */
