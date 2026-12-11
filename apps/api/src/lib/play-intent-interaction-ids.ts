@@ -18,3 +18,6 @@ export const discordInviteOptOutPrefix = 'invite-opt-out:'
 
 /** The host summary's "Post in a channel" button and the channel dropdown it opens. */
 export const callChannelPostPrefix = 'ctp-channel-post:'
+
+/** "My messages" on the Game's Up! post and "Open my invite" on call posts, which link to the presser's DM. */
+export const dmJumpPrefix = 'dm-jump:'

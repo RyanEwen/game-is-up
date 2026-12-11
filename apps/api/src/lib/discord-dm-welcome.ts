@@ -220,23 +220,27 @@ async function sendWelcome(identityId: string, channelId: string) {
  *
  * @param discordUserId The person the bot is about to DM.
  * @param channelId Their DM channel with the bot.
+ * @returns Whether the welcome is known to be in the DM. False when it could
+ *   not be sent (for example, the person does not accept DMs from the bot),
+ *   outside gateway mode, or for someone without an account.
  */
 export async function ensureDiscordDmWelcome(
   discordUserId: string,
   channelId: string,
-) {
-  if (
-    !supportsDiscordInteractiveMessages() ||
-    welcomedDiscordUserIds.has(discordUserId)
-  ) {
-    return
+): Promise<boolean> {
+  if (welcomedDiscordUserIds.has(discordUserId)) {
+    return true
+  }
+
+  if (!supportsDiscordInteractiveMessages()) {
+    return false
   }
 
   const inFlight = welcomesInFlight.get(discordUserId)
 
   if (inFlight) {
     await inFlight
-    return
+    return welcomedDiscordUserIds.has(discordUserId)
   }
 
   const attempt = (async () => {
@@ -265,6 +269,8 @@ export async function ensureDiscordDmWelcome(
 
   welcomesInFlight.set(discordUserId, attempt)
   await attempt
+
+  return welcomedDiscordUserIds.has(discordUserId)
 }
 
 /** Delete a person's previous stray-message note, if there is one. */

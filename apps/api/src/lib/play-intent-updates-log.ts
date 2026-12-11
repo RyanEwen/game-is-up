@@ -123,8 +123,11 @@ export async function getCreatorPlayIntentSummaryReplyReference(
   )
 }
 
-/** Reply reference pointing at the recipient's newest tracked invite/go-time DM. */
-async function getAudiencePlayIntentReplyReference(
+/**
+ * Reply reference pointing at the recipient's newest tracked invite/go-time DM,
+ * which is also where "Open my invite" on a call post sends them.
+ */
+export async function getAudiencePlayIntentReplyReference(
   playIntentId: string,
   userId: string,
 ) {

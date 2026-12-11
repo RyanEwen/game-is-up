@@ -47,6 +47,7 @@ export function GamesUpPostMock() {
               { label: 'Get started', style: 'primary' },
               { label: 'My games', style: 'secondary' },
               { label: 'My friends', style: 'secondary' },
+              { label: 'My messages', style: 'secondary' },
             ]}
           />
           <DiscordButtons

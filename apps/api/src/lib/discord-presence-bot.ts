@@ -104,6 +104,8 @@ import {
   handleCallChannelPostInteraction,
   isCallChannelPostCustomId,
 } from './discord-call-channel-posts.js'
+import { isDmJumpCustomId } from './discord-dm-jump-controls.js'
+import { handleDmJumpInteraction } from './discord-dm-jump.js'
 import { logger } from './logger.js'
 import { runInBackground } from './run-in-background.js'
 import {
@@ -1374,6 +1376,14 @@ export async function startDiscordPresenceBot() {
       void handleAccountHubInteraction(interaction).catch((error) => {
         logger.error('Discord account hub interaction failed', { error })
       })
+      return
+    }
+
+    if (interaction.isButton() && isDmJumpCustomId(interaction.customId)) {
+      runInBackground(
+        'Failed to link to a DM from a post',
+        handleDmJumpInteraction(interaction),
+      )
       return
     }
 

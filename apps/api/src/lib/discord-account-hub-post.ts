@@ -19,13 +19,14 @@ import {
 } from './discord-invite-links.js'
 import { panelButton, panelRow, panelView } from './discord-account-panel.js'
 import { buildOpenInAppButton } from './discord-dm-formatting.js'
+import { buildMyMessagesButton } from './discord-dm-jump-controls.js'
 
 /**
  * Bump when the post's buttons or layout change without its picture
  * changing, so the startup refresh still updates every server's post (it
  * skips posts whose picture file name is unchanged).
  */
-const gamesUpPostLayoutVersion = 'layout-4'
+const gamesUpPostLayoutVersion = 'layout-5'
 
 /**
  * The picture's file name, which carries a hash of its pixels and the layout
@@ -47,13 +48,15 @@ export function gamesUpPostImageFileName(image: GamesUpPostImage) {
  */
 function buildAccountHubPostRows() {
   return [
-    // Setup order: join, then games, then friends.
+    // Setup order: join, then games, then friends, then where calls arrive.
     panelRow(
       // One label for everyone (a shared post can't vary per viewer): new
       // people get the sign-in link, signed-up people their private panel.
       panelButton('open', 'join', 'Get started', [], ButtonStyle.Primary),
       panelButton('open', 'games', 'My games'),
       panelButton('open', 'friends', 'My friends'),
+      // The way back to the bot's DM, which Discord hides once it is read.
+      buildMyMessagesButton(),
     ),
     // Then the call itself, with the links last.
     panelRow(

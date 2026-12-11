@@ -385,7 +385,7 @@ function controls(view: CardMessage) {
   return JSON.stringify(controlsOf(view))
 }
 
-test('hub retains old composer entry and exposes all five named actions without personal data', () => {
+test('hub retains old composer entry and exposes all six named actions without personal data', () => {
   const payload = buildAccountHubPostPayload()
   const json = controls(payload)
   for (const label of [
@@ -393,10 +393,12 @@ test('hub retains old composer entry and exposes all five named actions without 
     'Send out a call to play',
     'My games',
     'My friends',
+    'My messages',
     'App',
   ])
     assert.ok(json.includes(label))
   assert.ok(json.includes('guild-ctp:open'))
+  assert.ok(json.includes('dm-jump:messages'))
   assert.ok(!JSON.stringify(payload).includes(owner))
   assert.ok(actionRowsOf(payload).every((row) => row.length <= 5))
 })
@@ -414,6 +416,7 @@ test('the post buttons follow setup order, coloured, with the links last', () =>
       ['Get started', ButtonStyle.Primary],
       ['My games', ButtonStyle.Secondary],
       ['My friends', ButtonStyle.Secondary],
+      ['My messages', ButtonStyle.Secondary],
     ],
     [
       ['Send out a call to play', ButtonStyle.Success],

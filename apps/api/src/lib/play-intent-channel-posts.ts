@@ -1,7 +1,8 @@
 /**
  * "Post in a channel": a host posts their call into a Discord channel, from the call's page or
  * from their summary DM. The post shows the call's card without player names
- * (`play-intent-public-card.ts`) and a "Join on Game's Up!" button to the call's share link.
+ * (`play-intent-public-card.ts`), a "Join on Game's Up!" button to the call's share link, and
+ * "Open my invite", which privately links each presser to their own invite (`discord-dm-jump.ts`).
  *
  * Invariants:
  * - Only the host can post, only into channels of their network servers where both they and the
@@ -33,6 +34,7 @@ import {
   isDiscordBotGatewayMode,
 } from './discord-bot-runtime.js'
 import { publishPlayIntentInvalidation } from './dashboard-events.js'
+import { buildOpenMyInviteButton } from './discord-dm-jump-controls.js'
 import { getSelectedDiscordServerIds } from './discord-servers.js'
 import { HttpError } from './http-error.js'
 import { logger } from './logger.js'
@@ -264,6 +266,8 @@ async function buildPostMessage(
           .setLabel("Join on Game's Up!")
           .setStyle(ButtonStyle.Link)
           .setURL(buildClientCallLinkUrl(state.shareToken)),
+        // Invited people answer in their DM, which Discord hides once read.
+        buildOpenMyInviteButton(call.id),
       ),
     ],
     allowedMentions: { parse: [] },

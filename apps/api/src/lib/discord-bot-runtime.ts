@@ -358,7 +358,7 @@ export async function fetchDiscordChannelMessages(options: {
 type DirectMessageChannelPreparer = (
   discordUserId: string,
   channelId: string,
-) => Promise<void>
+) => Promise<unknown>
 
 let prepareDirectMessageChannel: DirectMessageChannelPreparer | null = null
 

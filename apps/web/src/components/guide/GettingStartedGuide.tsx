@@ -453,6 +453,12 @@ export function GettingStartedGuide({
             messages you type to the bot aren&apos;t read or passed on, and the
             bot&apos;s reply to one offers <strong>Clean up</strong>.
           </Typography>
+          <Typography level="body-md">
+            Once you&apos;ve read it, Discord moves the DM out of the server
+            list and into Direct Messages. To get back to it from a server,
+            press <strong>My messages</strong> on the Game&apos;s Up! post, or{' '}
+            <strong>Open my invite</strong> on a call posted in a channel.
+          </Typography>
           <GuideLegend
             items={[
               {
