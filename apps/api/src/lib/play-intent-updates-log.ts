@@ -184,9 +184,23 @@ function extractTitleDecoration(title: string) {
 }
 
 /**
+ * The trailing "for your call to play" (or "in this call to play", "for the
+ * active call to play you are interested in", ...) that notification bodies
+ * end with. Inside a call's own update list it only repeats the obvious.
+ */
+const callReferenceSuffix =
+  / (?:in|for) (?:your |this |the )?(?:active )?call to play(?: you are interested in)?(?=\.$)/u
+
+/** A body as a list line says it: without the call reference it ends with. */
+function shortenForList(body: string) {
+  return body.replace(callReferenceSuffix, '')
+}
+
+/**
  * One update as a list line, in the updates box and the fallback log
  * message alike: its time in the recipient's timezone, then its emoji and
- * what happened ("Fri 7:05pm · ✅ Alex is interested in your call to play.").
+ * what happened, short ("Fri 7:05pm · ✅ Alex is interested."). The push for
+ * an update (`buildPlayIntentUpdateEventLine`) keeps the full sentence.
  * Plain text with no dashes, since both sit on messages that raise push
  * notifications.
  */
@@ -195,7 +209,7 @@ function formatUpdateLine(
   useMentions = false,
 ) {
   const decoration = extractTitleDecoration(entry.title)
-  const plainBody = entry.body.replace(/\s*\n\s*/gu, ' ').trim()
+  const plainBody = shortenForList(entry.body.replace(/\s*\n\s*/gu, ' ').trim())
   const body = useMentions ? mentionActor(plainBody, entry.actor) : plainBody
   const event = decoration ? `${decoration} ${body}` : body
   const timestampLabel = entry.timestampLabel?.trim()
@@ -266,7 +280,9 @@ export function buildPlayIntentUpdatesBoxValue(
 
 /**
  * An update as a message's text, which is what the push notification shows:
- * its emoji and what happened, with no time (the notification has its own).
+ * its emoji and full sentence, with no time (the notification has its own).
+ * Always plain names, never mentions, since some Discord apps show mention
+ * markup raw in notifications.
  */
 export function buildPlayIntentUpdateEventLine(
   entry: PlayIntentUpdatesLogEntry,

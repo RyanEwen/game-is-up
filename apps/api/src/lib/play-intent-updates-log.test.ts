@@ -28,8 +28,8 @@ test('log content lists entries newest first as plain lines: time, then the titl
     [
       '📣 Updates — Friday Night Helldivers',
       [
-        'Fri 7:20pm · ⏰ Sam is interested but running late for your call to play.',
-        'Fri 7:05pm · ✅ Alex is interested in your call to play.',
+        'Fri 7:20pm · ⏰ Sam is interested but running late.',
+        'Fri 7:05pm · ✅ Alex is interested.',
       ].join('\n'),
     ].join('\n\n'),
   )
@@ -61,10 +61,7 @@ test('log entries without a title emoji render the body alone', () => {
     ],
   })
 
-  assert.match(
-    content,
-    /\n\nRyan just launched Helldivers 2 for this call to play\.$/,
-  )
+  assert.match(content, /\n\nRyan just launched Helldivers 2\.$/)
 })
 
 test('log content never contains Discord mention or subtext markup', () => {

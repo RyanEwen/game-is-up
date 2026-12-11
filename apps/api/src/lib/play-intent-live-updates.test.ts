@@ -76,7 +76,7 @@ test('the Updates list mentions whoever caused each update, unless asked for pla
   assert.equal(
     buildPlayIntentUpdatesBoxValue([answered, renamed, noDiscord]),
     [
-      'Tue 7:12pm · ✅ <@1234> is interested in your call to play.',
+      'Tue 7:12pm · ✅ <@1234> is interested.',
       // A name changed since, or no Discord account: the line stays as written.
       'Tue 7:10pm · ✅ Old Name is in.',
       'Tue 7:05pm · ✅ Alex is in.',
@@ -84,7 +84,7 @@ test('the Updates list mentions whoever caused each update, unless asked for pla
   )
   assert.equal(
     buildPlayIntentUpdatesBoxValue([answered], { useMentions: false }),
-    'Tue 7:12pm · ✅ Sam is interested in your call to play.',
+    'Tue 7:12pm · ✅ Sam is interested.',
   )
 })
 
@@ -105,6 +105,36 @@ test('a long log is trimmed to one embed field, counting the rest', () => {
   assert.ok(value.length <= 1024)
   assert.match(value, /\.\.\.and \d+ earlier$/)
   assert.ok(value.startsWith('Tue 7:12pm · ✅ Player number 0'))
+})
+
+test('list lines drop the call reference that notifications keep', () => {
+  const late = {
+    ...entry(
+      '⏰ Another player is running late',
+      'Sam is interested but about 15 minutes late for this call to play.',
+      'Tue 7:30pm',
+    ),
+    actor: { displayName: 'Sam', discordUserId: '1234' },
+  }
+  const launched = entry(
+    '🎮 Someone launched the game',
+    'Ryan just launched Helldivers 2 for the active call to play you are interested in.',
+    'Tue 7:48pm',
+  )
+
+  assert.equal(
+    buildPlayIntentUpdatesBoxValue([late, launched]),
+    [
+      'Tue 7:30pm · ⏰ <@1234> is interested but about 15 minutes late.',
+      'Tue 7:48pm · 🎮 Ryan just launched Helldivers 2.',
+    ].join('\n'),
+  )
+  // The push keeps the full sentence, with the plain name: some Discord
+  // apps show mention markup raw in notifications.
+  assert.equal(
+    buildPlayIntentUpdateEventLine(late),
+    '⏰ Sam is interested but about 15 minutes late for this call to play.',
+  )
 })
 
 test("the event line is just the update's emoji and what happened", () => {
