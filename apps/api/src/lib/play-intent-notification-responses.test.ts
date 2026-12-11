@@ -69,7 +69,7 @@ for (const responseChoice of [
     )
 
     assert.ok(voiceChannelField)
-    assert.match(voiceChannelField?.value ?? '', /Status: Active/)
+    assert.doesNotMatch(voiceChannelField?.value ?? '', /Status:/)
     assert.match(voiceChannelField?.value ?? '', /Text channel:/)
     assert.match(
       voiceChannelField?.value ?? '',
@@ -152,7 +152,7 @@ test('creator summary DMs keep the temporary Discord invite URL out of the summa
   )
 
   assert.ok(voiceChannelField)
-  assert.match(voiceChannelField?.value ?? '', /Status: Active/)
+  assert.doesNotMatch(voiceChannelField?.value ?? '', /Status:/)
   assert.match(voiceChannelField?.value ?? '', /Text channel:/)
   assert.match(voiceChannelField?.value ?? '', /Voice channel:/)
   assert.match(
@@ -201,8 +201,8 @@ test("beside the image, the host's summary gives the temporary channels buttons 
     ),
   )
 
-  assert.ok(names.includes('Status'))
-  assert.ok(names.includes('Invite link'))
+  assert.ok(!names.includes('Status'))
+  assert.ok(names.includes('Voice channel invite'))
   assert.ok(!names.includes('Text channel'))
   assert.ok(!names.includes('Voice channel'))
   // The channels follow the host's action, with Open in App last.
@@ -784,7 +784,7 @@ test("beside the image, a temporary space's channels are left to the buttons and
     .flatMap((embed) => embed.toJSON().fields ?? [])
     .map((field) => field.name)
 
-  assert.ok(names.includes('Invite link'))
+  assert.ok(names.includes('Voice channel invite'))
   assert.ok(!names.includes('Text channel'))
   assert.ok(!names.includes('Voice channel'))
 })

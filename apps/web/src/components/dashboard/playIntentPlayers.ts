@@ -2,6 +2,11 @@
  * The people a call reaches and their answers, shared by the call page's
  * player grid and its summary line.
  */
+import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
+import HourglassEmptyRoundedIcon from '@mui/icons-material/HourglassEmptyRounded'
+import ScheduleRoundedIcon from '@mui/icons-material/ScheduleRounded'
+
 /** One person and their answer to the call. */
 export type PlayIntentPlayer = {
   id: string
@@ -11,11 +16,20 @@ export type PlayIntentPlayer = {
   runningLateMinutes?: number | null
 }
 
+/**
+ * How each answer is named and coloured. The player grid draws it as the
+ * pill's tint and a round mark (`icon` on a solid disc), as the call card
+ * does; `label` is the mark's accessible name and the summary's wording.
+ */
 export const playIntentPlayerStatusStyles = {
-  interested: { label: 'Interested', color: 'success' },
-  late: { label: 'Late', color: 'warning' },
-  pass: { label: "Can't make it", color: 'danger' },
-  waiting: { label: 'Waiting', color: 'neutral' },
+  interested: { label: 'Interested', color: 'success', icon: CheckRoundedIcon },
+  late: { label: 'Late', color: 'warning', icon: ScheduleRoundedIcon },
+  pass: { label: "Can't make it", color: 'danger', icon: CloseRoundedIcon },
+  waiting: {
+    label: 'Waiting',
+    color: 'neutral',
+    icon: HourglassEmptyRoundedIcon,
+  },
 } as const
 
 /** Answered people first, in the card's order, then those still waiting. */

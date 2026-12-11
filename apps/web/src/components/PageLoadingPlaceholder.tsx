@@ -3,6 +3,8 @@
  * place of a page whose content is not known yet (a lazily loaded view, or a page waiting to learn
  * whether the visitor is signed in). It announces itself to assistive tech as one busy status.
  */
+// React in scope: the root test runner compiles .tsx with the classic JSX transform.
+import React from 'react'
 import { Card, Skeleton, Stack } from '@mui/joy'
 
 export function PageLoadingPlaceholder({

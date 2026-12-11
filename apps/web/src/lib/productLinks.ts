@@ -16,6 +16,11 @@ export const productLinks = {
   thirdPartyNotices: '/THIRD-PARTY-NOTICES.txt',
   /** The public privacy policy (pages/PrivacyPage.tsx), linked from the footer and About. */
   privacyPolicy: '/privacy' as string | null,
+  /**
+   * The public terms of service (pages/TermsPage.tsx), linked from the footer
+   * and About, and set in the Discord developer portal for app verification.
+   */
+  termsOfService: '/terms',
   /** The public setup guide for Discord server admins (pages/ServerSetupGuidePage.tsx). */
   serverSetupGuide: '/server-setup',
   /** The public member guide with pictures (pages/GettingStartedPage.tsx). */

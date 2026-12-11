@@ -22,6 +22,7 @@ import {
   rasterizeCardImage,
   withTimeout,
 } from './card-image-render.js'
+import { bundledCardImages } from './card-image-elements.js'
 import { getCachedMediaForSourceUrl } from './game-media.js'
 import { logger } from './logger.js'
 
@@ -48,7 +49,7 @@ function imageUrlsIn(model: CallCardModel) {
     ...(model.games ?? []).map((game) => game.coverUrl),
     ...(model.audience?.players ?? []).map((player) => player.avatarUrl),
     model.voicePlace?.serverIconUrl,
-  ].filter((url): url is string => Boolean(url))
+  ].filter((url): url is string => Boolean(url) && !bundledCardImages.has(url!))
 }
 
 /**
@@ -80,7 +81,14 @@ async function loadImages(model: CallCardModel) {
     }),
   )
 
-  return (url: string | null) => (url ? (loaded.get(url) ?? null) : null)
+  return (url: string | null) => {
+    if (!url) {
+      return null
+    }
+
+    // The cards' own pictures need no loading.
+    return bundledCardImages.has(url) ? url : (loaded.get(url) ?? null)
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -37,6 +37,10 @@ const GettingStartedPage = lazy(async () => {
   const module = await import('./pages/GettingStartedPage')
   return { default: module.GettingStartedPage }
 })
+const TermsPage = lazy(async () => {
+  const module = await import('./pages/TermsPage')
+  return { default: module.TermsPage }
+})
 const PrivacyPage = lazy(async () => {
   const module = await import('./pages/PrivacyPage')
   return { default: module.PrivacyPage }
@@ -113,6 +117,14 @@ export default function App() {
         element={
           <PublicRouteSuspense>
             <PrivacyPage />
+          </PublicRouteSuspense>
+        }
+      />
+      <Route
+        path="/terms"
+        element={
+          <PublicRouteSuspense>
+            <TermsPage />
           </PublicRouteSuspense>
         }
       />

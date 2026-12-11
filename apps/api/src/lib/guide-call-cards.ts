@@ -19,6 +19,7 @@ import {
   composerStepLabels,
 } from './discord-ctp-composer-steps.js'
 import type { DiscordCtpComposerStep } from '../generated/prisma/enums.js'
+import { gamesUpServerIconDataUri } from './card-image-elements.js'
 
 const steamCover = (appId: number) =>
   `https://cdn.cloudflare.steamstatic.com/steam/apps/${appId}/header.jpg`
@@ -95,8 +96,12 @@ const posted: CallCardModel = {
   note,
   when,
   voice: 'Temporary voice channel',
-  // Named without an icon: guide samples use no real server's picture.
-  voicePlace: { serverName: "Game's Up!", serverIconUrl: null },
+  // The temporary channel lives in the Game's Up! server, shown with its
+  // icon as real cards show it (drawn locally, not fetched).
+  voicePlace: {
+    serverName: "Game's Up!",
+    serverIconUrl: gamesUpServerIconDataUri,
+  },
   games: [games.helldivers, games.deepRock, games.baldursGate],
   audience: { summary: answeredSummary, players: answeredPlayers },
   steps: null,

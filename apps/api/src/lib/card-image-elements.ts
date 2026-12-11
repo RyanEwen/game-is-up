@@ -36,12 +36,34 @@ export const cardImageIconPaths = {
   check: 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z',
   plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
   clock: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 11h-5v-2h3V6h2z',
+  close:
+    'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
+  hourglass:
+    'M6 2v6h.01L6 8.01 10 12l-4 4 .01.01H6V22h12v-5.99h-.01L18 16l-4-4 4-3.99-.01-.01H18V2H6zm10 14.5V20H8v-3.5l4-4 4 4zm-4-5-4-4V4h8v3.5l-4 4z',
   stop: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4 14H8V8h8z',
   refresh:
     'M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z',
   people:
     'M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0c-.3 0-.6 0-1 .1 1.2.8 2 2 2 3.4V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z',
 }
+
+/**
+ * The Game's Up! server's icon (assets/brand/extras/discord-server-icon.svg:
+ * the brand bubble holding a speaker), drawn here so the guide's sample cards
+ * can show it without fetching the live icon. Keep it in step with that file.
+ */
+export const gamesUpServerIconDataUri = `data:image/svg+xml;base64,${Buffer.from(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#17181D"/><g transform="translate(51.2 51.2) scale(0.8)"><path d="M179 320 L179 431 L282 320 Z" fill="#F7B733"/><rect x="60" y="72" width="392" height="269" rx="60" fill="#17181D" stroke="#F7B733" stroke-width="21"/><g transform="translate(148 98) scale(9)"><path d="${cardImageIconPaths.speaker}" fill="#F7B733"/></g></g></svg>`,
+).toString('base64')}`
+
+/**
+ * Pictures the cards carry themselves rather than load from a media source.
+ * Only these exact data URIs are drawn as they are, so a stored URL can never
+ * smuggle its own image data into a card.
+ */
+export const bundledCardImages: ReadonlySet<string> = new Set([
+  gamesUpServerIconDataUri,
+])
 
 // ---------------------------------------------------------------------------
 // Element helpers

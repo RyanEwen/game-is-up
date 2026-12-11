@@ -15,6 +15,7 @@ import {
   DocumentSection as Section,
   PublicDocumentPage,
 } from '../components/PublicDocumentPage'
+import { productLinks } from '../lib/productLinks'
 
 /** The contact for privacy questions and deletion requests (the company address, D-017). */
 const contactEmail = 'contact@dynamic-solutions.ca'
@@ -227,7 +228,9 @@ export function PrivacyPage() {
 
       <Section title="Contact">
         <Typography level="body-md">
-          Questions about privacy or your data: {contactLink}.
+          Questions about privacy or your data: {contactLink}. Using Game&apos;s
+          Up! is also covered by our{' '}
+          <Link href={productLinks.termsOfService}>terms of service</Link>.
         </Typography>
       </Section>
     </PublicDocumentPage>

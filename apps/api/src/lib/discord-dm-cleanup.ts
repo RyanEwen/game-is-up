@@ -418,7 +418,7 @@ function buildArchivedCreatorDetailLines(
     }
 
     if (discordSpace.inviteUrl) {
-      lines.push(`Invite link: ${discordSpace.inviteUrl}`)
+      lines.push(`Voice channel invite: ${discordSpace.inviteUrl}`)
     }
   }
 

@@ -27,7 +27,7 @@ import {
   Skeleton,
   Typography,
 } from '@mui/joy'
-import { productLinks } from '../../lib/productLinks'
+import { useGettingStartedGuideLink } from '../guide/useGettingStartedGuideLink'
 
 /** What the top bar needs to know about the session and how to change it. */
 export type AccountMenuProps = {
@@ -56,6 +56,8 @@ export function AccountMenu({
   onOpenAccount,
 }: AccountMenuProps) {
   const user = session?.authenticated ? session.user : null
+  // Opens the guide dialog; Ctrl or middle click still opens the page.
+  const guideLink = useGettingStartedGuideLink()
 
   // Still checking: hold the space without suggesting a sign-in.
   if (!user && isSessionChecking) {
@@ -122,12 +124,7 @@ export function AccountMenu({
           </ListItemDecorator>
           Your account
         </MenuItem>
-        <MenuItem
-          component="a"
-          href={productLinks.gettingStartedGuide}
-          target="_blank"
-          rel="noreferrer"
-        >
+        <MenuItem component="a" {...guideLink}>
           <ListItemDecorator>
             <MenuBookRoundedIcon fontSize="small" />
           </ListItemDecorator>

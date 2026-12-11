@@ -36,6 +36,7 @@ import {
   PlayIntentScope,
 } from '../generated/prisma/client.js'
 import { renderCallCardImage } from './call-card-render.js'
+import { gamesUpServerIconDataUri } from './card-image-elements.js'
 import { buildDmWelcomePayload } from './discord-dm-welcome.js'
 import type { CallCardModel } from './call-card-model.js'
 import {
@@ -242,7 +243,7 @@ function buildCallCard(options: {
     recipients,
     simulatorTimeZone,
     options.temporarySpace
-      ? { serverName: "Game's Up!", serverIconUrl: null }
+      ? { serverName: "Game's Up!", serverIconUrl: gamesUpServerIconDataUri }
       : null,
   )
 }

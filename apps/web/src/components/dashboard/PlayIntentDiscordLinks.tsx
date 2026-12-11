@@ -183,7 +183,7 @@ export function PlayIntentDiscordLinks({
         ) : null}
         {space?.inviteUrl ? (
           <LinkRow
-            label="Invite link"
+            label="Voice channel invite"
             name={space.inviteUrl.replace(/^https?:\/\//, '')}
             detail="Share it to give someone access to these channels"
             action={<CopyButton value={space.inviteUrl} disabled={deleted} />}

@@ -1,10 +1,13 @@
 /**
- * Everyone a call reaches, as on the call card: one pill per person with
- * their answer (Interested, Late, Can't make it, Waiting), answered people
- * first. A person the viewer can befriend opens the usual friend menu from
- * their name.
+ * Everyone a call reaches, as on the call card: one pill per person, tinted
+ * for their answer and ending in a round mark (a tick for interested, a clock
+ * for late, a cross for can't make it, an hourglass on a dashed pill for
+ * waiting), answered people first, so who is coming stands out at a glance.
+ * The mark's shape tells the answers apart without colour, and it carries the
+ * answer as its accessible name. A person the viewer can befriend opens the
+ * usual friend menu from their name.
  */
-import { Avatar, Box, Chip, Sheet, Typography } from '@mui/joy'
+import { Avatar, Box, Sheet, Typography } from '@mui/joy'
 import type { DiscoveryPerson } from '@game-is-up/shared'
 import { FriendActionPopover } from './FriendActionPopover'
 import type { FriendTarget } from './types'
@@ -48,11 +51,15 @@ export function PlayIntentPlayerGrid({
       {sorted.map((player) => {
         const person = discoveryPeopleById.get(player.id)
         const style = statusStyles[player.status]
-        const badge =
-          // Short, like the call card, so the name keeps its room.
+        const StatusIcon = style.icon
+        const isOut = player.status === 'pass'
+        const isWaiting = player.status === 'waiting'
+        // A late player's minutes sit beside the clock, as on the call card.
+        const lateMinutes =
           player.status === 'late' && player.runningLateMinutes
-            ? `Late ${player.runningLateMinutes} min`
-            : style.label
+            ? player.runningLateMinutes
+            : null
+        const answer = lateMinutes ? `Late ${lateMinutes} min` : style.label
 
         return (
           <Sheet
@@ -67,10 +74,34 @@ export function PlayIntentPlayerGrid({
               pl: 0.75,
               pr: 1,
               borderRadius: '999px',
-              bgcolor: 'background.level1',
+              border: '1.5px solid',
+              ...(isWaiting
+                ? {
+                    bgcolor: 'background.level1',
+                    borderStyle: 'dashed',
+                    borderColor: 'neutral.outlinedBorder',
+                  }
+                : {
+                    // Light tints like the call card's, from the theme's
+                    // colour, so the mark and the name stay the loudest part.
+                    bgcolor: `rgba(var(--joy-palette-${style.color}-mainChannel) / 0.16)`,
+                    borderColor: `rgba(var(--joy-palette-${style.color}-mainChannel) / 0.55)`,
+                  }),
             }}
           >
-            <Box sx={{ flex: 1, minWidth: 0, overflow: 'hidden' }}>
+            {/* Someone who can't make it fades back and is struck through. */}
+            <Box
+              sx={{
+                flex: 1,
+                minWidth: 0,
+                overflow: 'hidden',
+                opacity: isOut ? 0.7 : 1,
+                // The name only: an avatar's fallback letter stays clean.
+                '& .MuiTypography-root': {
+                  textDecoration: isOut ? 'line-through' : 'none',
+                },
+              }}
+            >
               {person ? (
                 <FriendActionPopover
                   target={{
@@ -100,14 +131,38 @@ export function PlayIntentPlayerGrid({
                 </Box>
               )}
             </Box>
-            <Chip
-              size="sm"
-              variant="soft"
-              color={style.color}
-              sx={{ flexShrink: 0 }}
+            {lateMinutes ? (
+              <Typography
+                level="body-xs"
+                aria-hidden
+                sx={{ flexShrink: 0, fontWeight: 'lg', color: 'warning.400' }}
+              >
+                {lateMinutes}m
+              </Typography>
+            ) : null}
+            <Box
+              role="img"
+              aria-label={answer}
+              title={answer}
+              sx={{
+                width: 24,
+                height: 24,
+                flexShrink: 0,
+                borderRadius: '50%',
+                display: 'grid',
+                placeItems: 'center',
+                bgcolor: isWaiting
+                  ? 'neutral.softActiveBg'
+                  : `${style.color}.solidBg`,
+                color: isWaiting
+                  ? 'neutral.softColor'
+                  : `${style.color}.solidColor`,
+                // Material icons take no sx here; the disc sizes them.
+                '& svg': { fontSize: 16 },
+              }}
             >
-              {badge}
-            </Chip>
+              <StatusIcon />
+            </Box>
           </Sheet>
         )
       })}

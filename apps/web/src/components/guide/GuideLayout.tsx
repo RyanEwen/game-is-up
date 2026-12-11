@@ -282,6 +282,28 @@ export function GuideStepPicker({
 const pinAfterSwitchMs = 2500
 
 /**
+ * The nearest ancestor that scrolls `element` vertically, or the window when
+ * none does: the guide scrolls the page on /getting-started and its own body
+ * inside the dashboard's guide dialog.
+ */
+function findScrollContainer(element: HTMLElement): HTMLElement | Window {
+  for (
+    let parent = element.parentElement;
+    parent;
+    parent = parent.parentElement
+  ) {
+    const { overflowY } = window.getComputedStyle(parent)
+    const scrolls = overflowY === 'auto' || overflowY === 'scroll'
+
+    if (scrolls && parent.scrollHeight > parent.clientHeight) {
+      return parent
+    }
+  }
+
+  return window
+}
+
+/**
  * Keep `anchor` at its current place on screen while the page around it
  * changes height: checked every frame (cheap: one measurement) until
  * `pinAfterSwitchMs` passes or the reader scrolls themselves. Every frame,
@@ -289,6 +311,7 @@ const pinAfterSwitchMs = 2500
  * grow by the same amount, leaving the page's height unchanged.
  */
 function keepInPlace(anchor: HTMLElement) {
+  const scroller = findScrollContainer(anchor)
   const target = anchor.getBoundingClientRect().top
   const until = performance.now() + pinAfterSwitchMs
   let frame = 0
@@ -310,7 +333,7 @@ function keepInPlace(anchor: HTMLElement) {
 
     const drift = anchor.getBoundingClientRect().top - target
     if (Math.abs(drift) >= 1) {
-      window.scrollBy(0, drift)
+      scroller.scrollBy(0, drift)
     }
 
     if (now < until) {

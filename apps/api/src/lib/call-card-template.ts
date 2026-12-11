@@ -12,7 +12,6 @@
  * It leaves out the "wants to play" host row, since only the host sees it.
  */
 import {
-  callCardStatusLabels,
   callCardStatusOrder,
   type CallCardModel,
   type CallCardPlayer,
@@ -48,12 +47,52 @@ export const callCardMaximumListedPlayers = 8
 const maximumListedPlayers = callCardMaximumListedPlayers
 const maximumVisibleGames = 3
 
-const badgeColors: Record<CallCardPlayerStatus, { fg: string; bg: string }> = {
-  interested: { fg: '#4ade80', bg: 'rgba(74,222,128,0.16)' },
-  'running-late': { fg: '#ffb254', bg: 'rgba(253,156,38,0.16)' },
-  waiting: { fg: '#b6b8c2', bg: 'rgba(182,184,194,0.12)' },
-  'cant-make-it': { fg: '#ff8a8a', bg: 'rgba(239,68,68,0.14)' },
-  invited: { fg: '#b6b8c2', bg: 'rgba(182,184,194,0.12)' },
+/**
+ * How each answer looks on a player's chip: the chip's fill and outline, the
+ * name's colour, and the round answer mark at the chip's end (its icon on a
+ * solid disc). The mark's shape, not only its colour, tells the answers
+ * apart, so they read for colour-blind players too. Before posting
+ * (`invited`) every chip would say the same thing, so it has no mark.
+ */
+const chipLooks: Record<
+  CallCardPlayerStatus,
+  {
+    fill: string
+    border: string
+    name: string
+    mark: { icon: string; fg: string; bg: string } | null
+  }
+> = {
+  interested: {
+    fill: 'rgba(74,222,128,0.16)',
+    border: '3px solid rgba(74,222,128,0.55)',
+    name: '#e9fbef',
+    mark: { icon: iconPaths.check, fg: '#052e14', bg: '#4ade80' },
+  },
+  'running-late': {
+    fill: 'rgba(253,156,38,0.16)',
+    border: '3px solid rgba(253,156,38,0.55)',
+    name: '#fff1dd',
+    mark: { icon: iconPaths.clock, fg: '#2b1700', bg: '#fd9c26' },
+  },
+  waiting: {
+    fill: '#2d2e3c',
+    border: '3px dashed #5b5d6b',
+    name: '#c9cad3',
+    mark: { icon: iconPaths.hourglass, fg: '#d0d1da', bg: '#454756' },
+  },
+  'cant-make-it': {
+    fill: 'rgba(239,68,68,0.14)',
+    border: '3px solid rgba(239,68,68,0.5)',
+    name: '#ff9d9d',
+    mark: { icon: iconPaths.close, fg: '#2a0606', bg: '#ef4444' },
+  },
+  invited: {
+    fill: colors.chip,
+    border: '3px solid transparent',
+    name: colors.text,
+    mark: null,
+  },
 }
 
 /** A round avatar, or the name's first letter on a tinted disc when there is no image. */
@@ -804,15 +843,18 @@ function gamesSection(
 const chipWidth = Math.floor((contentWidth - 20) / 2)
 const chipHeight = 84
 
+/**
+ * One player: avatar, name and the answer mark, on a chip tinted for the
+ * answer so who is coming stands out at a glance. A late player's minutes,
+ * when given, sit beside the mark ("15m"), since the clock alone loses them.
+ */
 function playerChip(player: CallCardPlayer, images: CallCardImageLookup) {
-  const colorsForStatus = badgeColors[player.status]
-  // Before posting every chip would say the same thing, which the heading says once.
-  const badge =
-    player.status === 'invited'
-      ? null
-      : player.status === 'running-late' && player.runningLateMinutes != null
-        ? `Late ${player.runningLateMinutes} min`
-        : callCardStatusLabels[player.status]
+  const look = chipLooks[player.status]
+  const isOut = player.status === 'cant-make-it'
+  const lateMinutes =
+    player.status === 'running-late' && player.runningLateMinutes
+      ? `${player.runningLateMinutes}m`
+      : null
 
   return box(
     {
@@ -821,37 +863,53 @@ function playerChip(player: CallCardPlayer, images: CallCardImageLookup) {
       boxSizing: 'border-box',
       alignItems: 'center',
       gap: 16,
-      padding: '0 18px 0 12px',
+      padding: '0 12px 0 10px',
       borderRadius: 42,
-      backgroundColor: colors.chip,
-      opacity: player.status === 'cant-make-it' ? 0.6 : 1,
+      backgroundColor: look.fill,
+      border: look.border,
     },
-    avatar(images(player.avatarUrl), player.name, 60),
+    // Someone who can't make it fades back, behind those who are coming.
+    box(
+      { opacity: isOut ? 0.6 : 1, flexShrink: 0 },
+      avatar(images(player.avatarUrl), player.name, 58),
+    ),
     box(
       {
         flexGrow: 1,
         flexShrink: 1,
         fontSize: 34,
         fontWeight: 600,
-        color: colors.text,
+        color: look.name,
         whiteSpace: 'nowrap',
         overflow: 'hidden',
         textOverflow: 'ellipsis',
+        textDecoration: isOut ? 'line-through' : 'none',
       },
       player.name,
     ),
-    badge
+    lateMinutes
       ? box(
           {
             flexShrink: 0,
-            padding: '6px 16px',
-            borderRadius: 20,
             fontSize: 28,
-            fontWeight: 600,
-            color: colorsForStatus.fg,
-            backgroundColor: colorsForStatus.bg,
+            fontWeight: 700,
+            color: chipLooks['running-late'].mark?.bg ?? colors.text,
           },
-          badge,
+          lateMinutes,
+        )
+      : null,
+    look.mark
+      ? box(
+          {
+            width: 48,
+            height: 48,
+            flexShrink: 0,
+            borderRadius: 24,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: look.mark.bg,
+          },
+          icon(look.mark.icon, look.mark.fg, 32),
         )
       : null,
   )

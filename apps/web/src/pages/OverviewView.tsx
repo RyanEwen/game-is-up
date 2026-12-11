@@ -38,10 +38,9 @@ import {
 import { useDashboardContext } from '../contexts/useDashboardContext'
 import {
   gettingStartedAnchors,
-  gettingStartedStepUrl,
   type GettingStartedAnchor,
 } from '../lib/guideLinks'
-import { productLinks } from '../lib/productLinks'
+import { useGettingStartedGuideLink } from '../components/guide/useGettingStartedGuideLink'
 import type { Notice } from '../components/dashboard/types'
 
 type DiscoveryServer = DiscordServerPreferencesResponse['servers'][number]
@@ -246,6 +245,7 @@ function QuickStartStepCard({
   scrollToId?: string
   guideAnchor: GettingStartedAnchor
 }) {
+  const guideLink = useGettingStartedGuideLink(guideAnchor)
   const linkSx = {
     color: 'primary.200',
     textDecoration: 'none',
@@ -308,9 +308,7 @@ function QuickStartStepCard({
             ) : null}
             <Typography
               component="a"
-              href={gettingStartedStepUrl(guideAnchor)}
-              target="_blank"
-              rel="noreferrer"
+              {...guideLink}
               level="body-xs"
               sx={linkSx}
             >
@@ -1033,6 +1031,7 @@ function OverviewViewContent({
     onInstall: () => void | Promise<void>
   }
 }) {
+  const fullGuideLink = useGettingStartedGuideLink()
   if (error) {
     return <DashboardApiIssueCard error={error} />
   }
@@ -1109,9 +1108,7 @@ function OverviewViewContent({
               New here?{' '}
               <Typography
                 component="a"
-                href={productLinks.gettingStartedGuide}
-                target="_blank"
-                rel="noreferrer"
+                {...fullGuideLink}
                 sx={{ color: 'primary.200' }}
               >
                 Read the full guide with pictures

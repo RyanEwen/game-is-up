@@ -13,7 +13,7 @@ UI conventions (look, theming, dialogs, empty states, icons, PWA install) are in
 
 ## Guides
 
-The player guide (`src/pages/GettingStartedPage.tsx`, `/getting-started`) and the admin guide (`src/pages/ServerSetupGuidePage.tsx`, `/server-setup`) describe the app and the bot with drawings, not screenshots, so nothing breaks when they go stale; they just quietly lie. Treat them as part of any user-visible change:
+The player guide (content in `src/components/guide/GettingStartedGuide.tsx`, shown at `/getting-started` by `src/pages/GettingStartedPage.tsx` and in the dashboard's guide dialog) and the admin guide (`src/pages/ServerSetupGuidePage.tsx`, `/server-setup`) describe the app and the bot with drawings, not screenshots, so nothing breaks when they go stale; they just quietly lie. Treat them as part of any user-visible change:
 
 - A change to a dashboard page's layout, headings, filters, buttons or wording updates its drawing in `src/components/guide/AppMock.tsx`. The drawn tab bar reads `dashboardTabLabels`, so tab order and names follow on their own.
 - A change to a bot surface (a panel, the Game's Up! post, an invite, the composer, a reply) updates its drawing in `src/components/guide/GuideMockups.tsx`, and a call card change updates the samples in `apps/api/src/lib/guide-call-cards.ts`.

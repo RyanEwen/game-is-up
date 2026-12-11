@@ -972,7 +972,7 @@ function buildDiscordEmbedFields(fields: DiscordEmbedFieldInput[]) {
 
 /** Plain names for the link lines when they become their own fields. */
 const linkFieldNames: Record<string, string> = {
-  'Invite link (shareable)': 'Invite link',
+  'Invite link (shareable)': 'Voice channel invite',
   'Temporary Discord channel': 'Temporary channel',
 }
 
@@ -1145,7 +1145,10 @@ function buildRecipientVoiceChannelValue(
   return (
     [
       discordSpace
-        ? `Status: ${formatDiscordSpaceStatusLabel(discordSpace.status.toUpperCase() as 'ACTIVE' | 'RETAINED' | 'DELETE_REQUESTED')}`
+        ? buildDiscordSpaceStatusLine(
+            discordSpace.status.toUpperCase() as
+              'ACTIVE' | 'RETAINED' | 'DELETE_REQUESTED',
+          )
         : null,
       discordSpace && !discordSpace.recipientInServer
         ? buildRecipientDiscordSpacePendingAccessLine()
@@ -2133,6 +2136,21 @@ function formatDiscordSpaceStatusLabel(
   }
 }
 
+/**
+ * The space's "Status: ..." line for a DM embed, or null while it is active:
+ * an active space is the normal case and the line only added noise, so it
+ * appears only for the states worth noticing (retained, deleting, failed).
+ */
+function buildDiscordSpaceStatusLine(
+  status: Parameters<typeof formatDiscordSpaceStatusLabel>[0],
+) {
+  if (status === 'ACTIVE') {
+    return null
+  }
+
+  return `Status: ${formatDiscordSpaceStatusLabel(status)}`
+}
+
 function buildCreatorDiscordSpaceSummary(
   snapshot: CreatorPlayIntentSummarySnapshot,
 ) {
@@ -2141,7 +2159,7 @@ function buildCreatorDiscordSpaceSummary(
   }
 
   return [
-    `Status: ${formatDiscordSpaceStatusLabel(snapshot.discordSpace.status)}`,
+    buildDiscordSpaceStatusLine(snapshot.discordSpace.status),
     snapshot.discordSpace.textChannelUrl
       ? `Text channel: ${snapshot.discordSpace.textChannelUrl}`
       : snapshot.discordSpace.textChannelName

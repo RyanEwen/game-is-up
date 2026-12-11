@@ -31,6 +31,7 @@ export function AboutDialog({
   const links = [
     { label: 'Source code', href: productLinks.sourceCode },
     { label: 'Privacy policy', href: productLinks.privacyPolicy },
+    { label: 'Terms of service', href: productLinks.termsOfService },
     { label: 'Getting started guide', href: productLinks.gettingStartedGuide },
     { label: 'Server setup guide', href: productLinks.serverSetupGuide },
     { label: 'Support', href: productLinks.support },
