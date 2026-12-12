@@ -11,6 +11,7 @@ import {
   sweepScheduledPlayIntentCreatorCheckIns,
 } from './play-intent-notification-responses.js'
 import {
+  resyncActivePlayIntentDiscordSpaceAccess,
   sweepBackfillLegacyPlayIntentDiscordSpaces,
   sweepBackfillMissingPlayIntentDiscordSpaceDeleteAfter,
   sweepDeleteDuePlayIntentDiscordSpaces,
@@ -108,6 +109,8 @@ async function runCleanupSweep() {
     await sweepDeleteDuePlayIntentDiscordSpaces()
 
     if (!trackedDiscordDmRefreshCompleted) {
+      // First, so the refreshed messages show the right channel buttons.
+      await resyncActivePlayIntentDiscordSpaceAccess()
       await refreshTrackedPlayIntentNotificationDirectMessages()
       await refreshTrackedDiscordAutoPlayPromptDirectMessages()
       await refreshTrackedCreatorPlayIntentSummaryMessages()

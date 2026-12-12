@@ -86,6 +86,11 @@ import {
   getPlayIntentDiscordSpaceRecipientContexts,
   provisionPlayIntentDiscordSpaceByPlayIntentId,
 } from './play-intent-discord-spaces.js'
+import {
+  minimumPlayIntentDurationMinutes,
+  resolvePlayIntentWindow,
+} from './play-intent-window.js'
+import { PlayIntentValidationError } from './play-intent-validation-error.js'
 import { prisma } from './prisma.js'
 import { createShareToken } from './play-intent-share-links.js'
 import { buildClientCallLinkUrl } from './play-intent-urls.js'
@@ -100,10 +105,8 @@ import {
   formatPlayIntentWindowLabel,
 } from './play-intent-time-format.js'
 
-export class PlayIntentValidationError extends Error {}
-
-export const minimumPlayIntentDurationMinutes = 15
-const maximumPlayIntentDurationMinutes = 24 * 60
+// Kept here for existing callers; each has its own module.
+export { PlayIntentValidationError, minimumPlayIntentDurationMinutes }
 
 const activePlayIntentInclude = {
   games: {
@@ -369,18 +372,23 @@ export function buildPlayIntentNotificationCopy(
   const titleTimingSuffix = isScheduled
     ? ` at ${formatPlayIntentTimeLabel(startsAt, recipientTimezoneId)}`
     : ' (right now!)'
+  const endsAt = new Date(startsAt.getTime() + durationMinutes * 60 * 1000)
   const windowLabel = formatPlayIntentWindowLabel(
     startsAt,
-    new Date(startsAt.getTime() + durationMinutes * 60 * 1000),
+    endsAt,
     recipientTimezoneId,
   )
+  // Someone can be invited well into a call, when "starting now" would be wrong.
+  const isUnderWay = startsAt.getTime() < now.getTime() - 60 * 1000
   const updatedReason =
     updatedFields.length > 0
       ? `Update: ${updatedFields.join(', ')} changed.`
       : null
   const timingLine = isScheduled
     ? `When: ${windowLabel}.`
-    : `When: For ${formatPlayIntentDurationLabel(durationMinutes)} starting now.`
+    : isUnderWay
+      ? `When: Started at ${formatPlayIntentTimeLabel(startsAt, recipientTimezoneId)}, until ${formatPlayIntentTimeLabel(endsAt, recipientTimezoneId)}.`
+      : `When: For ${formatPlayIntentDurationLabel(durationMinutes)} starting now.`
 
   if (selectionMode === 'library') {
     const title = isScheduled
@@ -569,73 +577,28 @@ async function resolveFriendsListTargetedFriends(
   })
 }
 
-function resolvePlayIntentWindow(payload: UpsertPlayIntentRequest, now: Date) {
-  const startsAt = payload.startAt ? new Date(payload.startAt) : now
+/**
+ * The saved window of a call its host is editing.
+ *
+ * @throws PlayIntentValidationError when the call has ended or is not theirs.
+ */
+async function loadEditablePlayIntentWindow(
+  playIntentId: string,
+  userId: string,
+  now: Date,
+) {
+  const intent = await prisma.playIntent.findFirst({
+    where: { id: playIntentId, userId, expiresAt: { gt: now } },
+    select: { windowStartsAt: true, windowEndsAt: true },
+  })
 
-  if (Number.isNaN(startsAt.getTime())) {
+  if (!intent) {
     throw new PlayIntentValidationError(
-      'Choose a valid start time for your play session.',
+      'That call to play is no longer active.',
     )
   }
 
-  if (payload.startAt && startsAt.getTime() <= now.getTime()) {
-    throw new PlayIntentValidationError(
-      'Choose a future start time or post your call to play now.',
-    )
-  }
-
-  if (payload.endAt) {
-    const endsAt = new Date(payload.endAt)
-
-    if (Number.isNaN(endsAt.getTime())) {
-      throw new PlayIntentValidationError(
-        'Choose a valid end time for your call to play.',
-      )
-    }
-
-    const durationMinutes = Math.ceil(
-      (endsAt.getTime() - startsAt.getTime()) / (60 * 1000),
-    )
-
-    if (durationMinutes < minimumPlayIntentDurationMinutes) {
-      throw new PlayIntentValidationError(
-        `Choose an end time at least ${minimumPlayIntentDurationMinutes} minutes after the session starts.`,
-      )
-    }
-
-    if (durationMinutes > maximumPlayIntentDurationMinutes) {
-      throw new PlayIntentValidationError(
-        'Calls to play can stay live for up to 24 hours.',
-      )
-    }
-
-    return {
-      startsAt,
-      durationMinutes,
-      endsAt,
-    }
-  }
-
-  const durationMinutes =
-    payload.durationMinutes ?? minimumPlayIntentDurationMinutes
-
-  if (durationMinutes < minimumPlayIntentDurationMinutes) {
-    throw new PlayIntentValidationError(
-      `Calls to play must stay live for at least ${minimumPlayIntentDurationMinutes} minutes.`,
-    )
-  }
-
-  if (durationMinutes > maximumPlayIntentDurationMinutes) {
-    throw new PlayIntentValidationError(
-      'Calls to play can stay live for up to 24 hours.',
-    )
-  }
-
-  return {
-    startsAt,
-    durationMinutes,
-    endsAt: new Date(startsAt.getTime() + durationMinutes * 60 * 1000),
-  }
+  return { startsAt: intent.windowStartsAt, endsAt: intent.windowEndsAt }
 }
 
 async function findOverlappingOwnedPlayIntent(options: {
@@ -2083,9 +2046,14 @@ export async function upsertCurrentPlayIntent(
   }
 
   const now = new Date()
+  const editingPlayIntentId = payload.playIntentId ?? null
+  const savedWindow = editingPlayIntentId
+    ? await loadEditablePlayIntentWindow(editingPlayIntentId, userId, now)
+    : null
   const { startsAt, durationMinutes, endsAt } = resolvePlayIntentWindow(
     payload,
     now,
+    savedWindow,
   )
   const recipientUserIds = await getEligiblePlayIntentRecipientUserIds(
     userId,
@@ -2096,33 +2064,12 @@ export async function upsertCurrentPlayIntent(
     payload.includeSelf && sender.isAdmin ? 'only' : 'exclude',
     targetDiscordServers.flatMap((server) => (server ? [server.id] : [])),
     {
-      startsAt,
+      // Only the rest of a live call can clash with someone's own call; one that
+      // has already ended must not drop them from this call.
+      startsAt: startsAt < now ? now : startsAt,
       endsAt,
     },
   )
-  const editingPlayIntentId = payload.playIntentId ?? null
-
-  if (editingPlayIntentId) {
-    const editableIntent = await prisma.playIntent.findFirst({
-      where: {
-        id: editingPlayIntentId,
-        userId,
-        expiresAt: {
-          gt: now,
-        },
-      },
-      select: {
-        id: true,
-      },
-    })
-
-    if (!editableIntent) {
-      throw new PlayIntentValidationError(
-        'That call to play is no longer active.',
-      )
-    }
-  }
-
   const overlappingIntent = await findOverlappingOwnedPlayIntent({
     userId,
     startsAt,
@@ -2417,8 +2364,26 @@ export async function upsertCurrentPlayIntent(
       await transaction.$queryRaw`SELECT "id" FROM "PlayIntent" WHERE "id" = ${editingPlayIntentId} FOR UPDATE`
       const lockedIntent = await transaction.playIntent.findUniqueOrThrow({
         where: { id: editingPlayIntentId },
-        select: { allowParticipantInvites: true, shareToken: true },
+        select: {
+          allowParticipantInvites: true,
+          shareToken: true,
+          windowStartsAt: true,
+          windowEndsAt: true,
+        },
       })
+
+      // The call was started or ended (from Discord, say) while this edit was being
+      // prepared. Writing the window read earlier would undo that.
+      if (
+        lockedIntent.windowStartsAt.getTime() !==
+          savedWindow?.startsAt.getTime() ||
+        lockedIntent.windowEndsAt.getTime() !== savedWindow.endsAt.getTime()
+      ) {
+        throw new PlayIntentValidationError(
+          'This call was just started, ended or moved. Check it and save your changes again.',
+        )
+      }
+
       allowParticipantInvites =
         payload.allowParticipantInvites ?? lockedIntent.allowParticipantInvites
       shareToken = resolveShareToken(

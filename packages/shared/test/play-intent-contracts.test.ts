@@ -47,3 +47,28 @@ test('upsertPlayIntentRequestSchema caps selected games at five', () => {
 
   assert.equal(result.success, false)
 })
+
+test('only an edit may leave out every time, which keeps the saved ones', () => {
+  const withoutTimes = { ...validRequest, durationMinutes: undefined }
+  const playIntentId = '22222222-2222-4222-8222-222222222222'
+  const startAt = '2026-12-12T02:00:00.000Z'
+
+  assert.equal(
+    upsertPlayIntentRequestSchema.safeParse({ ...withoutTimes, playIntentId })
+      .success,
+    true,
+  )
+  // A new call needs a length, and so does a moved start.
+  assert.equal(
+    upsertPlayIntentRequestSchema.safeParse(withoutTimes).success,
+    false,
+  )
+  assert.equal(
+    upsertPlayIntentRequestSchema.safeParse({
+      ...withoutTimes,
+      playIntentId,
+      startAt,
+    }).success,
+    false,
+  )
+})

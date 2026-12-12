@@ -259,6 +259,7 @@ export function PlayIntentDetailView() {
   const [runningLateDialogOpen, setRunningLateDialogOpen] = useState(false)
   const [isChannelPostOpen, setIsChannelPostOpen] = useState(false)
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [endConfirmOpen, setEndConfirmOpen] = useState(false)
 
   const discoveryPeopleById = useMemo(
     () =>
@@ -611,16 +612,24 @@ export function PlayIntentDetailView() {
         ) : null}
 
         {isEditingCurrentIntent ? (
-          <Button
-            color="primary"
-            sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' } }}
-            onClick={() => {
-              playViewProps.openPlayIntentComposerForIntent(intent)
-              navigate('/play')
-            }}
-          >
-            Edit call to play
-          </Button>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+            <Button
+              color="primary"
+              onClick={() => {
+                playViewProps.openPlayIntentComposerForIntent(intent)
+                navigate('/play')
+              }}
+            >
+              Edit call to play
+            </Button>
+            <Button
+              variant="outlined"
+              color="danger"
+              onClick={() => setEndConfirmOpen(true)}
+            >
+              End call to play
+            </Button>
+          </Stack>
         ) : null}
 
         {!intent.appliesToViewer ? (
@@ -849,6 +858,21 @@ export function PlayIntentDetailView() {
         playIntentId={intent.id}
         open={inviteFriendDialogOpen}
         onClose={() => setInviteFriendDialogOpen(false)}
+      />
+      <ConfirmActionDialog
+        open={endConfirmOpen}
+        title="End this call to play?"
+        description="It ends now for everyone, and their Discord invites change to show it has ended. They don't get a notification. You can't reopen it."
+        confirmLabel="End call to play"
+        cancelLabel="Keep it going"
+        pending={playViewProps.playIntentEndPendingIntentId === intent.id}
+        onClose={() => setEndConfirmOpen(false)}
+        onConfirm={() => {
+          void (async () => {
+            await playViewProps.onEndPlayIntent(intent.id)
+            setEndConfirmOpen(false)
+          })()
+        }}
       />
       <ConfirmActionDialog
         open={deleteConfirmOpen}

@@ -244,7 +244,6 @@ function PlayViewContent({
   onPlayIntentVoiceChannelSelect,
   playIntentSaving,
   onSavePlayIntent,
-  onClearPlayIntent,
   friendsListMutationPending,
   onSaveFriendsList,
   invitesWithoutGame,
@@ -327,7 +326,6 @@ function PlayViewContent({
   onPlayIntentVoiceChannelSelect: (channelId: string | null) => void
   playIntentSaving: boolean
   onSavePlayIntent: () => Promise<void>
-  onClearPlayIntent: () => Promise<void>
   friendsListMutationPending: boolean
   onSaveFriendsList: (input: {
     name: string
@@ -526,7 +524,6 @@ function PlayViewContent({
             playIntentSaving={playIntentSaving}
             onSavePlayIntent={onSavePlayIntent}
             onCancel={closePlayIntentComposer}
-            onClearPlayIntent={onClearPlayIntent}
             friendsListSaving={friendsListMutationPending}
             onSaveFriendsList={onSaveFriendsList}
           />

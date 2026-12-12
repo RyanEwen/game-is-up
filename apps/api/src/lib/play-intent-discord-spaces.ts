@@ -5,7 +5,11 @@
  * the legacy backfill path for older voice-only spaces. Access state is
  * modeled explicitly so the API can describe whether a recipient already
  * belongs to the server, has been invited, or should be granted access if
- * they accept later.
+ * they accept later. Someone leaving the server is handled in
+ * `play-intent-discord-space-departures.ts`.
+ *
+ * Invariant: Discord's answer about who is in the server beats the saved
+ * membership rows, which can be stale (a leave while the bot was offline).
  */
 
 import {
@@ -50,17 +54,18 @@ export type PlayIntentDiscordSpaceRecipientContext = {
   inviteUrl: string | null
 }
 
-const complementarySpaceActiveStatuses: PlayIntentDiscordSpaceStatus[] = [
-  PlayIntentDiscordSpaceStatus.ACTIVE,
-  PlayIntentDiscordSpaceStatus.RETAINED,
-  PlayIntentDiscordSpaceStatus.DELETE_REQUESTED,
-]
+export const complementarySpaceActiveStatuses: PlayIntentDiscordSpaceStatus[] =
+  [
+    PlayIntentDiscordSpaceStatus.ACTIVE,
+    PlayIntentDiscordSpaceStatus.RETAINED,
+    PlayIntentDiscordSpaceStatus.DELETE_REQUESTED,
+  ]
 const complementarySpaceRetentionMs = 12 * 60 * 60 * 1000
 const discordSpaceGrantFailureMessage =
   "Some Discord channel access grants could not be applied. Check that the Game's Up! bot can manage roles in the Discord server."
 const discordSpaceCreatorMissingIdentityMessage =
   'The call-to-play creator no longer has a linked Discord account, so the temporary Discord channel access could not be granted.'
-const discordSpaceCreatorJoinServerMessage =
+export const discordSpaceCreatorJoinServerMessage =
   "The call-to-play creator is not currently in the Game's Up! Discord server. Join the server to reveal the temporary Discord channel."
 const discordSpaceCreatorGrantFailureMessage =
   "The call-to-play creator could not be granted the temporary Discord channel role. Check that the Game's Up! bot can manage roles in the Discord server."
@@ -739,6 +744,32 @@ async function deleteRole(serverId: string, roleId: string | null | undefined) {
   }
 }
 
+/**
+ * What a person's access grant should say after trying to give them the role.
+ *
+ * @param roleGrantResult Discord's answer, or null when it was not asked
+ *   because the person has no linked Discord account.
+ */
+export function resolveAccessGrantState(options: {
+  roleGrantResult: Pick<DiscordRoleGrantResult, 'ok' | 'reason'> | null
+  hasMembershipRow: boolean
+  roleGrantedAt: Date | null
+  now: Date
+}) {
+  const { roleGrantResult, hasMembershipRow, roleGrantedAt, now } = options
+
+  if (roleGrantResult?.ok) {
+    return { inServer: true, roleGrantedAt: roleGrantedAt ?? now }
+  }
+
+  // Discord says they are not in the server, so a role given earlier is gone too.
+  if (roleGrantResult?.reason === 'member-missing') {
+    return { inServer: false, roleGrantedAt: null }
+  }
+
+  return { inServer: hasMembershipRow, roleGrantedAt }
+}
+
 async function syncGrantedMembers(space: NonNullable<ProvisionableSpace>) {
   if (!space.roleId) {
     return {
@@ -818,7 +849,6 @@ async function syncGrantedMembers(space: NonNullable<ProvisionableSpace>) {
       continue
     }
 
-    const hadRoleBefore = grant.roleGrantedAt != null
     let roleGrantResult: DiscordRoleGrantResult = {
       ok: false,
       reason: 'member-missing',
@@ -844,9 +874,21 @@ async function syncGrantedMembers(space: NonNullable<ProvisionableSpace>) {
       }
     }
 
-    const inServer = membershipSet.has(grant.userId) || roleGrantResult.ok
+    const grantState = resolveAccessGrantState({
+      roleGrantResult: discordUserId ? roleGrantResult : null,
+      hasMembershipRow: membershipSet.has(grant.userId),
+      roleGrantedAt: grant.roleGrantedAt,
+      now,
+    })
+    const { inServer } = grantState
 
-    if (!hadRoleBefore && !roleGrantResult.ok) {
+    if (!inServer && membershipSet.has(grant.userId)) {
+      await prisma.discordServerMembership.deleteMany({
+        where: { userId: grant.userId, serverId: space.serverId },
+      })
+    }
+
+    if (!grantState.roleGrantedAt) {
       if (isCreatorGrant) {
         creatorSyncError =
           creatorSyncError ??
@@ -876,12 +918,7 @@ async function syncGrantedMembers(space: NonNullable<ProvisionableSpace>) {
           userId: grant.userId,
         },
       },
-      data: {
-        inServer,
-        roleGrantedAt: roleGrantResult.ok
-          ? (grant.roleGrantedAt ?? now)
-          : grant.roleGrantedAt,
-      },
+      data: grantState,
     })
   }
 
@@ -1425,6 +1462,48 @@ export async function sweepProvisionPendingPlayIntentDiscordSpaces() {
 
   for (const space of spaces) {
     await provisionPlayIntentDiscordSpace(space.id)
+  }
+}
+
+/**
+ * Check every live call's access against Discord again. Run once after a start,
+ * because people who joined or left while the bot was offline were not seen.
+ */
+export async function resyncActivePlayIntentDiscordSpaceAccess() {
+  if (!env.DISCORD_SERVER_ID || !getDiscordBotRest()) {
+    return
+  }
+
+  const spaces = await prisma.playIntentDiscordSpace.findMany({
+    where: {
+      serverId: env.DISCORD_SERVER_ID,
+      status: PlayIntentDiscordSpaceStatus.ACTIVE,
+      roleId: { not: null },
+    },
+    select: { id: true },
+  })
+
+  for (const { id } of spaces) {
+    try {
+      const space = await loadProvisionableSpace(id)
+
+      if (space) {
+        await prisma.playIntentDiscordSpace.update({
+          where: { id },
+          data: await syncGrantedMembers(space),
+        })
+      }
+    } catch (error) {
+      // One call's problem must not stop the others or the rest of the startup work.
+      logger.error('Failed to re-check temporary Discord channel access', {
+        spaceId: id,
+        error,
+      })
+    }
+  }
+
+  if (spaces.length > 0) {
+    publishPlayIntentInvalidation()
   }
 }
 

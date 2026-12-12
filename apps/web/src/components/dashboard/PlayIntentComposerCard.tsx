@@ -45,6 +45,7 @@ import type { ServerMemberPickerState } from './PlayIntentServerMemberPicker'
 import { PlayIntentComposerAudienceStep } from './PlayIntentComposerAudienceStep'
 import {
   composerSteps,
+  liveStartModeOptions,
   startModeOptions,
   voiceModeOptions,
   type ComposerStepId,
@@ -62,6 +63,7 @@ import type {
 } from './types'
 import { useResetOnChange } from '@dynamic-solutions-canada/web-app-kit'
 import { useNow } from '../../hooks/useNow'
+import { getLiveCallStart } from '../../lib/playIntentTiming'
 
 const firstComposerStepId = composerSteps[0]!.id
 
@@ -124,7 +126,6 @@ export function PlayIntentComposerCard({
   playIntentSaving,
   onSavePlayIntent,
   onCancel,
-  onClearPlayIntent,
   friendsListSaving,
   onSaveFriendsList,
 }: {
@@ -189,7 +190,6 @@ export function PlayIntentComposerCard({
   playIntentSaving: boolean
   onSavePlayIntent: () => Promise<void>
   onCancel: () => void
-  onClearPlayIntent: () => Promise<void>
   friendsListSaving: boolean
   onSaveFriendsList: (input: {
     name: string
@@ -209,17 +209,11 @@ export function PlayIntentComposerCard({
     : playIntentStartMode === 'scheduled'
       ? 'Schedule a call to play'
       : 'Post a call to play'
-  const saveButtonLabel = playIntentSaving
-    ? composerPlayIntent
-      ? 'Saving call to play...'
-      : playIntentStartMode === 'scheduled'
-        ? 'Scheduling call to play...'
-        : 'Posting call to play...'
-    : composerPlayIntent
-      ? 'Update call to play'
-      : playIntentStartMode === 'scheduled'
-        ? 'Schedule call to play'
-        : 'Post call to play'
+  const saveButtonLabel = composerPlayIntent
+    ? 'Update'
+    : playIntentStartMode === 'scheduled'
+      ? 'Schedule call to play'
+      : 'Post call to play'
   const blockingMessageTitle = composerPlayIntent
     ? 'This call to play cannot be updated yet'
     : 'This call to play cannot be posted yet'
@@ -405,7 +399,11 @@ export function PlayIntentComposerCard({
           <ChoiceButtonGrid
             ariaLabel="Start"
             minColumnWidth={160}
-            options={startModeOptions}
+            options={
+              getLiveCallStart(composerPlayIntent, now)
+                ? liveStartModeOptions
+                : startModeOptions
+            }
             isSelected={(startMode) => playIntentStartMode === startMode}
             onSelect={onPlayIntentStartModeChange}
           />
@@ -787,28 +785,15 @@ export function PlayIntentComposerCard({
       </DialogContent>
       <DashboardModalActionBar
         secondaryAction={
-          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-            <Button
-              variant="soft"
-              color="neutral"
-              disabled={playIntentSaving || activeStepIndex === 0}
-              onClick={goToPreviousStep}
-              sx={{ minHeight: 46 }}
-            >
-              Previous
-            </Button>
-            {isFinalStep && composerPlayIntent ? (
-              <Button
-                variant="soft"
-                color="neutral"
-                disabled={playIntentSaving}
-                onClick={() => void onClearPlayIntent()}
-                sx={{ minHeight: 46 }}
-              >
-                Clear call to play
-              </Button>
-            ) : null}
-          </Stack>
+          <Button
+            variant="soft"
+            color="neutral"
+            disabled={playIntentSaving || activeStepIndex === 0}
+            onClick={goToPreviousStep}
+            sx={{ minHeight: 46 }}
+          >
+            Previous
+          </Button>
         }
         cancelAction={
           <Button
@@ -827,7 +812,8 @@ export function PlayIntentComposerCard({
             <Button
               size="lg"
               color="success"
-              disabled={playIntentSaving || isPrimaryActionBlocked}
+              loading={playIntentSaving}
+              disabled={isPrimaryActionBlocked}
               onClick={() => void onSavePlayIntent()}
               sx={{
                 flex: 1,

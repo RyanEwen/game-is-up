@@ -53,3 +53,9 @@ export const startModeOptions: Array<
   { value: 'now', label: 'Start now' },
   { value: 'scheduled', label: 'Schedule later' },
 ]
+
+/** The same choice while editing a call that is already under way, which keeps its start. */
+export const liveStartModeOptions: typeof startModeOptions = [
+  { value: 'now', label: 'Already started' },
+  { value: 'scheduled', label: 'Move to later' },
+]

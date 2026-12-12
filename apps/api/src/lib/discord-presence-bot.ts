@@ -33,6 +33,7 @@ import {
   GatewayDispatchEvents,
   GatewayIntentBits,
   Partials,
+  type GatewayGuildMemberRemoveDispatchData,
   type GatewayMessageCreateDispatchData,
   type MessageActionRowComponentBuilder,
   type Presence,
@@ -91,6 +92,7 @@ import {
   handleDiscordDirectMessageCommand,
   handleDiscordDirectMessagePayload,
 } from './discord-direct-message-commands.js'
+import { handlePlayIntentDiscordSpaceMemberLeave } from './play-intent-discord-space-departures.js'
 import {
   handlePlayIntentDiscordSpaceMemberJoin,
   markPlayIntentDiscordSpaceChannelActivity,
@@ -1352,10 +1354,22 @@ export async function startDiscordPresenceBot() {
     })
   })
 
-  client.on(Events.GuildMemberRemove, (member) => {
-    invalidateGuildAccessCache(member.guild.id)
-    invalidateGuildMemberCache(member.guild.id)
-  })
+  // The raw event, because discord.js only emits its own for members it has
+  // cached, and would miss someone who was offline in a larger server.
+  client.ws.on(
+    GatewayDispatchEvents.GuildMemberRemove,
+    (departure: GatewayGuildMemberRemoveDispatchData) => {
+      invalidateGuildAccessCache(departure.guild_id)
+      invalidateGuildMemberCache(departure.guild_id)
+      runInBackground(
+        'Failed to handle someone leaving a Discord server',
+        handlePlayIntentDiscordSpaceMemberLeave({
+          serverId: departure.guild_id,
+          discordUserId: departure.user.id,
+        }),
+      )
+    },
+  )
 
   client.on(Events.InteractionCreate, (interaction) => {
     if (interaction.isChatInputCommand()) {

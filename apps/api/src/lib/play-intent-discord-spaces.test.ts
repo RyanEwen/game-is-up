@@ -6,6 +6,7 @@ import { PlayIntentDiscordSpaceStatus } from '../generated/prisma/client.js'
 import {
   buildComplementarySpaceNames,
   handlePlayIntentDiscordSpaceMemberJoin,
+  resolveAccessGrantState,
   resolveComplementarySpaceDeleteAfter,
   shouldBackfillLegacyPlayIntentDiscordSpace,
   sweepBackfillLegacyPlayIntentDiscordSpaces,
@@ -347,4 +348,39 @@ test('untracked server newcomers are not granted a role inferred from invite usa
   )
 
   assert.equal(roleGrants, 0)
+})
+
+test("an access grant follows Discord's answer over the saved membership", () => {
+  const now = new Date('2026-12-12T01:07:14.000Z')
+  const grantedAt = new Date('2026-12-12T00:59:24.000Z')
+  const saved = { hasMembershipRow: true, roleGrantedAt: grantedAt, now }
+
+  // Kicked: the saved membership and the earlier role are both out of date.
+  assert.deepEqual(
+    resolveAccessGrantState({
+      ...saved,
+      roleGrantResult: { ok: false, reason: 'member-missing' },
+    }),
+    { inServer: false, roleGrantedAt: null },
+  )
+  // In the server, though no membership was saved.
+  assert.deepEqual(
+    resolveAccessGrantState({
+      hasMembershipRow: false,
+      roleGrantedAt: null,
+      now,
+      roleGrantResult: { ok: true, reason: 'granted' },
+    }),
+    { inServer: true, roleGrantedAt: now },
+  )
+  // Discord gave no clear answer, or was never asked: keep what is saved.
+  for (const roleGrantResult of [
+    { ok: false, reason: 'missing-permissions' } as const,
+    null,
+  ]) {
+    assert.deepEqual(resolveAccessGrantState({ ...saved, roleGrantResult }), {
+      inServer: true,
+      roleGrantedAt: grantedAt,
+    })
+  }
 })

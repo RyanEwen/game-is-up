@@ -578,6 +578,11 @@ export const upsertPlayIntentRequestSchema = z
     note: z.string().trim().max(maximumPlayIntentNoteLength).optional(),
     voiceChannelId: z.string().trim().min(1).max(32).optional(),
     voiceChannelName: z.string().trim().min(1).max(100).optional(),
+    /**
+     * Absent on a new or upcoming call means "start now". A call that has already started keeps
+     * its start. An edit that leaves out `startAt`, `durationMinutes` and `endAt` keeps the
+     * call's times exactly, and with them everyone's answers.
+     */
     startAt: z.iso.datetime().optional(),
     durationMinutes: z.number().int().min(15).max(1440).optional(),
     endAt: z.iso.datetime().optional(),
@@ -598,7 +603,16 @@ export const upsertPlayIntentRequestSchema = z
       .default([]),
   })
   .superRefine((value, context) => {
-    if ((value.durationMinutes == null) === (value.endAt == null)) {
+    const keepsSavedTimes =
+      value.playIntentId != null &&
+      value.startAt == null &&
+      value.durationMinutes == null &&
+      value.endAt == null
+
+    if (
+      !keepsSavedTimes &&
+      (value.durationMinutes == null) === (value.endAt == null)
+    ) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         message:
