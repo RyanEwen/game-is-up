@@ -9,7 +9,7 @@ Invoking this skill is the request for its own commit, push, and production depl
 
 ## Workflow
 
-1. Run `node /development/_standards/scripts/check-newest-kits.mjs` (KIT-6). It stops the deploy while a shared kit is behind its newest tag: take that tag first, as its own commit following the kit's release notes. Only when the maintainer asks to ship an urgent fix behind, add `--allow-behind "<reason>"` and repeat the reason in the report. Then review staged and unstaged changes and exclude secrets, build output, and unrelated generated files.
+1. Run `scripts/check-newest-kits.mjs` from the [app standards](https://github.com/Dynamic-Solutions-Canada/app-standards) on this repo, and stop while it reports a shared kit behind. KIT-6 there says how to take the new tag, and when a deploy may go out behind. Then review staged and unstaged changes and exclude secrets, build output, and unrelated generated files.
 2. Review affected documentation, including `README.md`, `docs/`, `ARCHITECTURE.md`, root and nested `AGENTS.md` files, `.agents/skills/`, `.agents/guides/`, and shared contract guidance.
 3. Run validation proportional to the change. Use `npm run validate` for broad or cross-cutting changes. The deploy script also validates unless passed `--skip-validate`.
 4. Stage explicit intended paths and create one coherent commit. Use `git add -A` only when every worktree change is in scope. Use an imperative subject.
