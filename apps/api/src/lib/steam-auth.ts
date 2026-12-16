@@ -9,6 +9,7 @@
  */
 
 import { AuthProvider as PrismaAuthProvider } from '../generated/prisma/client.js'
+import { discardResponseBody } from './discard-response-body.js'
 import { prisma } from './prisma.js'
 import { env } from './env.js'
 import { HttpError } from './http-error.js'
@@ -131,6 +132,8 @@ async function fetchSteamWebApiJson<T>(
   }
 
   if (!response.ok) {
+    await discardResponseBody(response)
+
     if (response.status === 401 || response.status === 403) {
       throw buildSteamCredentialError()
     }
@@ -211,6 +214,7 @@ export async function verifySteamOpenIdResponse(
   })
 
   if (!response.ok) {
+    await discardResponseBody(response)
     throw new Error(
       `Steam OpenID verification failed: ${response.status} ${response.statusText}`,
     )

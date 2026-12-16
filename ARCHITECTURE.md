@@ -56,7 +56,9 @@ Game catalog search is provider-backed rather than store-specific. The current i
 
 External media (RAWG game covers, Steam CDN game headers, Discord CDN avatars, and Steam avatar CDN images) is never surfaced to the client as raw third-party URLs. All external image URLs are rewritten by the API to `/api/media/<type>/<token>` before being sent in any response. The API routes handle:
 
-- Server-side disk cache in `$TMPDIR/game-is-up/game-media-cache/` to avoid redundant fetches.
+- The image addresses accepted: only the kinds the app issues (`media-sources.ts`), reduced to one address per image. Links already in browsers and Discord messages depend on these staying accepted.
+- Downloads within fixed limits on number, time and size, with redirects refused (`image-download.ts`). Simultaneous requests for one image share a download. The bot's card renderer loads its pictures the same way.
+- Server-side disk cache in `$TMPDIR/game-is-up/game-media-cache/` to avoid redundant fetches, capped at 256 MiB by removing the images stored longest ago (`media-disk-cache.ts`).
 - Per-type TTL: game covers are treated as immutable once cached; avatars are re-fetched after 7 days.
 - RAWG cover self-healing: when a stored RAWG media URL returns `404`, the API can refresh the game's stored cover URL from its persisted RAWG source id and retry the image once before surfacing a miss.
 - Proper `Cache-Control` / `ETag` headers so browsers and CDN layers can cache aggressively.

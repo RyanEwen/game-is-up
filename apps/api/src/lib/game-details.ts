@@ -9,6 +9,7 @@
  */
 
 import type { GameDetails, GameDetailsGameplay } from '@game-is-up/shared'
+import { discardResponseBody } from './discard-response-body.js'
 import { prisma } from './prisma.js'
 import { toClientGameCoverUrl } from './game-media.js'
 import { getRawgGameDetails } from './rawg-game-catalog.js'
@@ -197,6 +198,7 @@ async function fetchSteamGameDetails(
   })
 
   if (!response.ok) {
+    await discardResponseBody(response)
     throw new Error(
       `Steam appdetails lookup failed: ${response.status} ${response.statusText}`,
     )

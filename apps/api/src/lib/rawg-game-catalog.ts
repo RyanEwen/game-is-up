@@ -11,6 +11,7 @@
 
 import type { GameDetails, GameDetailsGameplay } from '@game-is-up/shared'
 import { z } from 'zod'
+import { discardResponseBody } from './discard-response-body.js'
 import { env } from './env.js'
 
 const rawgGameSchema = z.object({
@@ -286,6 +287,7 @@ export async function searchRawgGamesByTitle(
   })
 
   if (!response.ok) {
+    await discardResponseBody(response)
     throw new Error(
       `RAWG search failed: ${response.status} ${response.statusText}`,
     )
@@ -314,10 +316,12 @@ export async function getRawgGameById(
   })
 
   if (response.status === 404) {
+    await discardResponseBody(response)
     return null
   }
 
   if (!response.ok) {
+    await discardResponseBody(response)
     throw new Error(
       `RAWG game lookup failed: ${response.status} ${response.statusText}`,
     )
@@ -327,6 +331,60 @@ export async function getRawgGameById(
   const parsed = rawgGameSchema.parse(responseJson)
 
   return toProviderCatalogResult(parsed)
+}
+
+/** Request several RAWG addresses at once. When one fails, the others are released. */
+async function fetchAllRawgJson(urls: URL[]): Promise<Response[]> {
+  const results = await Promise.allSettled(
+    urls.map((url) => fetch(url, { headers: { Accept: 'application/json' } })),
+  )
+  const responses = results.flatMap((result) =>
+    result.status === 'fulfilled' ? [result.value] : [],
+  )
+  const failure = results.find((result) => result.status === 'rejected')
+
+  if (failure) {
+    await Promise.all(responses.map(discardResponseBody))
+    throw failure.reason
+  }
+
+  return responses
+}
+
+/**
+ * Read a game's detail, screenshot and movie responses, in that order. Screenshots and movies are
+ * optional extras, so a failed one reads as an empty list. Every response is read or released,
+ * whichever way this ends.
+ *
+ * @returns Null when RAWG has no such game.
+ */
+async function readRawgGameDetailParts(responses: Response[]) {
+  const [detailResponse, screenshotsResponse, moviesResponse] = responses
+
+  try {
+    if (!detailResponse || detailResponse.status === 404) {
+      return null
+    }
+
+    if (!detailResponse.ok) {
+      throw new Error(
+        `RAWG game detail lookup failed: ${detailResponse.status} ${detailResponse.statusText}`,
+      )
+    }
+
+    const detail = rawgGameSchema.parse(await detailResponse.json())
+    const screenshots = screenshotsResponse?.ok
+      ? rawgScreenshotsResponseSchema.parse(await screenshotsResponse.json())
+          .results
+      : []
+    const movies = moviesResponse?.ok
+      ? rawgMoviesResponseSchema.parse(await moviesResponse.json()).results
+      : []
+
+    return { detail, screenshots, movies }
+  } finally {
+    await Promise.all(responses.map(discardResponseBody))
+  }
 }
 
 export async function getRawgGameDetails(
@@ -345,44 +403,15 @@ export async function getRawgGameDetails(
   const moviesUrl = new URL(`https://api.rawg.io/api/games/${sourceId}/movies`)
   moviesUrl.searchParams.set('key', env.RAWG_API_KEY)
 
-  const [detailResponse, screenshotsResponse, moviesResponse] =
-    await Promise.all([
-      fetch(detailUrl, {
-        headers: {
-          Accept: 'application/json',
-        },
-      }),
-      fetch(screenshotsUrl, {
-        headers: {
-          Accept: 'application/json',
-        },
-      }),
-      fetch(moviesUrl, {
-        headers: {
-          Accept: 'application/json',
-        },
-      }),
-    ])
+  const parts = await readRawgGameDetailParts(
+    await fetchAllRawgJson([detailUrl, screenshotsUrl, moviesUrl]),
+  )
 
-  if (detailResponse.status === 404) {
+  if (!parts) {
     return null
   }
 
-  if (!detailResponse.ok) {
-    throw new Error(
-      `RAWG game detail lookup failed: ${detailResponse.status} ${detailResponse.statusText}`,
-    )
-  }
-
-  const detailJson = await detailResponse.json()
-  const detail = rawgGameSchema.parse(detailJson)
-  const screenshots = screenshotsResponse.ok
-    ? rawgScreenshotsResponseSchema.parse(await screenshotsResponse.json())
-        .results
-    : []
-  const movies = moviesResponse.ok
-    ? rawgMoviesResponseSchema.parse(await moviesResponse.json()).results
-    : []
+  const { detail, screenshots, movies } = parts
   const tagNames = dedupeStrings([
     ...(detail.tags ?? []).map((tag) => tag.name),
     ...(detail.genres ?? []).map((genre) => genre.name),

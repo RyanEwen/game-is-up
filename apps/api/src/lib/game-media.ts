@@ -1,263 +1,118 @@
 /**
- * On-disk cache and signed-token wrapper for external media.
+ * On-disk cache and token wrapper for external media.
  *
- * The API never hands a third-party CDN URL to the browser. This module hashes
- * the upstream URL into a base64url token, fetches and disk-caches the bytes
- * under `$TMPDIR/game-is-up/game-media-cache/`, and serves them through
- * `/api/media/<type>/<token>`. Per-type TTL applies (game covers are
- * effectively immutable, avatars are re-fetched after 7 days). RAWG covers
- * additionally support self-healing: a stored 404 triggers a fresh URL
- * lookup against the persisted catalog id and a single retry before failing.
+ * The API never hands a third-party CDN URL to the browser. This module encodes
+ * the upstream URL into a base64url token and serves its bytes through
+ * `/api/media/<type>/<token>`, from a disk cache under
+ * `$TMPDIR/game-is-up/game-media-cache/` or a fresh download. Per-type TTL
+ * applies (game covers are effectively immutable, avatars are re-fetched after
+ * 7 days). RAWG covers additionally support self-healing: a stored 404 triggers
+ * a fresh URL lookup against the persisted catalog id and a single retry before
+ * failing.
+ *
+ * Tokens are not secret or signed, so a token is only ever a request for one of
+ * the image addresses `media-sources.ts` accepts. Downloads run within the
+ * limits below, the cache has a fixed size, and simultaneous requests for one
+ * image share a single lookup.
  */
 
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HttpError } from './http-error.js'
+import { createImageDownloader } from './image-download.js'
+import { logger } from './logger.js'
+import { createMediaDiskCache, type CachedMedia } from './media-disk-cache.js'
+import {
+  parseAvatarUrl,
+  parseRawgMediaUrl,
+  parseSteamMediaUrl,
+} from './media-sources.js'
 import { getApiOrigin } from './origin.js'
 import { prisma } from './prisma.js'
 import { getRawgGameById } from './rawg-game-catalog.js'
 
-const rawgMediaHostname = 'media.rawg.io'
+const mebibyte = 1024 * 1024
 const rawgMediaProxyPathPrefix = '/api/media/game-cover/'
-const steamMediaHostname = 'cdn.cloudflare.steamstatic.com'
 const steamMediaProxyPathPrefix = '/api/media/steam-cover/'
 const avatarMediaProxyPathPrefix = '/api/media/avatar/'
-const avatarCdnHostnames = new Set([
-  'cdn.discordapp.com',
-  'avatars.akamai.steamstatic.com',
-  'avatars.steamstatic.com',
-])
 const avatarCacheMaxAgeMs = 7 * 24 * 60 * 60 * 1000
-const mediaCacheDirectory = join(tmpdir(), 'game-is-up', 'game-media-cache')
-const maxCachedMediaBytes = 10 * 1024 * 1024
-const inFlightDownloads = new Map<string, Promise<CachedGameMedia>>()
 
-type CachedGameMedia = {
-  body: Buffer
-  contentType: string
-  etag: string
-  lastModified: string | null
-}
+const mediaCache = createMediaDiskCache({
+  directory: join(tmpdir(), 'game-is-up', 'game-media-cache'),
+  maxBytes: 256 * mebibyte,
+})
 
-type CachedGameMediaMetadata = {
-  contentType: string
-  etag: string
-  lastModified: string | null
-  cachedAtMs?: number
-}
+// A page asks for many covers at once, so most of a burst waits its turn. Six images of the
+// largest size stay well inside the container's memory limit.
+const downloadImage = createImageDownloader({
+  maxConcurrent: 6,
+  maxWaiting: 200,
+  maxBytes: 10 * mebibyte,
+  deadlineMs: 15_000,
+})
 
-function parseRawgMediaUrl(candidate: string): URL | null {
-  try {
-    const url = new URL(candidate)
-
-    if (url.protocol !== 'https:' || url.hostname !== rawgMediaHostname) {
-      return null
-    }
-
-    return url
-  } catch {
-    return null
-  }
-}
-
-function parseSteamMediaUrl(candidate: string): URL | null {
-  try {
-    const url = new URL(candidate)
-
-    if (url.protocol !== 'https:' || url.hostname !== steamMediaHostname) {
-      return null
-    }
-
-    return url
-  } catch {
-    return null
-  }
-}
+/** Lookups under way by cache key, so simultaneous requests for one image share a result. */
+const inFlightLookups = new Map<string, Promise<CachedMedia>>()
 
 function buildMediaToken(sourceUrl: string): string {
   return Buffer.from(sourceUrl, 'utf8').toString('base64url')
 }
 
-function parseMediaToken(token: string): string | null {
-  try {
-    const decoded = Buffer.from(token, 'base64url').toString('utf8')
-    return parseRawgMediaUrl(decoded)?.toString() ?? null
-  } catch {
-    return null
-  }
-}
-
-function parseSteamMediaToken(token: string): string | null {
-  try {
-    const decoded = Buffer.from(token, 'base64url').toString('utf8')
-    return parseSteamMediaUrl(decoded)?.toString() ?? null
-  } catch {
-    return null
-  }
-}
-
-function parseAvatarUrl(candidate: string): URL | null {
-  try {
-    const url = new URL(candidate)
-
-    if (url.protocol !== 'https:' || !avatarCdnHostnames.has(url.hostname)) {
-      return null
-    }
-
-    return url
-  } catch {
-    return null
-  }
-}
-
-function parseAvatarMediaToken(token: string): string | null {
-  try {
-    const decoded = Buffer.from(token, 'base64url').toString('utf8')
-    return parseAvatarUrl(decoded)?.toString() ?? null
-  } catch {
-    return null
-  }
+function decodeMediaToken(token: string): string {
+  return Buffer.from(token, 'base64url').toString('utf8')
 }
 
 function getCacheKey(sourceUrl: string): string {
   return createHash('sha256').update(sourceUrl).digest('hex')
 }
 
-function getCachePaths(cacheKey: string) {
-  return {
-    bodyPath: join(mediaCacheDirectory, `${cacheKey}.bin`),
-    metadataPath: join(mediaCacheDirectory, `${cacheKey}.json`),
-  }
-}
-
-async function readCachedGameMedia(
-  cacheKey: string,
-  maxAgeMs?: number,
-): Promise<CachedGameMedia | null> {
-  const { bodyPath, metadataPath } = getCachePaths(cacheKey)
-
-  try {
-    const [body, metadataJson] = await Promise.all([
-      readFile(bodyPath),
-      readFile(metadataPath, 'utf8'),
-    ])
-    const metadata = JSON.parse(metadataJson) as CachedGameMediaMetadata
-
-    if (!metadata.contentType || !metadata.etag) {
-      return null
-    }
-
-    if (
-      maxAgeMs !== undefined &&
-      metadata.cachedAtMs !== undefined &&
-      Date.now() - metadata.cachedAtMs > maxAgeMs
-    ) {
-      return null
-    }
-
-    return {
-      body,
-      contentType: metadata.contentType,
-      etag: metadata.etag,
-      lastModified: metadata.lastModified ?? null,
-    }
-  } catch {
-    return null
-  }
-}
-
-async function writeCachedGameMedia(
-  cacheKey: string,
-  media: CachedGameMedia,
-): Promise<void> {
-  await mkdir(mediaCacheDirectory, { recursive: true })
-
-  const { bodyPath, metadataPath } = getCachePaths(cacheKey)
-  const temporaryBodyPath = `${bodyPath}.tmp`
-  const temporaryMetadataPath = `${metadataPath}.tmp`
-  const metadata: CachedGameMediaMetadata = {
-    contentType: media.contentType,
-    etag: media.etag,
-    lastModified: media.lastModified,
-    cachedAtMs: Date.now(),
-  }
-
-  await Promise.all([
-    writeFile(temporaryBodyPath, media.body),
-    writeFile(temporaryMetadataPath, JSON.stringify(metadata)),
-  ])
-
-  await Promise.all([
-    rename(temporaryBodyPath, bodyPath),
-    rename(temporaryMetadataPath, metadataPath),
-  ])
-}
-
+/** Download an image and store it. An image that cannot be stored is still returned. */
 async function downloadAndCacheMedia(
   sourceUrl: string,
-  cacheKey: string,
   sourceLabel: string,
-): Promise<CachedGameMedia> {
-  const response = await fetch(sourceUrl, {
-    headers: {
-      Accept: 'image/*',
-    },
-  })
-
-  if (!response.ok) {
-    if (response.status === 404) {
-      throw new HttpError(404, `${sourceLabel} media not found.`)
+): Promise<CachedMedia> {
+  return downloadImage(sourceUrl, sourceLabel, async (image) => {
+    const media: CachedMedia = {
+      ...image,
+      etag: createHash('sha256').update(image.body).digest('hex'),
     }
 
-    throw new HttpError(
-      502,
-      `${sourceLabel} media fetch failed: ${response.status} ${response.statusText}`,
-    )
+    try {
+      await mediaCache.write(getCacheKey(sourceUrl), media)
+    } catch (error) {
+      logger.warn('Could not store a media file', { error })
+    }
+
+    return media
+  })
+}
+
+/**
+ * An image from the cache, or from `download` when it is missing or older than `maxAgeMs`.
+ *
+ * @param sourceUrl A cleaned address from `media-sources.ts`.
+ */
+function loadMedia(
+  sourceUrl: string,
+  download: () => Promise<CachedMedia>,
+  maxAgeMs?: number,
+): Promise<CachedMedia> {
+  const cacheKey = getCacheKey(sourceUrl)
+  const existingLookup = inFlightLookups.get(cacheKey)
+
+  if (existingLookup) {
+    return existingLookup
   }
 
-  const contentType =
-    response.headers
-      .get('content-type')
-      ?.split(';', 1)[0]
-      ?.trim()
-      .toLowerCase() ?? ''
+  const lookUp = async () =>
+    (await mediaCache.read(cacheKey, maxAgeMs)) ?? (await download())
+  const lookup = lookUp().finally(() => {
+    inFlightLookups.delete(cacheKey)
+  })
 
-  if (!contentType.startsWith('image/')) {
-    throw new Error(
-      `${sourceLabel} media fetch returned unexpected content type: ${contentType || 'unknown'}`,
-    )
-  }
-
-  const announcedLength = Number(response.headers.get('content-length') ?? '0')
-
-  if (
-    Number.isFinite(announcedLength) &&
-    announcedLength > maxCachedMediaBytes
-  ) {
-    throw new Error(
-      `${sourceLabel} media exceeds cache size limit: ${announcedLength} bytes`,
-    )
-  }
-
-  const body = Buffer.from(await response.arrayBuffer())
-
-  if (body.length > maxCachedMediaBytes) {
-    throw new Error(
-      `${sourceLabel} media exceeds cache size limit after download: ${body.length} bytes`,
-    )
-  }
-
-  const media: CachedGameMedia = {
-    body,
-    contentType,
-    etag: createHash('sha256').update(body).digest('hex'),
-    lastModified: response.headers.get('last-modified'),
-  }
-
-  await writeCachedGameMedia(cacheKey, media)
-  return media
+  inFlightLookups.set(cacheKey, lookup)
+  return lookup
 }
 
 async function refreshStoredRawgGameCoverUrl(
@@ -344,36 +199,29 @@ async function refreshStoredRawgGameCoverUrl(
 
 async function downloadAndCacheRawgMedia(
   sourceUrl: string,
-): Promise<CachedGameMedia> {
-  const cacheKey = getCacheKey(sourceUrl)
-
+): Promise<CachedMedia> {
   try {
-    return await downloadAndCacheMedia(sourceUrl, cacheKey, 'RAWG')
+    return await downloadAndCacheMedia(sourceUrl, 'RAWG')
   } catch (error) {
     if (!(error instanceof HttpError) || error.statusCode !== 404) {
       throw error
     }
 
-    let refreshedSourceUrl: string | null
-
-    try {
-      refreshedSourceUrl = await refreshStoredRawgGameCoverUrl(sourceUrl)
-    } catch {
-      refreshedSourceUrl = null
-    }
+    const storedSourceUrl = await refreshStoredRawgGameCoverUrl(
+      sourceUrl,
+    ).catch(() => null)
+    const refreshedSourceUrl = storedSourceUrl
+      ? parseRawgMediaUrl(storedSourceUrl)
+      : null
 
     if (!refreshedSourceUrl || refreshedSourceUrl === sourceUrl) {
       throw error
     }
 
-    const refreshedCacheKey = getCacheKey(refreshedSourceUrl)
-    const cachedRefreshedMedia = await readCachedGameMedia(refreshedCacheKey)
-
-    if (cachedRefreshedMedia) {
-      return cachedRefreshedMedia
-    }
-
-    return downloadAndCacheMedia(refreshedSourceUrl, refreshedCacheKey, 'RAWG')
+    return (
+      (await mediaCache.read(getCacheKey(refreshedSourceUrl))) ??
+      (await downloadAndCacheMedia(refreshedSourceUrl, 'RAWG'))
+    )
   }
 }
 
@@ -390,12 +238,16 @@ export function toClientGameCoverUrl(
     return null
   }
 
-  if (parseRawgMediaUrl(sourceUrl)) {
-    return `${getApiOrigin()}${rawgMediaProxyPathPrefix}${buildMediaToken(sourceUrl)}`
+  const rawgUrl = parseRawgMediaUrl(sourceUrl)
+
+  if (rawgUrl) {
+    return `${getApiOrigin()}${rawgMediaProxyPathPrefix}${buildMediaToken(rawgUrl)}`
   }
 
-  if (parseSteamMediaUrl(sourceUrl)) {
-    return `${getApiOrigin()}${steamMediaProxyPathPrefix}${buildMediaToken(sourceUrl)}`
+  const steamUrl = parseSteamMediaUrl(sourceUrl)
+
+  if (steamUrl) {
+    return `${getApiOrigin()}${steamMediaProxyPathPrefix}${buildMediaToken(steamUrl)}`
   }
 
   return sourceUrl
@@ -413,12 +265,12 @@ export function resolveStoredGameCoverUrl(
 
     if (url.pathname.startsWith(rawgMediaProxyPathPrefix)) {
       const token = url.pathname.slice(rawgMediaProxyPathPrefix.length)
-      return parseMediaToken(token) ?? coverUrl
+      return parseRawgMediaUrl(decodeMediaToken(token)) ?? coverUrl
     }
 
     if (url.pathname.startsWith(steamMediaProxyPathPrefix)) {
       const token = url.pathname.slice(steamMediaProxyPathPrefix.length)
-      return parseSteamMediaToken(token) ?? coverUrl
+      return parseSteamMediaUrl(decodeMediaToken(token)) ?? coverUrl
     }
 
     return coverUrl
@@ -429,66 +281,22 @@ export function resolveStoredGameCoverUrl(
 
 export async function getCachedRawgGameMedia(
   token: string,
-): Promise<CachedGameMedia | null> {
-  const sourceUrl = parseMediaToken(token)
+): Promise<CachedMedia | null> {
+  const sourceUrl = parseRawgMediaUrl(decodeMediaToken(token))
 
-  if (!sourceUrl) {
-    return null
-  }
-
-  const cacheKey = getCacheKey(sourceUrl)
-  const cached = await readCachedGameMedia(cacheKey)
-
-  if (cached) {
-    return cached
-  }
-
-  const existingDownload = inFlightDownloads.get(cacheKey)
-
-  if (existingDownload) {
-    return existingDownload
-  }
-
-  const pendingDownload = downloadAndCacheRawgMedia(sourceUrl).finally(() => {
-    inFlightDownloads.delete(cacheKey)
-  })
-
-  inFlightDownloads.set(cacheKey, pendingDownload)
-  return pendingDownload
+  return sourceUrl
+    ? loadMedia(sourceUrl, () => downloadAndCacheRawgMedia(sourceUrl))
+    : null
 }
 
 export async function getCachedSteamGameMedia(
   token: string,
-): Promise<CachedGameMedia | null> {
-  const sourceUrl = parseSteamMediaToken(token)
+): Promise<CachedMedia | null> {
+  const sourceUrl = parseSteamMediaUrl(decodeMediaToken(token))
 
-  if (!sourceUrl) {
-    return null
-  }
-
-  const cacheKey = getCacheKey(sourceUrl)
-  const cached = await readCachedGameMedia(cacheKey)
-
-  if (cached) {
-    return cached
-  }
-
-  const existingDownload = inFlightDownloads.get(cacheKey)
-
-  if (existingDownload) {
-    return existingDownload
-  }
-
-  const pendingDownload = downloadAndCacheMedia(
-    sourceUrl,
-    cacheKey,
-    'Steam',
-  ).finally(() => {
-    inFlightDownloads.delete(cacheKey)
-  })
-
-  inFlightDownloads.set(cacheKey, pendingDownload)
-  return pendingDownload
+  return sourceUrl
+    ? loadMedia(sourceUrl, () => downloadAndCacheMedia(sourceUrl, 'Steam'))
+    : null
 }
 
 export function toClientAvatarUrl(
@@ -498,45 +306,27 @@ export function toClientAvatarUrl(
     return null
   }
 
-  if (!parseAvatarUrl(avatarUrl)) {
+  const sourceUrl = parseAvatarUrl(avatarUrl)
+
+  if (!sourceUrl) {
     return avatarUrl
   }
 
-  return `${getApiOrigin()}${avatarMediaProxyPathPrefix}${buildMediaToken(avatarUrl)}`
+  return `${getApiOrigin()}${avatarMediaProxyPathPrefix}${buildMediaToken(sourceUrl)}`
 }
 
 export async function getCachedAvatarMedia(
   token: string,
-): Promise<CachedGameMedia | null> {
-  const sourceUrl = parseAvatarMediaToken(token)
+): Promise<CachedMedia | null> {
+  const sourceUrl = parseAvatarUrl(decodeMediaToken(token))
 
-  if (!sourceUrl) {
-    return null
-  }
-
-  const cacheKey = getCacheKey(sourceUrl)
-  const cached = await readCachedGameMedia(cacheKey, avatarCacheMaxAgeMs)
-
-  if (cached) {
-    return cached
-  }
-
-  const existingDownload = inFlightDownloads.get(cacheKey)
-
-  if (existingDownload) {
-    return existingDownload
-  }
-
-  const pendingDownload = downloadAndCacheMedia(
-    sourceUrl,
-    cacheKey,
-    'Avatar',
-  ).finally(() => {
-    inFlightDownloads.delete(cacheKey)
-  })
-
-  inFlightDownloads.set(cacheKey, pendingDownload)
-  return pendingDownload
+  return sourceUrl
+    ? loadMedia(
+        sourceUrl,
+        () => downloadAndCacheMedia(sourceUrl, 'Avatar'),
+        avatarCacheMaxAgeMs,
+      )
+    : null
 }
 
 /**
@@ -560,7 +350,7 @@ export function resolveMediaSourceUrl(
 
     if (pathname.startsWith(avatarMediaProxyPathPrefix)) {
       const token = pathname.slice(avatarMediaProxyPathPrefix.length)
-      return parseAvatarMediaToken(token) ?? coverSource
+      return parseAvatarUrl(decodeMediaToken(token)) ?? coverSource
     }
   } catch {
     // Not an absolute URL: nothing to decode.
@@ -577,7 +367,7 @@ export function resolveMediaSourceUrl(
  */
 export async function getCachedMediaForSourceUrl(
   url: string | null | undefined,
-): Promise<CachedGameMedia | null> {
+): Promise<CachedMedia | null> {
   const coverSource = resolveMediaSourceUrl(url)
 
   if (!coverSource) {
