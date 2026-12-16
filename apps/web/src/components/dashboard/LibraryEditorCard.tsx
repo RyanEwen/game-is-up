@@ -18,7 +18,11 @@ import type {
   LibraryEntryIntent,
 } from '@game-is-up/shared'
 import { DashboardDeferredImage } from './DashboardDeferredImage'
-import { formatLibraryIntentLabel } from './dashboardUtils'
+import {
+  LibraryInterestField,
+  LibraryPlatformField,
+  LibraryScheduleField,
+} from './LibraryEntryFields'
 import { DashboardModalActionBar } from './DashboardModalActionBar'
 import { useDashboardContext } from '../../contexts/useDashboardContext'
 import { useResetOnChange } from '@dynamic-solutions-canada/web-app-kit'
@@ -304,34 +308,11 @@ export function LibraryEditorCard({
             </Sheet>
           ) : null}
         </Stack>
-        <Stack spacing={1}>
-          <Typography level="title-sm">Platform</Typography>
-          <Typography level="body-sm" sx={{ color: 'neutral.400' }}>
-            Choose every platform where you actually play this game. One library
-            entry can hold multiple platform flags.
-          </Typography>
-          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-            {platformOptions.map((platform) => (
-              <Button
-                key={platform}
-                size="sm"
-                variant={
-                  selectedPlatformLabels.includes(platform)
-                    ? 'solid'
-                    : 'outlined'
-                }
-                color={
-                  selectedPlatformLabels.includes(platform)
-                    ? 'primary'
-                    : 'neutral'
-                }
-                onClick={() => onTogglePlatformLabel(platform)}
-              >
-                {platform}
-              </Button>
-            ))}
-          </Stack>
-        </Stack>
+        <LibraryPlatformField
+          options={platformOptions}
+          selected={selectedPlatformLabels}
+          onToggle={onTogglePlatformLabel}
+        />
         {aliasTarget ? (
           <Stack spacing={1}>
             <Typography level="title-sm">Game alias</Typography>
@@ -392,44 +373,15 @@ export function LibraryEditorCard({
             </Stack>
           </Stack>
         ) : null}
-        <Stack spacing={1}>
-          <Typography level="title-sm">Interest level</Typography>
-          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-            {(['interested', 'wishlist', 'playing-now'] as const).map(
-              (intent) => (
-                <Button
-                  key={intent}
-                  size="sm"
-                  variant={libraryIntent === intent ? 'solid' : 'outlined'}
-                  color={libraryIntent === intent ? 'primary' : 'neutral'}
-                  onClick={() => onLibraryIntentChange(intent)}
-                >
-                  {formatLibraryIntentLabel(intent)}
-                </Button>
-              ),
-            )}
-          </Stack>
-        </Stack>
-        <Stack spacing={1}>
-          <Typography level="title-sm">
-            Game-specific schedule override
-          </Typography>
-          <Typography level="body-sm" sx={{ color: 'neutral.400' }}>
-            Leave this blank to use your profile schedule. Only fill it in when
-            this game usually happens at a different time.
-          </Typography>
-          <Input
-            placeholder={
-              currentUsualAvailability
-                ? `Usually ${currentUsualAvailability}`
-                : 'Example: Friday nights'
-            }
-            value={libraryAvailability}
-            onChange={(event) =>
-              onLibraryAvailabilityChange(event.target.value)
-            }
-          />
-        </Stack>
+        <LibraryInterestField
+          value={libraryIntent}
+          onChange={onLibraryIntentChange}
+        />
+        <LibraryScheduleField
+          value={libraryAvailability}
+          usualAvailability={currentUsualAvailability}
+          onChange={onLibraryAvailabilityChange}
+        />
       </DialogContent>
       <DashboardModalActionBar
         cancelAction={

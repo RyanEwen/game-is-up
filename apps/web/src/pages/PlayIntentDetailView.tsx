@@ -34,6 +34,7 @@ import {
 } from '@dynamic-solutions-canada/web-app-kit'
 import { PlayIntentAnswerControl } from '../components/dashboard/PlayIntentAnswerControl'
 import { PlayIntentDiscordLinks } from '../components/dashboard/PlayIntentDiscordLinks'
+import { LibraryEditorDialog } from '../components/dashboard/LibraryEditorDialog'
 import { PlayIntentGameTiles } from '../components/dashboard/PlayIntentGameTiles'
 import { PlayIntentPlayerGrid } from '../components/dashboard/PlayIntentPlayerGrid'
 import {
@@ -657,7 +658,11 @@ export function PlayIntentDetailView() {
             showLibraryState={playViewProps.isSignedIn}
             libraryGameIds={playViewProps.libraryGameIds}
             addingLibraryGameId={playViewProps.addingLibraryGameId}
-            onAddToLibrary={playViewProps.onAddGameToLibrary}
+            // The platforms shown are the host's, which say nothing about where
+            // the viewer plays, so the editor opens with none picked.
+            onAddToLibrary={(game) =>
+              playViewProps.onAddGameToLibrary({ ...game, platformLabels: [] })
+            }
           />
         ) : (
           <EmptyState
@@ -901,6 +906,7 @@ export function PlayIntentDetailView() {
           playViewProps.onRespondToPlayIntent(intent.id, 'late', minutes)
         }
       />
+      <LibraryEditorDialog />
     </Stack>
   )
 }

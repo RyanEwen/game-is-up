@@ -29,7 +29,7 @@ import PersonSearchRoundedIcon from '@mui/icons-material/PersonSearchRounded'
 import { EmptyState } from '@dynamic-solutions-canada/web-app-kit'
 import { ChoiceButtonGrid } from '../components/ChoiceButtonGrid'
 import { SignInRequiredState } from '../components/dashboard/SignInRequiredState'
-import { LibraryEditorCard } from '../components/dashboard/LibraryEditorCard'
+import { LibraryEditorDialog } from '../components/dashboard/LibraryEditorDialog'
 import { PersonCard } from '../components/dashboard/PersonCard'
 import { DashboardPageSections } from '../components/dashboard/DashboardPageSections'
 import { SectionNav } from '../components/dashboard/SectionNav'
@@ -733,57 +733,12 @@ function FriendsViewContent({
 }
 
 export function FriendsView() {
-  const { friendsViewProps, libraryViewProps } = useDashboardContext()
-  const gameAliasByGameId = new Map(
-    libraryViewProps.gameAliases.map((alias) => [
-      alias.gameId,
-      alias.aliasValue,
-    ]),
-  )
-  const editorGameAlias = libraryViewProps.editingLibraryEntry
-    ? (gameAliasByGameId.get(libraryViewProps.editingLibraryEntry.gameId) ??
-      null)
-    : null
+  const { friendsViewProps } = useDashboardContext()
 
   return (
     <>
       <FriendsViewContent {...friendsViewProps} />
-      <DashboardModal
-        open={libraryViewProps.isLibraryEditorOpen}
-        onClose={libraryViewProps.closeLibraryEditor}
-        width="min(96vw, 760px)"
-      >
-        <LibraryEditorCard
-          editingLibraryEntry={libraryViewProps.editingLibraryEntry}
-          libraryTitle={libraryViewProps.libraryTitle}
-          onLibraryTitleChange={libraryViewProps.onLibraryTitleChange}
-          selectedCatalogResult={libraryViewProps.selectedCatalogResult}
-          gameSuggestions={libraryViewProps.gameSuggestions}
-          gameSuggestionsLoading={libraryViewProps.gameSuggestionsLoading}
-          onSelectSuggestion={libraryViewProps.onSelectSuggestion}
-          platformOptions={libraryViewProps.platformOptions}
-          selectedPlatformLabels={libraryViewProps.selectedPlatformLabels}
-          onTogglePlatformLabel={libraryViewProps.onTogglePlatformLabel}
-          libraryIntent={libraryViewProps.libraryIntent}
-          onLibraryIntentChange={libraryViewProps.onLibraryIntentChange}
-          currentUsualAvailability={libraryViewProps.currentUsualAvailability}
-          libraryAvailability={libraryViewProps.libraryAvailability}
-          onLibraryAvailabilityChange={
-            libraryViewProps.onLibraryAvailabilityChange
-          }
-          gameAlias={editorGameAlias}
-          aliasSaving={Boolean(
-            libraryViewProps.editingLibraryEntry &&
-            libraryViewProps.aliasSavingKey ===
-              `game:${libraryViewProps.editingLibraryEntry.gameId}`,
-          )}
-          onSaveGameAlias={libraryViewProps.onSaveGameAlias}
-          onDeleteGameAlias={libraryViewProps.onDeleteGameAlias}
-          librarySaving={libraryViewProps.librarySaving}
-          onAddLibraryEntry={libraryViewProps.onAddLibraryEntry}
-          onCancelLibraryEdit={libraryViewProps.onCancelLibraryEdit}
-        />
-      </DashboardModal>
+      <LibraryEditorDialog />
     </>
   )
 }

@@ -22,6 +22,8 @@ import {
   getObservedLibrarySuggestions,
 } from './library-suggestions.js'
 import { backfillPlayIntentNotificationsForUserLibraryChange } from './play-intents.js'
+import { refreshLiveInvitesListingGames } from './play-intent-library-invite-refresh.js'
+import { runInBackground } from './run-in-background.js'
 import { publishDashboardInvalidation } from './dashboard-events.js'
 
 function toLibraryEntryIntent(intentType: GameIntentType): LibraryEntryIntent {
@@ -141,6 +143,12 @@ export async function saveLibraryGame(
   condition?: LibrarySaveCondition,
 ) {
   await writeLibraryGame(userId, gameId, input, condition)
+  // Not awaited: redrawing a Discord message (and its image) must not hold up the save.
+  runInBackground(
+    'Failed to refresh invites after a library change',
+    refreshLiveInvitesListingGames(userId, [gameId]),
+    { userId },
+  )
   await backfillPlayIntentNotificationsForUserLibraryChange(userId)
   publishDashboardInvalidation({
     domains: ['library', 'discovery', 'play-intents'],

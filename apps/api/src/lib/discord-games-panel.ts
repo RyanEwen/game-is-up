@@ -3,10 +3,6 @@ import { ButtonStyle } from 'discord.js'
 import type { DiscordNotice } from './discord-notices.js'
 import { z } from 'zod'
 import {
-  libraryEntryIntentSchema,
-  type UpsertLibraryEntryRequest,
-} from '@game-is-up/shared'
-import {
   findOrCreateGameFromCatalogMatch,
   searchGamesByTitle,
 } from './game-catalog.js'
@@ -17,6 +13,10 @@ import {
   saveLibraryGame,
 } from './library.js'
 import { prisma } from './prisma.js'
+import {
+  buildLibraryFormFields,
+  readLibraryForm,
+} from './discord-library-form.js'
 import {
   type AccountPanelInteraction,
   panelRevision,
@@ -30,13 +30,6 @@ import {
   panelSelect,
   panelView,
 } from './discord-account-panel.js'
-
-/** Accept display labels and existing API slugs without making users type storage syntax. */
-export function parsePanelPlayInterest(value: string) {
-  return libraryEntryIntentSchema.parse(
-    value.trim().toLowerCase().replace(/\s+/g, '-'),
-  )
-}
 
 /** Empty libraries can start here without finishing web onboarding first. */
 export async function renderGamesPanel(
@@ -271,49 +264,12 @@ export async function handleGamesPanel(
         message: 'That catalog game is unavailable. Search again.',
       })
     }
-    const platformText =
-      entry?.platforms.map((platform) => platform.platformLabel).join(', ') ??
-      ''
-    // Oversized saved lists remain intact. Blank editing preserves platform rows in place.
-    const platformValue = platformText.length <= 4000 ? platformText : undefined
     await interaction.showModal(
       panelModal(
         actor,
         entry ? 'game-edit-save' : 'game-add-save',
         entry ? 'Edit game' : 'Add game',
-        [
-          {
-            id: 'platforms',
-            label: entry
-              ? 'Platforms (blank keeps current)'
-              : 'Platforms, separated by commas',
-            max: 4000,
-            value: platformValue,
-            required: !entry,
-            placeholder: entry
-              ? 'Separate replacements with commas, or leave blank to keep every current platform'
-              : game.platforms
-                  .map((platform) => platform.platformLabel)
-                  .join(', ')
-                  .slice(0, 100) || 'PC, PlayStation 5',
-          },
-          {
-            id: 'intent',
-            label: 'Interested, Wishlist, or Playing now',
-            max: 20,
-            value:
-              entry && entry.intentType !== 'COMPLETED'
-                ? entry.intentType.toLowerCase().replaceAll('_', ' ')
-                : 'interested',
-          },
-          {
-            id: 'availability',
-            label: 'Availability (blank uses your usual)',
-            max: 80,
-            value: entry?.availability ?? '',
-            required: false,
-          },
-        ],
+        buildLibraryFormFields(game.platforms, entry),
         entry ? [entry.id, panelRevision(entry.updatedAt)] : [game.id],
       ),
     )
@@ -342,24 +298,11 @@ export async function handleGamesPanel(
         message: 'That catalog game is unavailable. Search again.',
       })
     }
-    const enteredPlatforms = interaction.fields
-      .getTextInputValue('platforms')
-      .trim()
-    const preservePlatforms = Boolean(entry && !enteredPlatforms)
-    const payload: UpsertLibraryEntryRequest = {
-      title: game.title.slice(0, 80),
-      platformLabels:
-        preservePlatforms && entry
-          ? entry.platforms.map((platform) => platform.platformLabel)
-          : enteredPlatforms
-              .split(',')
-              .map((label) => label.trim())
-              .filter(Boolean),
-      intent: parsePanelPlayInterest(
-        interaction.fields.getTextInputValue('intent'),
-      ),
-      availability: interaction.fields.getTextInputValue('availability'),
-    }
+    const { payload, preservePlatforms } = readLibraryForm(
+      interaction.fields,
+      game.title,
+      entry?.platforms.map((platform) => platform.platformLabel) ?? null,
+    )
     await saveLibraryGame(
       userId,
       game.id,

@@ -113,14 +113,15 @@ export function FriendsPanelMock() {
  * A call-to-play invite DM.
  *
  * @param sample Which call card render to show (see guide-call-cards.ts).
- * @param showMissingGames Show the dropdown for games the recipient doesn't own.
+ * @param acceptedWithMissingGame Show the invite once accepted, with the controls for a game the
+ *   recipient doesn't own: add to library, and stop invites.
  */
 export function InviteMessageMock({
   sample = 'invite',
-  showMissingGames = false,
+  acceptedWithMissingGame = false,
 }: {
   sample?: string
-  showMissingGames?: boolean
+  acceptedWithMissingGame?: boolean
 }) {
   return (
     <DiscordWindow heading="@ Game's Up! Bot">
@@ -150,14 +151,36 @@ export function InviteMessageMock({
           ]}
         />
         <DiscordButtons
-          buttons={[
-            { label: "I'm interested", style: 'success' },
-            { label: "Can't make it", style: 'danger' },
-            { label: 'Open in App', style: 'link' },
-          ]}
+          buttons={
+            acceptedWithMissingGame
+              ? [
+                  { label: "I'll be late", style: 'secondary' },
+                  { label: "Can't make it", style: 'danger' },
+                  { label: 'Invite a friend', style: 'primary' },
+                  // A dropdown cannot share its row, so here Open in App comes last, below.
+                ]
+              : [
+                  { label: "I'm interested", style: 'success' },
+                  { label: "Can't make it", style: 'danger' },
+                  { label: 'Open in App', style: 'link' },
+                ]
+          }
         />
-        {showMissingGames ? (
-          <DiscordSelect placeholder="Stop invites for Deep Rock Galactic (you don't have it)..." />
+        {acceptedWithMissingGame ? (
+          <>
+            <DiscordButtons
+              buttons={[
+                {
+                  label: 'Add Deep Rock Galactic to library',
+                  style: 'secondary',
+                },
+              ]}
+            />
+            <DiscordSelect placeholder="Stop invites for Deep Rock Galactic (you don't have it)..." />
+            <DiscordButtons
+              buttons={[{ label: 'Open in App', style: 'link' }]}
+            />
+          </>
         ) : null}
       </DiscordMessage>
     </DiscordWindow>

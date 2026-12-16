@@ -1,10 +1,10 @@
 /**
  * A call's games as cover tiles, like the call card: the cover at its own
  * wide shape, the title (which opens the usual game menu: details and add to
- * library) and one line under it (platform, and whether it is in the
- * viewer's library).
+ * library), one line under it (platform, and whether it is in the viewer's
+ * library), and an "Add to library" button on a game the viewer lacks.
  */
-import { Box, Typography } from '@mui/joy'
+import { Box, Button, Typography } from '@mui/joy'
 import { GameCoverArt } from './GameCoverArt'
 import { GameActionPopover } from './GameActionPopover'
 import type { DashboardLibraryQuickAddGame } from './types'
@@ -75,6 +75,19 @@ export function PlayIntentGameTiles({
               >
                 {detail}
               </Typography>
+              {showLibraryState && !inLibrary ? (
+                <Button
+                  size="sm"
+                  variant="soft"
+                  fullWidth
+                  aria-label={`Add ${game.title} to library`}
+                  loading={addingLibraryGameId === game.gameId}
+                  onClick={() => void onAddToLibrary(game)}
+                  sx={{ mt: 0.75 }}
+                >
+                  Add to library
+                </Button>
+              ) : null}
             </Box>
           </Box>
         )

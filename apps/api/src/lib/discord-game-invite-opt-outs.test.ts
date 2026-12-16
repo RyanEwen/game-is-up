@@ -83,11 +83,43 @@ test('an invite with every optional row stays within five rows', () => {
           voiceChannelUrl: 'https://discord.com/channels/1/3',
           inviteUrl: null,
         } as never,
-        missingGames: [{ gameId: halo, title: 'Halo' }],
+        // The most games a call can have, all missing: the fullest an invite gets.
+        missingGames: Array.from({ length: 5 }, (_, index) => ({
+          gameId: halo.replace(/.$/, String(index)),
+          title: `Halo ${index}`,
+          canStopInvites: true,
+        })),
       },
     )
 
     assert.ok(rows.length <= 5, `${responseChoice}: ${rows.length} rows`)
     assert.match(JSON.stringify(rows), /game-invite-opt-out:/)
+    // Adding the games is offered only once the person has accepted.
+    assert.equal(
+      JSON.stringify(rows).includes('game-invite-add:'),
+      responseChoice === NotificationResponseChoice.JOIN,
+      `${responseChoice}: add buttons`,
+    )
+    assert.match(JSON.stringify(rows), /Open in App/)
   }
+})
+
+test('someone who turned off invites without the game can add it, with nothing to stop', () => {
+  const rows = JSON.stringify(
+    buildPlayIntentNotificationComponents(
+      'notification-1',
+      'creator-1',
+      'Creator',
+      NotificationResponseChoice.JOIN,
+      NotificationType.FRIEND_PLAYING,
+      {
+        forceInteractive: true,
+        playIntentId: callId,
+        missingGames: [{ gameId: halo, title: 'Halo', canStopInvites: false }],
+      },
+    ),
+  )
+
+  assert.match(rows, /Add Halo to library/)
+  assert.doesNotMatch(rows, /game-invite-opt-out:/)
 })

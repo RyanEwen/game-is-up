@@ -15,6 +15,7 @@ import {
 import { AuthProvider } from '../generated/prisma/client.js'
 import { addGameInviteOptOut } from './game-invite-opt-outs.js'
 import { gameInviteOptOutPrefix } from './play-intent-interaction-ids.js'
+import type { RecipientMissingGame } from './play-intent-players.js'
 import { logger } from './logger.js'
 import { buildDiscordNoticeReply } from './discord-notices.js'
 import { prisma } from './prisma.js'
@@ -30,12 +31,14 @@ export function isGameInviteOptOutCustomId(customId: string) {
   return customId.startsWith(gameInviteOptOutPrefix)
 }
 
-/** The dropdown row for an invite, or null when the recipient owns every game. */
+/** The dropdown row for an invite, or null when there is no game to stop invites for. */
 export function buildGameInviteOptOutRow(
   playIntentId: string,
-  missingGames: Array<{ gameId: string; title: string }>,
+  missingGames: RecipientMissingGame[],
 ) {
-  const options = missingGames.slice(0, maximumOptions)
+  const options = missingGames
+    .filter((game) => game.canStopInvites)
+    .slice(0, maximumOptions)
 
   if (options.length === 0) {
     return null

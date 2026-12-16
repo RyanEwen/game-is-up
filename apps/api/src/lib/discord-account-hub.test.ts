@@ -126,6 +126,8 @@ const database = {
       return blocked ? [] : [candidate]
     },
   },
+  // Saving a game looks for live invites to redraw; nobody here has one.
+  notification: { findMany: async () => [] },
   userGameInterest: {
     findMany: async () => {
       if (libraryReadFails) throw new Error('Library unavailable')
@@ -279,7 +281,8 @@ const {
   panelRevision,
   parsePanelRevision,
 } = await import('./discord-account-panel.js')
-const { renderGamesPanel, handleGamesPanel, parsePanelPlayInterest } =
+const { parsePanelPlayInterest } = await import('./discord-library-form.js')
+const { renderGamesPanel, handleGamesPanel } =
   await import('./discord-games-panel.js')
 const { renderFriendsPanel, addEligiblePanelFriend } =
   await import('./discord-friends-panel.js')

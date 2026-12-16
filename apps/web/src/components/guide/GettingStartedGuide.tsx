@@ -488,7 +488,10 @@ export function GettingStartedGuide({
           number={7}
           title="Stay in the loop"
           visual={
-            <InviteMessageMock sample="invite-updated" showMissingGames />
+            <InviteMessageMock
+              sample="invite-updated"
+              acceptedWithMissingGame
+            />
           }
         >
           <Typography level="body-md">
@@ -500,10 +503,12 @@ export function GettingStartedGuide({
             tab always has the latest too.
           </Typography>
           <GuideTip>
-            Invited to a game you don&apos;t own? It&apos;s marked on the cover,
-            and the dropdown under the invite stops invites for that game until
-            you add it to your library. The app&apos;s Play settings let you
-            turn these invites off altogether.
+            Invited to a game that isn&apos;t in your library? It&apos;s marked
+            on the cover. Once you say you&apos;re interested, an{' '}
+            <strong>Add to library</strong> button for it appears under the
+            invite: press it and say where you play it. Or use the dropdown to
+            stop invites for that game until you add it. The app&apos;s Play
+            settings let you turn these invites off altogether.
           </GuideTip>
         </GuideStep>
 

@@ -55,6 +55,7 @@ import { prisma } from './prisma.js'
 import {
   loadPlayIntentPlayersByPlayIntentId,
   loadRecipientMissingGames,
+  type RecipientMissingGame,
 } from './play-intent-players.js'
 
 type DebugDmPreviewPayload = ReturnType<typeof buildDebugDmPreview>
@@ -1413,10 +1414,7 @@ export async function buildDebugAdminSnapshot() {
   // invites: per call, which games each previewed recipient does not own.
   const playersByPlayIntentId =
     await loadPlayIntentPlayersByPlayIntentId(previewPlayIntentIds)
-  const missingGamesByRecipientKey = new Map<
-    string,
-    Array<{ gameId: string; title: string }>
-  >()
+  const missingGamesByRecipientKey = new Map<string, RecipientMissingGame[]>()
 
   for (const playIntent of previewPlayIntentMap.values()) {
     const recipientUserIds = recentNotifications

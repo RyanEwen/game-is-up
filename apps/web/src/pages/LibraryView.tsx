@@ -19,15 +19,11 @@ import {
 } from '@mui/joy'
 import type {
   GameDetails,
-  GameSearchResponse,
-  GameSearchResult,
   ImportSteamLibrarySelectionRequest,
   LibraryEntry,
-  LibraryEntryIntent,
   LibrarySuggestedGame,
   SteamLibraryImportGame,
   SteamLibraryImportPreviewResponse,
-  UserGameAlias,
   UserPlatformAlias,
 } from '@game-is-up/shared'
 import { gameDetailsResponseSchema } from '@game-is-up/shared'
@@ -42,7 +38,7 @@ import {
   useResetOnChange,
 } from '@dynamic-solutions-canada/web-app-kit'
 import { SignInRequiredState } from '../components/dashboard/SignInRequiredState'
-import { LibraryEditorCard } from '../components/dashboard/LibraryEditorCard'
+import { LibraryEditorDialog } from '../components/dashboard/LibraryEditorDialog'
 import { LibraryEntryCard } from '../components/dashboard/LibraryEntryCard'
 import { LibrarySuggestionsRow } from '../components/dashboard/LibrarySuggestionsRow'
 import { DashboardPageSections } from '../components/dashboard/DashboardPageSections'
@@ -1310,36 +1306,15 @@ function LibraryViewContent({
   usualAvailabilityHelperText,
   onUsualAvailabilityChange,
   onSaveUsualAvailability,
-  isLibraryEditorOpen,
   openLibraryEditor,
-  closeLibraryEditor,
-  editingLibraryEntry,
-  libraryTitle,
-  onLibraryTitleChange,
-  selectedCatalogResult,
-  gameSuggestions,
-  gameSuggestionsLoading,
-  onSelectSuggestion,
-  platformOptions,
-  selectedPlatformLabels,
-  onTogglePlatformLabel,
-  libraryIntent,
-  onLibraryIntentChange,
   currentUsualAvailability,
-  libraryAvailability,
-  onLibraryAvailabilityChange,
   librarySaving,
-  onAddLibraryEntry,
-  onCancelLibraryEdit,
   libraryEntries,
   suggestedGames,
   platformAliases,
-  gameAliases,
   aliasSavingKey,
   onSavePlatformAlias,
   onDeletePlatformAlias,
-  onSaveGameAlias,
-  onDeleteGameAlias,
   libraryGameIds,
   addingLibraryGameId,
   editingLibraryEntryId,
@@ -1375,36 +1350,15 @@ function LibraryViewContent({
   usualAvailabilityHelperText: string
   onUsualAvailabilityChange: (value: string) => void
   onSaveUsualAvailability: () => Promise<void>
-  isLibraryEditorOpen: boolean
   openLibraryEditor: () => void
-  closeLibraryEditor: () => void
-  editingLibraryEntry: LibraryEntry | null
-  libraryTitle: string
-  onLibraryTitleChange: (value: string) => void
-  selectedCatalogResult: GameSearchResult | null
-  gameSuggestions: GameSearchResponse['results']
-  gameSuggestionsLoading: boolean
-  onSelectSuggestion: (result: GameSearchResult) => void
-  platformOptions: string[]
-  selectedPlatformLabels: string[]
-  onTogglePlatformLabel: (platform: string) => void
-  libraryIntent: LibraryEntryIntent
-  onLibraryIntentChange: (intent: LibraryEntryIntent) => void
   currentUsualAvailability: string | null
-  libraryAvailability: string
-  onLibraryAvailabilityChange: (value: string) => void
   librarySaving: boolean
-  onAddLibraryEntry: () => Promise<void>
-  onCancelLibraryEdit: () => void
   libraryEntries: LibraryEntry[]
   suggestedGames: LibrarySuggestedGame[]
   platformAliases: UserPlatformAlias[]
-  gameAliases: UserGameAlias[]
   aliasSavingKey: string | null
   onSavePlatformAlias: (platform: string, aliasValue: string) => Promise<void>
   onDeletePlatformAlias: (platform: string) => Promise<void>
-  onSaveGameAlias: (gameId: string, aliasValue: string) => Promise<void>
-  onDeleteGameAlias: (gameId: string) => Promise<void>
   libraryGameIds: ReadonlySet<string>
   addingLibraryGameId: string | null
   editingLibraryEntryId: string | null
@@ -1416,13 +1370,6 @@ function LibraryViewContent({
   if (error) {
     return <DashboardApiIssueCard error={error} />
   }
-
-  const gameAliasByGameId = new Map(
-    gameAliases.map((alias) => [alias.gameId, alias.aliasValue]),
-  )
-  const editorGameAlias = editingLibraryEntry
-    ? (gameAliasByGameId.get(editingLibraryEntry.gameId) ?? null)
-    : null
 
   if (!isSignedIn) {
     return (
@@ -1459,39 +1406,7 @@ function LibraryViewContent({
         <SectionNav aria-label="Library sections" sections={librarySections} />
       }
     >
-      <DashboardModal
-        open={isLibraryEditorOpen}
-        onClose={closeLibraryEditor}
-        width="min(96vw, 760px)"
-      >
-        <LibraryEditorCard
-          editingLibraryEntry={editingLibraryEntry}
-          libraryTitle={libraryTitle}
-          onLibraryTitleChange={onLibraryTitleChange}
-          selectedCatalogResult={selectedCatalogResult}
-          gameSuggestions={gameSuggestions}
-          gameSuggestionsLoading={gameSuggestionsLoading}
-          onSelectSuggestion={onSelectSuggestion}
-          platformOptions={platformOptions}
-          selectedPlatformLabels={selectedPlatformLabels}
-          onTogglePlatformLabel={onTogglePlatformLabel}
-          libraryIntent={libraryIntent}
-          onLibraryIntentChange={onLibraryIntentChange}
-          currentUsualAvailability={currentUsualAvailability}
-          libraryAvailability={libraryAvailability}
-          onLibraryAvailabilityChange={onLibraryAvailabilityChange}
-          gameAlias={editorGameAlias}
-          aliasSaving={Boolean(
-            editingLibraryEntry &&
-            aliasSavingKey === `game:${editingLibraryEntry.gameId}`,
-          )}
-          onSaveGameAlias={onSaveGameAlias}
-          onDeleteGameAlias={onDeleteGameAlias}
-          librarySaving={librarySaving}
-          onAddLibraryEntry={onAddLibraryEntry}
-          onCancelLibraryEdit={onCancelLibraryEdit}
-        />
-      </DashboardModal>
+      <LibraryEditorDialog />
 
       <DashboardModal
         open={isSteamImportModalOpen}

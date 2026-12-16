@@ -36,7 +36,8 @@ These are this app's own UI conventions. The conventions shared across the app f
 - A page-header filter dropdown is `HeaderFilterSelect` (`components/dashboard/HeaderFilterSelect.tsx`; the add-on and size are in `headerFilterLabel.tsx`): its label is an add-on strip inside the dropdown's left edge, fills its row on phones, and from `sm` up every filter shares one width so stacked filters line up. The Discord server picker takes the same add-on through its `label` prop, wrapped in a box with `headerFilterSelectSx`. Do not put a separate text label beside a filter or size one by hand.
 - A call to play is drawn in the call card's language everywhere it appears: the gold time box (`PlayIntentWhenBox`), game cover tiles (`PlayIntentGameTiles`), people as answer pills (`PlayIntentPlayerGrid`), Discord places as full-width rows (`PlayIntentDiscordLinks`), and answers as `PlayIntentAnswerControl`. A list item is a `PlayIntentCard` whose title link overlays the whole card. Gold marks the call's time and section eyebrows, not surface fills.
 - Auto-dismissing notices and banners in dashboard hooks go through `useTimedNotice`.
-- Per-item actions on a person or a game open from that item through `FriendActionPopover` or `GameActionPopover`.
+- Per-item actions on a person or a game open from that item through `FriendActionPopover` or `GameActionPopover`. The one exception is a call's page, where a game the viewer lacks also shows its "Add to library" button on the tile, since adding it is the likely next step for someone invited to play it.
+- Adding a game asks for its platforms, interest and schedule with the fields in `components/dashboard/LibraryEntryFields.tsx`: dashboard pages render `LibraryEditorDialog` and open it with `openLibraryEditorForGame`; a page outside the dashboard uses `AddGameToLibraryDialog`. Do not pick platforms for the person from someone else's entry.
 
 ## Icons
 

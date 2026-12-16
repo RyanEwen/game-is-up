@@ -1132,7 +1132,7 @@ export function useDashboardApp() {
       onToggleFriend: handleToggleFriend,
       libraryGameIds,
       addingLibraryGameId,
-      onAddGameToLibrary: handleAddGameToLibrary,
+      onAddGameToLibrary: openLibraryEditorForGame,
       onToggleDiscordAutoPromptPlayIntent:
         handleDiscordAutoPromptPlayIntentChange,
       friendsListMutationPending,

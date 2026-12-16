@@ -3,7 +3,8 @@
  * cancel at the far right. Buttons that do not fit side by side on a phone move to another row
  * at full size, instead of shrinking until their labels wrap or the last one is cut off.
  */
-import type { ReactNode } from 'react'
+// React in scope: the root test runner compiles .tsx with the classic JSX transform.
+import React, { type ReactNode } from 'react'
 import { Box, DialogActions } from '@mui/joy'
 
 export function DashboardModalActionBar({

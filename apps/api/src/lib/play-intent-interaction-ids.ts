@@ -13,6 +13,9 @@ export const playIntentFriendInvitePrefix = 'ctp-friend-invite:'
 /** The invite dropdown that stops invites for games the recipient does not own. */
 export const gameInviteOptOutPrefix = 'game-invite-opt-out:'
 
+/** The invite buttons, and the form they open, that add a game the recipient does not own. */
+export const gameInviteAddPrefix = 'game-invite-add:'
+
 /** The buttons on a Game's Up! invite DM that stop, or allow again, all invites to the recipient. */
 export const discordInviteOptOutPrefix = 'invite-opt-out:'
 

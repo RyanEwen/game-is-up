@@ -31,6 +31,7 @@ import {
   listsActionOpensModal,
   handleFriendsListsPanel,
 } from './discord-friends-lists-panel.js'
+import { libraryFormErrorMessage } from './discord-library-form.js'
 import { FriendsListValidationError } from './friends-lists.js'
 import { buildDiscordNoticeReply } from './discord-notices.js'
 import { RecordChangedError } from './mutation-conflict.js'
@@ -77,7 +78,7 @@ function panelErrorNotice(error: unknown, action: string) {
       return 'Enter at least 2 characters of the game title, then search again.'
     }
     if (action.startsWith('game')) {
-      return 'Enter at least one platform separated by commas, choose Interested, Wishlist, or Playing now, and keep availability within 80 characters. Reopen the action to try again.'
+      return libraryFormErrorMessage
     }
     return 'That selection is out of date. Refresh your private panel and choose a current person.'
   }

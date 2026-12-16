@@ -63,6 +63,11 @@ import { env } from './env.js'
 import { refreshGamesUpPosts } from './games-up-post-refresh.js'
 import { prisma } from './prisma.js'
 import {
+  handleGameInviteAddButton,
+  handleGameInviteAddSubmit,
+  isGameInviteAddCustomId,
+} from './discord-game-invite-adds.js'
+import {
   handleGameInviteOptOutInteraction,
   isGameInviteOptOutCustomId,
 } from './discord-game-invite-opt-outs.js'
@@ -1435,6 +1440,17 @@ export async function startDiscordPresenceBot() {
     }
 
     if (
+      interaction.isButton() &&
+      isGameInviteAddCustomId(interaction.customId)
+    ) {
+      runInBackground(
+        'Failed to open the library form from an invite',
+        handleGameInviteAddButton(interaction),
+      )
+      return
+    }
+
+    if (
       (interaction.isButton() || interaction.isStringSelectMenu()) &&
       interaction.customId.startsWith(playIntentFriendInvitePrefix)
     ) {
@@ -1480,6 +1496,11 @@ export async function startDiscordPresenceBot() {
         runInBackground(
           'Failed to handle a running-late form',
           handleRunningLateModalSubmit(interaction),
+        )
+      } else if (isGameInviteAddCustomId(interaction.customId)) {
+        runInBackground(
+          'Failed to handle a library form from an invite',
+          handleGameInviteAddSubmit(interaction),
         )
       }
       return

@@ -112,20 +112,27 @@ export async function loadPlayIntentPlayersByPlayIntentId(
   return playersByPlayIntentId
 }
 
+/** A call's game that an invite's recipient does not own. */
+export type RecipientMissingGame = {
+  gameId: string
+  title: string
+  /**
+   * Whether the invite offers to stop invites for this game. False for someone who turned off
+   * invites for games they don't have, since opting out would change nothing.
+   */
+  canStopInvites: boolean
+}
+
 /**
  * For each recipient, the call's games they do not own (no non-completed library entry), in the
- * call's order, which the invite names and offers to opt out of. Recipients who own every game,
- * or who turned off invites for games they don't have (so opting out would change nothing), map
- * to an empty list.
+ * call's order, which the invite names and offers to add to their library or opt out of.
+ * Recipients who own every game map to an empty list.
  */
 export async function loadRecipientMissingGames(
   games: Array<{ gameId: string; title: string }>,
   recipientUserIds: string[],
 ) {
-  const missingByUserId = new Map<
-    string,
-    Array<{ gameId: string; title: string }>
-  >()
+  const missingByUserId = new Map<string, RecipientMissingGame[]>()
   const uniqueUserIds = [...new Set(recipientUserIds)]
 
   if (games.length === 0 || uniqueUserIds.length === 0) {
@@ -154,9 +161,12 @@ export async function loadRecipientMissingGames(
   for (const userId of uniqueUserIds) {
     missingByUserId.set(
       userId,
-      decliningUserIds.has(userId)
-        ? []
-        : games.filter((game) => !ownedKeys.has(`${userId}:${game.gameId}`)),
+      games
+        .filter((game) => !ownedKeys.has(`${userId}:${game.gameId}`))
+        .map((game) => ({
+          ...game,
+          canStopInvites: !decliningUserIds.has(userId),
+        })),
     )
   }
 

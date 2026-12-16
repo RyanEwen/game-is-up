@@ -157,12 +157,14 @@ import {
   loadPlayIntentCallCards,
   playIntentCallCardKey,
 } from './play-intent-call-card.js'
+import { buildGameInviteAddRow } from './discord-game-invite-add-row.js'
 import { buildGameInviteOptOutRow } from './discord-game-invite-opt-outs.js'
 import {
   loadPlayIntentPlayersByPlayIntentId,
   loadRecipientMissingGames,
   playIntentListsEveryPlayer,
   toPlayIntentPlayerStatus,
+  type RecipientMissingGame,
 } from './play-intent-players.js'
 import {
   formatPlayIntentDateLabel,
@@ -390,8 +392,8 @@ type PlayIntentAudienceTargetFriend = {
 type RecipientPlayIntentDetails = {
   /** Everyone invited with their answer; when present, one Players section replaces Audience and Interest. */
   players?: PlayIntentPlayer[]
-  /** The call's games the recipient does not own: named under Games, and offered for opting out. */
-  recipientMissingGames?: Array<{ gameId: string; title: string }>
+  /** The call's games the recipient does not own: named under Games, and offered to add or opt out of. */
+  recipientMissingGames?: RecipientMissingGame[]
   headline?: string | null
   selectionMode?:
     'ENTIRE_LIBRARY' | 'SELECTED_GAMES' | 'library' | 'subset' | null
@@ -1625,8 +1627,8 @@ export function buildPlayIntentNotificationComponents(
     ) => string
     runningLate?: boolean
     discordSpace?: PlayIntentDiscordSpaceRecipientContext | null
-    /** The call's games the recipient does not own; adds the "never invite me" dropdown. */
-    missingGames?: Array<{ gameId: string; title: string }>
+    /** The call's games the recipient does not own; adds the "Stop invites" row, and "Add to library" once they are in. */
+    missingGames?: RecipientMissingGame[]
   } = {},
 ) {
   const rows: ActionRowBuilder<MessageActionRowComponentBuilder>[] = []
@@ -1690,13 +1692,17 @@ export function buildPlayIntentNotificationComponents(
     )
   }
 
-  const optOutRow =
-    options.playIntentId && options.missingGames
-      ? buildGameInviteOptOutRow(options.playIntentId, options.missingGames)
-      : null
-
-  if (optOutRow) {
-    rows.push(optOutRow)
+  if (options.playIntentId && options.missingGames) {
+    // Adding the games waits until the person is in, which keeps an unanswered invite short.
+    const addRow =
+      responseChoice === NotificationResponseChoice.JOIN
+        ? buildGameInviteAddRow(options.playIntentId, options.missingGames)
+        : null
+    const missingGameRows = [
+      addRow,
+      buildGameInviteOptOutRow(options.playIntentId, options.missingGames),
+    ]
+    rows.push(...missingGameRows.filter((row) => row !== null))
   }
 
   if (!(options.forceInteractive ?? supportsDiscordInteractiveMessages())) {
@@ -3558,10 +3564,7 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
       ),
     ])
   // Per call, which of its games each recipient being refreshed does not own.
-  const missingGamesByRecipientKey = new Map<
-    string,
-    Array<{ gameId: string; title: string }>
-  >()
+  const missingGamesByRecipientKey = new Map<string, RecipientMissingGame[]>()
   const invitationsByPlayIntentId = new Map<
     string,
     { games: Array<{ gameId: string; title: string }>; userIds: string[] }

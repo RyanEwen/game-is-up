@@ -540,7 +540,11 @@ test('an invite shows one Players section, the games the recipient lacks, and a 
         { label: 'Kim', status: 'waiting' },
       ],
       recipientMissingGames: [
-        { gameId: '22222222-2222-4222-8222-222222222222', title: 'Halo' },
+        {
+          gameId: '22222222-2222-4222-8222-222222222222',
+          title: 'Halo',
+          canStopInvites: true,
+        },
       ],
     },
   })
@@ -595,7 +599,9 @@ test('an invite with a call card also carries a compact embed without what the i
       headline: 'Raid night',
       selectionMode: 'SELECTED_GAMES',
       selectedGameTitles: ['Helldivers 2', 'Deep Rock Galactic'],
-      recipientMissingGames: [{ gameId: 'g2', title: 'Deep Rock Galactic' }],
+      recipientMissingGames: [
+        { gameId: 'g2', title: 'Deep Rock Galactic', canStopInvites: true },
+      ],
       note: 'Bring snacks',
       players: [{ label: 'Morgan', status: 'interested' }],
       callCard,
@@ -675,7 +681,9 @@ test('details the image shows leave the text: the note, badged games and who inv
       headline: 'Raid night',
       note: 'Bring snacks',
       scope: 'SPECIFIC_FRIENDS',
-      recipientMissingGames: [{ gameId: 'g2', title: 'Deep Rock Galactic' }],
+      recipientMissingGames: [
+        { gameId: 'g2', title: 'Deep Rock Galactic', canStopInvites: true },
+      ],
       players: [{ label: 'Morgan', status: 'interested' }],
       callCard: {
         host: { name: 'Ryan', avatarUrl: null },

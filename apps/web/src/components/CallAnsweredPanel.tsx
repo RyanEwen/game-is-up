@@ -1,12 +1,14 @@
 /**
  * The confirmation the public call pages (`/call-invite/:id` and `/join/:token`) show after an
- * answer: the message, "Open the call", and an offer to add the host as a friend. Their shared
+ * answer: the message, "Open the call", an offer to add the host as a friend, and the call's
+ * games missing from the viewer's library. Their shared
  * wording lives in `lib/callAnswers.ts`.
  */
 // React in scope: the root test runner compiles .tsx with the classic JSX transform.
 import React, { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Stack, Typography } from '@mui/joy'
+import { AddCallGamesSection } from './AddCallGamesSection'
 import { apiRequest, noResponseBody } from '../lib/apiQuery'
 import { callAnsweredMessages, type CallPageAnswer } from '../lib/callAnswers'
 
@@ -77,6 +79,7 @@ export function CallAnsweredPanel({
           </Button>
         ) : null}
       </Stack>
+      <AddCallGamesSection playIntentId={playIntentId} />
     </>
   )
 }

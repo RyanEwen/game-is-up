@@ -32,6 +32,7 @@ import {
   userPlatformAliasesResponseSchema,
 } from '@game-is-up/shared'
 import { apiRequest, noResponseBody } from '../lib/apiQuery'
+import { defaultPlatformOptions } from '../lib/platformOptions'
 import { queryKeys } from '../lib/queryKeys'
 import type {
   DashboardLibraryQuickAddGame,
@@ -45,16 +46,6 @@ const catalogSearchDelayMs = 180
 const emptyGameSuggestions: GameSearchResult[] = []
 const emptyPlatformAliases: UserPlatformAlias[] = []
 const emptyGameAliases: UserGameAlias[] = []
-
-const defaultPlatformOptions = [
-  'PC',
-  'Xbox',
-  'PlayStation',
-  'Switch',
-  'Mobile',
-  'macOS',
-  'Linux',
-] as const
 
 export type DashboardLibraryViewProps = {
   isSignedIn: boolean
@@ -711,7 +702,8 @@ export function useDashboardLibrary({
 
     try {
       await saveEntryMutation.mutateAsync({
-        title,
+        // A picked catalog game is saved by its id, so its title only has to fit the request.
+        title: selectedCatalogResult ? title.slice(0, 80) : title,
         platformLabels,
         intent: libraryIntent,
         availability: libraryAvailability.trim() || undefined,

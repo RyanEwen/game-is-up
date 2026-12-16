@@ -209,24 +209,34 @@ export function panelPaging(
   ]
 }
 
-/** Modal fields are short text so the same parser handles desktop and mobile inputs. */
+/** One short text field of a private form. */
+export type TextModalField = {
+  id: string
+  label: string
+  value?: string
+  required?: boolean
+  max: number
+  placeholder?: string
+}
+
+/** A private panel's form, bound to the person who opened it. */
 export function panelModal(
   actor: string,
   action: string,
   title: string,
-  fields: {
-    id: string
-    label: string
-    value?: string
-    required?: boolean
-    max: number
-    placeholder?: string
-  }[],
+  fields: TextModalField[],
   args: string[] = [],
 ) {
-  const modal = new ModalBuilder()
-    .setCustomId(panelId(actor, action, ...args))
-    .setTitle(title)
+  return buildTextModal(panelId(actor, action, ...args), title, fields)
+}
+
+/** Modal fields are short text so the same parser handles desktop and mobile inputs. */
+export function buildTextModal(
+  customId: string,
+  title: string,
+  fields: TextModalField[],
+) {
+  const modal = new ModalBuilder().setCustomId(customId).setTitle(title)
   for (const field of fields) {
     const input = new TextInputBuilder()
       .setCustomId(field.id)

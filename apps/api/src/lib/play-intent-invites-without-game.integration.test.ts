@@ -8,7 +8,12 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
-import { GameIntentType } from '../generated/prisma/client.js'
+import type { ModalSubmitInteraction } from 'discord.js'
+import {
+  AuthProvider,
+  GameIntentType,
+  NotificationType,
+} from '../generated/prisma/client.js'
 import { upsertPlayIntentRequestSchema } from '@game-is-up/shared'
 import { prisma } from './prisma.js'
 import { assertDisposableDatabase } from '../test-utils/disposable-database.js'
@@ -16,10 +21,15 @@ import {
   getEligiblePlayIntentRecipientUserIds,
   upsertCurrentPlayIntent,
 } from './play-intents.js'
+import { handleGameInviteAddSubmit } from './discord-game-invite-adds.js'
 import { addGameInviteOptOut } from './game-invite-opt-outs.js'
 import { buildPlayIntentFeed } from './play-intent-feed.js'
 import { buildPlayIntentDetail } from './play-intent-detail.js'
-import { respondToPlayIntentFromWeb } from './play-intent-notification-responses.js'
+import {
+  buildPlayIntentNotificationComponents,
+  respondToPlayIntentFromWeb,
+} from './play-intent-notification-responses.js'
+import { loadRecipientMissingGames } from './play-intent-players.js'
 import { withPlayIntentInvitationDelivery } from './play-intent-invitation-delivery.js'
 import { buildCurrentPlayIntentInvitationPayload } from './play-intent-invitation-payload.js'
 
@@ -203,6 +213,75 @@ test('a call to a picked friend without the game invites them, applies to them, 
       assert.doesNotMatch(embeds, /Audience|Interest\b/)
     })
 
+    // The form adds the game with the platforms the person gives, and the invite then drops it.
+    const discordUserId = `${prefix}-discord`
+    await prisma.userIdentity.create({
+      data: {
+        userId: newcomer.id,
+        provider: AuthProvider.DISCORD,
+        providerUserId: discordUserId,
+      },
+    })
+    const buildInvite = async () => {
+      let invite = ''
+      await withPlayIntentInvitationDelivery(invitation.id, async (loaded) => {
+        const payload = await buildCurrentPlayIntentInvitationPayload(loaded)
+        invite = JSON.stringify([payload.embeds, payload.components])
+      })
+      return invite
+    }
+    // Built as if the bot were connected: without it, an invite only links to the app.
+    const hasAddButton = async () => {
+      const { responseChoice } = await prisma.notification.findUniqueOrThrow({
+        where: { id: invitation.id },
+        select: { responseChoice: true },
+      })
+      const missing = await loadRecipientMissingGames(
+        [{ gameId: game.id, title: game.title }],
+        [newcomer.id],
+      )
+      const rows = buildPlayIntentNotificationComponents(
+        invitation.id,
+        creator.id,
+        creator.displayName,
+        responseChoice,
+        NotificationType.FRIEND_PLAYING,
+        {
+          forceInteractive: true,
+          playIntentId: callId,
+          missingGames: missing.get(newcomer.id),
+        },
+      )
+
+      return JSON.stringify(rows).includes(
+        `game-invite-add:${callId}:${game.id}`,
+      )
+    }
+    assert.equal(await hasAddButton(), false, 'not before accepting')
+
+    const fields: Record<string, string> = {
+      platforms: 'PlayStation, PC',
+      intent: 'interested',
+      availability: '',
+    }
+    await handleGameInviteAddSubmit({
+      customId: `game-invite-add:${callId}:${game.id}`,
+      user: { id: discordUserId },
+      fields: { getTextInputValue: (id: string) => fields[id] ?? '' },
+      deferReply: async () => undefined,
+      editReply: async () => undefined,
+    } as unknown as ModalSubmitInteraction)
+    const added = await prisma.userGameInterest.findUniqueOrThrow({
+      where: { userId_gameId: { userId: newcomer.id, gameId: game.id } },
+      include: { platforms: true },
+    })
+    assert.deepEqual(
+      added.platforms.map((platform) => platform.platformLabel).sort(),
+      ['PC', 'PlayStation'],
+    )
+    assert.doesNotMatch(await buildInvite(), /You don't have/)
+    await prisma.userGameInterest.delete({ where: { id: added.id } })
+
     const feedEntry = (await buildPlayIntentFeed(newcomer.id)).intents.find(
       (intent) => intent.id === callId,
     )
@@ -221,6 +300,7 @@ test('a call to a picked friend without the game invites them, applies to them, 
       (await buildPlayIntentDetail(newcomer.id, callId))?.viewerResponseChoice,
       'interested',
     )
+    assert.equal(await hasAddButton(), true, 'accepting brings it')
   } finally {
     await prisma.playIntent.deleteMany({ where: { userId: creator.id } })
     await prisma.user.deleteMany({

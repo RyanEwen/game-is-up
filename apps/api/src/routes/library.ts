@@ -27,6 +27,8 @@ import {
 import { getGameDetails } from '../lib/game-details.js'
 import { publishDashboardInvalidation } from '../lib/dashboard-events.js'
 import { backfillPlayIntentNotificationsForUserLibraryChange } from '../lib/play-intents.js'
+import { refreshLiveInvitesListingGames } from '../lib/play-intent-library-invite-refresh.js'
+import { runInBackground } from '../lib/run-in-background.js'
 import { prisma } from '../lib/prisma.js'
 import {
   fetchSteamOwnedGames,
@@ -161,6 +163,7 @@ async function loadSteamImportPreview(userId: string) {
   })
 }
 
+/** Save the selected owned Steam games, then redraw the person's live invites listing them. */
 async function importSteamGamesForUser(
   userId: string,
   selections: ImportSteamLibrarySelectionRequest['games'],
@@ -185,33 +188,45 @@ async function importSteamGamesForUser(
     )
   }
 
-  for (const game of selectedGames) {
-    const selection = selectionBySourceId.get(game.sourceId)
+  const savedGameIds: string[] = []
 
-    if (!selection) {
-      continue
+  try {
+    for (const game of selectedGames) {
+      const selection = selectionBySourceId.get(game.sourceId)
+
+      if (!selection) {
+        continue
+      }
+
+      const platformLabels = [
+        ...new Set(
+          selection.platformLabels
+            .map((platformLabel) => platformLabel.trim())
+            .filter(Boolean),
+        ),
+      ]
+      const resolvedGame = await findOrCreateGameFromSteamImport({
+        sourceId: game.sourceId,
+        title: game.title,
+        coverUrl: game.coverUrl,
+        platformLabels,
+      })
+
+      await writeLibraryGame(userId, resolvedGame.id, {
+        title: resolvedGame.title.slice(0, 80),
+        platformLabels,
+        intent: selection.intent,
+        availability: selection.availability,
+      })
+      savedGameIds.push(resolvedGame.id)
     }
-
-    const platformLabels = [
-      ...new Set(
-        selection.platformLabels
-          .map((platformLabel) => platformLabel.trim())
-          .filter(Boolean),
-      ),
-    ]
-    const resolvedGame = await findOrCreateGameFromSteamImport({
-      sourceId: game.sourceId,
-      title: game.title,
-      coverUrl: game.coverUrl,
-      platformLabels,
-    })
-
-    await writeLibraryGame(userId, resolvedGame.id, {
-      title: resolvedGame.title.slice(0, 80),
-      platformLabels,
-      intent: selection.intent,
-      availability: selection.availability,
-    })
+  } finally {
+    // Also after a failure partway, for the games that were saved before it.
+    runInBackground(
+      'Failed to refresh invites after a Steam import',
+      refreshLiveInvitesListingGames(userId, savedGameIds),
+      { userId },
+    )
   }
 }
 
