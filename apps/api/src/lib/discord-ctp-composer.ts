@@ -80,10 +80,7 @@ import {
   buildDiscordServerPreferences,
   buildSelectedDiscordVoiceChannels,
 } from './discord-servers.js'
-import {
-  buildAccountHubPostPayload,
-  buildAccountHubPostWithArt,
-} from './discord-account-hub-post.js'
+import { buildAccountHubPostView } from './discord-account-hub-post.js'
 import {
   asEphemeralCardReply,
   buildCardMessage,
@@ -128,10 +125,12 @@ import {
 import { logger } from './logger.js'
 import { requireBotServer } from './discord-server-command-guard.js'
 import {
-  botLockOverwrite,
-  memberLockOverwrite,
+  applyGamesUpChannelLock,
+  buildGamesUpPostNotice,
+  findMissingPictureReason,
   prepareGamesUpChannel,
 } from './games-up-post-channel.js'
+import { renderGamesUpPostImage } from './games-up-post-image.js'
 
 const composerCustomIdPrefix = 'guild-ctp:'
 /** One stable name, so each composer update replaces the previous step's image. */
@@ -2528,58 +2527,6 @@ async function respondWithComposerFailure(
 // ---------------------------------------------------------------------------
 
 /**
- * Applies or lifts the optional launch-channel lock: denying send/thread
- * permissions for @everyone keeps the button post from being buried, while an
- * explicit allow overwrite for the bot keeps re-runs able to post. Passing
- * `lock: false` clears only the specific denies this lock sets, leaving any
- * other admin-managed overwrites on the channel alone.
- */
-async function applyLaunchChannelLock(
-  channel: GuildTextBasedChannel,
-  lock: boolean,
-) {
-  if (!('permissionOverwrites' in channel)) {
-    return 'Threads cannot be locked this way, so the channel permissions were left unchanged.'
-  }
-
-  const reason = lock
-    ? "Keep the Game's Up! call-to-play post visible"
-    : "Reopen the Game's Up! call-to-play channel"
-
-  try {
-    if (lock) {
-      const botMember = channel.guild.members.me
-
-      if (botMember) {
-        // Including Attach Files, which the post's picture needs.
-        await channel.permissionOverwrites.edit(botMember, botLockOverwrite(), {
-          reason,
-        })
-      }
-
-      await channel.permissionOverwrites.edit(
-        channel.guild.roles.everyone,
-        memberLockOverwrite(true),
-        { reason },
-      )
-
-      return 'Members can no longer send messages in this channel.'
-    }
-
-    await channel.permissionOverwrites.edit(
-      channel.guild.roles.everyone,
-      memberLockOverwrite(false),
-      { reason },
-    )
-
-    return 'Members can send messages in this channel again.'
-  } catch (error) {
-    logger.error('Failed to update the call-to-play channel lock', { error })
-    return `I could not ${lock ? 'lock' : 'unlock'} the channel - make sure the Game's Up! bot has the Manage Roles permission here, then re-run the command.`
-  }
-}
-
-/**
  * Posts (or re-posts) the persistent call-to-play launch message in the
  * invoking channel and records its location on the DiscordServer row so a
  * later re-run can replace the previous post instead of stacking duplicates.
@@ -2709,16 +2656,18 @@ export async function handleSetupCtpPostCommand(
 
   let message
 
+  // The picture needs Attach Files, and drawing it can fail; either way, post
+  // the text version rather than failing the whole setup.
+  const canAttachFiles =
+    channelPermissions?.has(PermissionFlagsBits.AttachFiles) ?? true
+  const picture = canAttachFiles ? await renderGamesUpPostImage() : null
+  const missingPicture = findMissingPictureReason(
+    canAttachFiles,
+    picture !== null,
+  )
+
   try {
-    // The picture needs Attach Files; without it, post the text version
-    // rather than failing the whole setup.
-    const canAttachFiles =
-      channelPermissions?.has(PermissionFlagsBits.AttachFiles) ?? true
-    message = await targetChannel.send(
-      canAttachFiles
-        ? await buildAccountHubPostWithArt()
-        : buildAccountHubPostPayload(),
-    )
+    message = await targetChannel.send(buildAccountHubPostView(picture))
   } catch (error) {
     logger.error('Failed to post the call-to-play launch message', { error })
     await interaction.editReply(
@@ -2766,25 +2715,21 @@ export async function handleSetupCtpPostCommand(
   const lockChannel = wantsNewChannel
     ? null
     : interaction.options.getBoolean('lock-channel')
-  const lockNote =
+  const lockResult =
     lockChannel !== null
-      ? await applyLaunchChannelLock(targetChannel, lockChannel)
+      ? await applyGamesUpChannelLock(targetChannel, lockChannel)
       : null
 
   await interaction.editReply(
-    buildDiscordNoticeMessage({
-      severity: 'success',
-      message: [
-        `Done. The Game's Up! post now lives in ${wantsNewChannel ? targetChannel : 'this channel'}${server.ctpComposerMessageId ? ' (the previous post was removed)' : ''}.`,
-        gamesUpChannelNote,
-        lockNote,
-        targetChannel.isThread()
-          ? 'Heads up: threads auto-archive after inactivity, which hides this post - a regular text channel keeps the button visible.'
-          : null,
-        'Re-run /games-up-post any time to refresh or move it.',
-      ]
-        .filter((part): part is string => Boolean(part))
-        .join(' '),
-    }),
+    buildDiscordNoticeMessage(
+      buildGamesUpPostNotice({
+        location: wantsNewChannel ? `${targetChannel}` : 'this channel',
+        replacedPrevious: Boolean(server.ctpComposerMessageId),
+        channelNote: gamesUpChannelNote,
+        lockResult,
+        missingPicture,
+        inThread: targetChannel.isThread(),
+      }),
+    ),
   )
 }

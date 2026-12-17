@@ -34,6 +34,7 @@ import {
 export const cardAccentColors = {
   brand: 0xf7b733,
   error: 0xef4444,
+  warning: 0xf97316,
   success: 0x22c55e,
   info: 0x9295a3,
   launch: 0x5865f2,

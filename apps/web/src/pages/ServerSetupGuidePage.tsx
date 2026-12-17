@@ -188,9 +188,10 @@ export function ServerSetupGuidePage() {
           <Point>
             Add <Command>lock-channel: true</Command> to stop members posting in
             the channel, so the Game&apos;s Up! post is never buried. This needs
-            the bot to have <strong>Manage Roles</strong> there.{' '}
-            <Command>lock-channel: false</Command> reopens it. Threads cannot be
-            locked this way.
+            the bot to have <strong>Manage Roles</strong> there. If the lock
+            fails, the reply says so and names any permission the bot is
+            missing. <Command>lock-channel: false</Command> reopens it. Threads
+            cannot be locked this way.
           </Point>
           <Point>
             Running the command again refreshes the post, or moves it to the

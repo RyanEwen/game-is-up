@@ -7,20 +7,22 @@ import {
 } from './discord-card.js'
 
 export type DiscordNotice = {
-  severity: 'error' | 'success' | 'info'
+  severity: 'error' | 'warning' | 'success' | 'info'
   message: string
 }
 
 const noticeTitles = {
   error: 'Needs attention',
+  warning: 'Partly done',
   success: 'Saved',
   info: 'Notice',
 } as const
 
 /**
  * Put actionable errors in a red card stacked above the normal content, never
- * in a plain-text banner. Success and informational notices carry their own
- * colour so a reader can tell them apart at a glance.
+ * in a plain-text banner. A warning is for something that worked only in part:
+ * lead its message with what did not happen. Success and informational notices
+ * carry their own colour so a reader can tell them apart at a glance.
  */
 export function buildDiscordNoticeCard(
   notice: DiscordNotice | null,

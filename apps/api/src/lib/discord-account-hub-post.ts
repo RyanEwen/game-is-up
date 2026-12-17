@@ -9,10 +9,7 @@
 import { createHash } from 'node:crypto'
 import { AttachmentBuilder, ButtonStyle } from 'discord.js'
 import { buildCardMessage, cardAccentColors } from './discord-card.js'
-import {
-  renderGamesUpPostImage,
-  type GamesUpPostImage,
-} from './games-up-post-image.js'
+import type { GamesUpPostImage } from './games-up-post-image.js'
 import {
   buildGettingStartedGuideUrl,
   buildPlayUrl,
@@ -123,9 +120,4 @@ export function buildAccountHubPostView(image: GamesUpPostImage | null) {
       ],
     },
   )
-}
-
-/** Render the picture and build the post; the text version if it fails. */
-export async function buildAccountHubPostWithArt() {
-  return buildAccountHubPostView(await renderGamesUpPostImage())
 }
