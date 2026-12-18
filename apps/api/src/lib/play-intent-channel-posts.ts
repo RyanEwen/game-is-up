@@ -1,14 +1,15 @@
 /**
  * "Post in a channel": a host posts their call into a Discord channel, from the call's page or
  * from their summary DM. The post shows the call's card without player names
- * (`play-intent-public-card.ts`), a "Join on Game's Up!" button to the call's share link, and
- * "Open my invite", which privately links each presser to their own invite (`discord-dm-jump.ts`).
+ * (`play-intent-public-card.ts`) and answer buttons (I'm in, I'll be late, Can't make it) that
+ * join the presser through the call's share link, or answer their invite if they already have
+ * one (`discord-call-post-answers.ts`).
  *
  * Invariants:
  * - Only the host can post, only into channels of their network servers where both they and the
  *   bot can post (the bot also needs Embed Links and Attach Files), so it never posts where the
  *   host could not post themselves. Needs the gateway-owning environment, which sees permissions.
- * - Posting turns the share link on, since the Join button is that link.
+ * - Posting turns the share link on, since answering from the post joins through it.
  * - One post per call and channel (`PlayIntentChannelPost`). Posting again into the same channel
  *   refreshes the existing post rather than adding another.
  * - Posts are edited when the call changes (debounced, like pending-invite DMs), show the call as
@@ -16,16 +17,12 @@
  *   call ends, which then deletes their rows. Edits only ever touch the bot's own message.
  */
 import {
-  ActionRowBuilder,
   AttachmentBuilder,
-  ButtonBuilder,
-  ButtonStyle,
   ChannelType,
   PermissionFlagsBits,
   type Guild,
   type GuildMember,
   type GuildTextBasedChannel,
-  type MessageActionRowComponentBuilder,
 } from 'discord.js'
 import type { ChannelPostOptionsResponse } from '@game-is-up/shared'
 import { AuthProvider, Prisma } from '../generated/prisma/client.js'
@@ -34,7 +31,7 @@ import {
   isDiscordBotGatewayMode,
 } from './discord-bot-runtime.js'
 import { publishPlayIntentInvalidation } from './dashboard-events.js'
-import { buildOpenMyInviteButton } from './discord-dm-jump-controls.js'
+import { buildCallPostAnswerRow } from './discord-call-post-answer-controls.js'
 import { getSelectedDiscordServerIds } from './discord-servers.js'
 import { HttpError } from './http-error.js'
 import { logger } from './logger.js'
@@ -205,7 +202,7 @@ export async function listChannelPostOptions(
   return { servers }
 }
 
-/** The post's state: open with a Join button, or closed with why. */
+/** The post's state: open with answer buttons, or closed with why. */
 type PostState =
   | { kind: 'open'; shareToken: string }
   | { kind: 'link-off' }
@@ -213,7 +210,7 @@ type PostState =
 
 /**
  * The message for a post in its current state. Open posts show the call's card without names
- * and the Join button; closed ones are a plain line with no picture or button.
+ * and the answer buttons; closed ones are a plain line with no picture or button.
  */
 async function buildPostMessage(
   call: {
@@ -260,16 +257,8 @@ async function buildPostMessage(
       : [],
     attachments: [],
     embeds: [],
-    components: [
-      new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
-        new ButtonBuilder()
-          .setLabel("Join on Game's Up!")
-          .setStyle(ButtonStyle.Link)
-          .setURL(buildClientCallLinkUrl(state.shareToken)),
-        // Invited people answer in their DM, which Discord hides once read.
-        buildOpenMyInviteButton(call.id),
-      ),
-    ],
+    // Everyone sees the same buttons; who the presser is is worked out when they press.
+    components: [buildCallPostAnswerRow(call.id)],
     allowedMentions: { parse: [] },
   }
 }
@@ -307,7 +296,7 @@ export async function postCallToChannel(
     throw new HttpError(400, "You can't post this call in that channel.")
   }
 
-  // The Join button is the share link, so posting turns it on.
+  // Answering from the post joins through the share link, so posting turns it on.
   const call = await loadHostedCall(userId, playIntentId)
   const shareToken = call.shareToken ?? createShareToken()
 

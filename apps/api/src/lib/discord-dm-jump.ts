@@ -1,5 +1,6 @@
 /**
- * Answers "My messages" (Game's Up! post) and "Open my invite" (a call's channel post) with a
+ * Answers "My messages" (Game's Up! post) and "Open my invite" (on call posts made before they
+ * had answer buttons, which keep it until their call next changes) with a
  * private reply holding a link into the presser's own DM with the bot. Once a DM has been read,
  * Discord drops it from the server sidebar and people lose track of it; these buttons are the
  * way back from a post they can see.
@@ -139,7 +140,7 @@ export async function findLinkedCallMessage(
 }
 
 /** The invite someone got before joining Game's Up!, as a DM link. */
-async function findPendingInviteUrl(
+export async function findPendingInviteUrl(
   playIntentId: string,
   discordUserId: string,
 ) {

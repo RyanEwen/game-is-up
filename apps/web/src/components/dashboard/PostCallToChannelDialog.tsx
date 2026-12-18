@@ -1,7 +1,7 @@
 /**
  * "Post in a channel" for a call's host: pick one of their network servers, then a channel where
- * both they and the bot can post, and the bot posts the call there with a Join button to its share
- * link. The dialog says plainly that the post is public and that posting turns the link on.
+ * both they and the bot can post, and the bot posts the call there with answer buttons that join
+ * through its share link. The dialog says plainly that the post is public and that posting turns the link on.
  * Options are loaded each time it opens, since channel permissions change.
  */
 import { useState } from 'react'
@@ -112,9 +112,10 @@ export function PostCallToChannelDialog({
       <Stack spacing={2}>
         <DialogTitle>Post in a channel</DialogTitle>
         <Typography level="body-sm">
-          The bot posts this call with a Join button. It&apos;s public: everyone
-          who can see the channel sees it and can join with the link, which
-          posting turns on. Player names are never shown.
+          The bot posts this call with I&apos;m in, I&apos;ll be late and
+          Can&apos;t make it buttons. It&apos;s public: everyone who can see the
+          channel can answer, which joins them through the call&apos;s link, so
+          posting turns the link on. Player names are never shown.
         </Typography>
 
         {optionsQuery.isPending ? (

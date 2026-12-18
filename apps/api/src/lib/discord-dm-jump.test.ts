@@ -42,7 +42,7 @@ globalThis.__gameIsUpPrisma__ = {
 
 const { buildDmJumpReply, findLinkedCallMessage, resolveDmJumpTarget } =
   await import('./discord-dm-jump.js')
-const { buildMyMessagesButton, buildOpenMyInviteButton, parseDmJumpCustomId } =
+const { buildMyMessagesButton, parseDmJumpCustomId } =
   await import('./discord-dm-jump-controls.js')
 const { buildDiscordDirectMessageUrl } =
   await import('./discord-channel-urls.js')
@@ -70,9 +70,10 @@ function replyText(view: ReturnType<typeof buildDmJumpReply>) {
 
 test('the buttons round-trip through their custom ids', () => {
   const messagesId = buildMyMessagesButton().toJSON()
-  const inviteId = buildOpenMyInviteButton('call-1').toJSON()
+  // Older call posts still carry "Open my invite".
+  const inviteId = { custom_id: 'dm-jump:call:call-1' }
 
-  assert.ok('custom_id' in messagesId && 'custom_id' in inviteId)
+  assert.ok('custom_id' in messagesId)
   assert.deepEqual(parseDmJumpCustomId(messagesId.custom_id), {
     kind: 'messages',
   })

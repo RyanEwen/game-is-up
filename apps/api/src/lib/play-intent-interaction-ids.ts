@@ -22,5 +22,11 @@ export const discordInviteOptOutPrefix = 'invite-opt-out:'
 /** The host summary's "Post in a channel" button and the channel dropdown it opens. */
 export const callChannelPostPrefix = 'ctp-channel-post:'
 
-/** "My messages" on the Game's Up! post and "Open my invite" on call posts, which link to the presser's DM. */
+/**
+ * "My messages" on the Game's Up! post, which links to the presser's DM. Call posts made before
+ * they had answer buttons carry "Open my invite" under the same prefix.
+ */
 export const dmJumpPrefix = 'dm-jump:'
+
+/** The answer buttons on a call posted in a channel. */
+export const callPostAnswerPrefix = 'ctp-post-answer:'

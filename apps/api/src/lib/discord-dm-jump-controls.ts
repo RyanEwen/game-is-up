@@ -1,10 +1,12 @@
 /**
  * The buttons that take someone from a shared server post to their DM with the bot: "My
- * messages" on the Game's Up! post and "Open my invite" on a call posted in a channel. Pure, so
- * the post builders can import them without loading the handler (`discord-dm-jump.ts`).
+ * messages" on the Game's Up! post. Pure, so the post builders can import them without loading
+ * the handler (`discord-dm-jump.ts`).
  *
- * Custom ids: `dm-jump:messages` and `dm-jump:call:<call id>`. Both are stable: posts already
- * in servers keep working when the handler changes.
+ * Custom ids: `dm-jump:messages`, and `dm-jump:call:<call id>` for "Open my invite" on call posts
+ * made before they had answer buttons (`discord-call-post-answer-controls.ts`). New posts no
+ * longer carry it, but older ones keep the button until their call next changes, so it still
+ * parses.
  */
 import { ButtonBuilder, ButtonStyle } from 'discord.js'
 import { dmJumpPrefix } from './play-intent-interaction-ids.js'
@@ -43,13 +45,5 @@ export function buildMyMessagesButton() {
   return new ButtonBuilder()
     .setCustomId(messagesCustomId)
     .setLabel('My messages')
-    .setStyle(ButtonStyle.Secondary)
-}
-
-/** "Open my invite" for one call's channel post. */
-export function buildOpenMyInviteButton(playIntentId: string) {
-  return new ButtonBuilder()
-    .setCustomId(`${callCustomIdPrefix}${playIntentId}`)
-    .setLabel('Open my invite')
     .setStyle(ButtonStyle.Secondary)
 }

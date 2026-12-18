@@ -111,6 +111,8 @@ import {
   handleCallChannelPostInteraction,
   isCallChannelPostCustomId,
 } from './discord-call-channel-posts.js'
+import { isCallPostAnswerCustomId } from './discord-call-post-answer-controls.js'
+import { handleCallPostAnswerInteraction } from './discord-call-post-answers.js'
 import { isDmJumpCustomId } from './discord-dm-jump-controls.js'
 import { handleDmJumpInteraction } from './discord-dm-jump.js'
 import { logger } from './logger.js'
@@ -1395,6 +1397,17 @@ export async function startDiscordPresenceBot() {
       void handleAccountHubInteraction(interaction).catch((error) => {
         logger.error('Discord account hub interaction failed', { error })
       })
+      return
+    }
+
+    if (
+      interaction.isButton() &&
+      isCallPostAnswerCustomId(interaction.customId)
+    ) {
+      runInBackground(
+        'Failed to answer from a call post',
+        handleCallPostAnswerInteraction(interaction),
+      )
       return
     }
 
