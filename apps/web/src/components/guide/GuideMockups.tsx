@@ -17,7 +17,6 @@ import {
   DiscordButtons,
   DiscordCard,
   DiscordCardHeading,
-  DiscordChannel,
   DiscordEmbed,
   DiscordImage,
   DiscordMessage,
@@ -134,11 +133,8 @@ export function InviteMessageMock({
         <DiscordEmbed
           fields={[
             {
-              name: 'Voice channel',
-              value: <DiscordChannel name="game-night" />,
-            },
-            {
-              // The update log lives here, newest last.
+              // The update log lives here, newest last. The call's channels
+              // are buttons, so the box has no channel links.
               name: 'Updates',
               value: (
                 <>
@@ -168,6 +164,13 @@ export function InviteMessageMock({
         />
         {acceptedWithMissingGame ? (
           <>
+            {/* The sample call has a temporary channel: its buttons once you're in. */}
+            <DiscordButtons
+              buttons={[
+                { label: 'Text channel', style: 'link' },
+                { label: 'Voice channel', style: 'link' },
+              ]}
+            />
             <DiscordButtons
               buttons={[
                 {

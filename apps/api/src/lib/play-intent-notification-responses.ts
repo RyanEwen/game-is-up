@@ -170,6 +170,12 @@ import {
   formatPlayIntentDateLabel,
   formatPlayIntentWindowLabel,
 } from './play-intent-time-format.js'
+import { getDiscordMembershipServerIds } from './discord-servers.js'
+import { findCachedChannelServerId } from './call-card-voice-place.js'
+import {
+  buildPlayIntentVoiceChannelContext,
+  type PlayIntentVoiceChannelContext,
+} from './play-intent-voice-channel.js'
 import {
   callChannelPostPrefix,
   creatorPlayIntentSummaryPrefix,
@@ -317,6 +323,8 @@ type CreatorPlayIntentSummarySnapshot = {
   windowStartsAt: Date
   windowEndsAt: Date
   expiresAt: Date
+  /** An existing server voice channel the call uses (absent in previews built without one). */
+  voiceChannelId?: string | null
   voiceChannelName: string | null
   creatorDiscordDmChannelId: string | null
   creatorDiscordDmMessageId: string | null
@@ -1141,17 +1149,12 @@ function buildRecipientDiscordSpacePendingAccessLine() {
 }
 
 function buildRecipientVoiceChannelValue(
-  voiceChannel?: {
-    channelId: string | null
-    channelName: string | null
-    recipientSharesServer: boolean
-  } | null,
+  voiceChannel?: PlayIntentVoiceChannelContext | null,
   discordSpace?: PlayIntentDiscordSpaceRecipientContext | null,
 ) {
+  // A link opens the channel; someone outside its server gets its name only.
   const selectedVoiceChannelValue = voiceChannel?.channelName
-    ? voiceChannel.channelId && voiceChannel.recipientSharesServer
-      ? `<#${voiceChannel.channelId}>`
-      : `#${voiceChannel.channelName}`
+    ? (voiceChannel.channelUrl ?? `#${voiceChannel.channelName}`)
     : null
 
   const temporaryVoiceChannelValue = discordSpace
@@ -1326,11 +1329,7 @@ export function buildPlayIntentDirectMessageEmbeds(
   body: string,
   creatorDiscordUserId?: string | null,
   creatorDisplayName?: string | null,
-  voiceChannel?: {
-    channelId: string | null
-    channelName: string | null
-    recipientSharesServer: boolean
-  } | null,
+  voiceChannel?: PlayIntentVoiceChannelContext | null,
   interestedCount?: number,
   interestedUserLabels?: string[],
   discordSpace?: PlayIntentDiscordSpaceRecipientContext | null,
@@ -1488,13 +1487,12 @@ export function buildPlayIntentDirectMessageEmbeds(
                 ? recipientLinkFieldNames
                 : linkFieldNames,
             ).filter(
-              // A temporary space's channels are buttons on the invite, so
-              // the box keeps only its invite link (and status). An existing
-              // server voice channel has no button and keeps its link.
+              // The call's channels are buttons on the invite (a temporary
+              // space's, or an existing server voice channel's) and the image
+              // names them, so the box keeps only the space's invite link
+              // (and status).
               (field) =>
-                !discordSpace ||
-                (field.name !== 'Text channel' &&
-                  field.name !== 'Voice channel'),
+                field.name !== 'Text channel' && field.name !== 'Voice channel',
             )
           : [
               {
@@ -1546,11 +1544,7 @@ export function buildPlayIntentDirectMessage(
   body: string,
   creatorDiscordUserId?: string | null,
   creatorDisplayName?: string | null,
-  voiceChannel?: {
-    channelId: string | null
-    channelName: string | null
-    recipientSharesServer: boolean
-  } | null,
+  voiceChannel?: PlayIntentVoiceChannelContext | null,
   interestedCount?: number,
   interestedUserLabels?: string[],
   includeInterestPrompt = true,
@@ -1571,9 +1565,7 @@ export function buildPlayIntentDirectMessage(
     : body
 
   const voiceChannelValue = voiceChannel?.channelName
-    ? voiceChannel.channelId && voiceChannel.recipientSharesServer
-      ? `<#${voiceChannel.channelId}>`
-      : voiceChannel.channelName
+    ? (voiceChannel.channelUrl ?? voiceChannel.channelName)
     : null
 
   const interestSection = buildDirectMessageBulletSection('Interest', [
@@ -1627,6 +1619,8 @@ export function buildPlayIntentNotificationComponents(
     ) => string
     runningLate?: boolean
     discordSpace?: PlayIntentDiscordSpaceRecipientContext | null
+    /** An existing server voice channel the call uses; a Voice channel button once they are in. */
+    voiceChannel?: PlayIntentVoiceChannelContext | null
     /** The call's games the recipient does not own; adds the "Stop invites" row, and "Add to library" once they are in. */
     missingGames?: RecipientMissingGame[]
   } = {},
@@ -1688,6 +1682,7 @@ export function buildPlayIntentNotificationComponents(
       ...buildRecipientDiscordSpaceLinkComponents(
         options.discordSpace,
         options.forceInteractive,
+        options.voiceChannel,
       ),
     )
   }
@@ -1743,11 +1738,7 @@ export function buildPlayIntentNotificationPromptPreview(options: {
   creatorUserId?: string | null
   creatorDiscordUserId?: string | null
   creatorDisplayName?: string | null
-  voiceChannel?: {
-    channelId: string | null
-    channelName: string | null
-    recipientSharesServer: boolean
-  } | null
+  voiceChannel?: PlayIntentVoiceChannelContext | null
   discordSpace?: PlayIntentDiscordSpaceRecipientContext | null
   interestedCount?: number
   interestedUserLabels?: string[]
@@ -1820,6 +1811,7 @@ export function buildPlayIntentNotificationPromptPreview(options: {
         responseCustomIdBuilder: options.responseCustomIdBuilder,
         runningLate: options.runningLate,
         discordSpace: options.discordSpace,
+        voiceChannel: options.voiceChannel,
         missingGames: options.intentDetails?.recipientMissingGames,
       },
     ),
@@ -1862,11 +1854,7 @@ export function buildNotificationDirectMessagePreview(options: {
   creatorDisplayName?: string | null
   gameTitle?: string | null
   playIntentIsActive?: boolean
-  voiceChannel?: {
-    channelId: string | null
-    channelName: string | null
-    recipientSharesServer: boolean
-  } | null
+  voiceChannel?: PlayIntentVoiceChannelContext | null
   discordSpace?: PlayIntentDiscordSpaceRecipientContext | null
   interestedCount?: number
   interestedUserLabels?: string[]
@@ -2051,6 +2039,8 @@ function buildCreatorPlayIntentSummaryComponents(
     pendingCheckInId?: string | null
     /** The call's temporary space, whose channels become buttons. */
     discordSpace?: CreatorPlayIntentSummarySnapshot['discordSpace']
+    /** An existing server voice channel the call uses; a Voice channel button while the call is live. */
+    voiceChannelId?: string | null
     /** The call's share token while its link is on, for the "Share link" button. */
     shareToken?: string | null
   } = {},
@@ -2059,7 +2049,10 @@ function buildCreatorPlayIntentSummaryComponents(
     return [buildLinkRow(playIntentId)]
   }
 
-  const channelRows = buildCreatorDiscordSpaceChannelRows(options.discordSpace)
+  const channelRows = buildCreatorDiscordSpaceChannelRows(
+    options.discordSpace,
+    isActive ? (options.voiceChannelId ?? null) : null,
+  )
 
   if (isActive && options.pendingCheckInId) {
     return appendOpenInAppButton(
@@ -2166,11 +2159,29 @@ function getCreatorDiscordSpaceChannelLinks(
   return links
 }
 
-/** The channel buttons on a row of their own, or no rows when there are none. */
+/**
+ * The channel buttons on a row of their own, or no rows when there are none:
+ * the temporary space's channels, or an existing server voice channel.
+ *
+ * @param voiceChannelId The call's existing server voice channel, linked when
+ *   the bot knows its server; null once the call has ended.
+ */
 function buildCreatorDiscordSpaceChannelRows(
   discordSpace: CreatorPlayIntentSummarySnapshot['discordSpace'] | undefined,
+  voiceChannelId: string | null = null,
 ): ActionRowBuilder<MessageActionRowComponentBuilder>[] {
-  const links = getCreatorDiscordSpaceChannelLinks(discordSpace)
+  const existingVoiceChannelUrl = discordSpace
+    ? null
+    : buildPlayIntentVoiceChannelContext(
+        { voiceChannelId, voiceChannelName: null },
+        'host',
+      )?.channelUrl
+  const links = [
+    ...getCreatorDiscordSpaceChannelLinks(discordSpace),
+    ...(existingVoiceChannelUrl
+      ? [{ label: 'Voice channel' as const, url: existingVoiceChannelUrl }]
+      : []),
+  ]
 
   if (links.length === 0) {
     return []
@@ -2712,6 +2723,8 @@ export function buildCreatorPlayIntentSummaryPreview(snapshot: {
   windowStartsAt: Date
   windowEndsAt: Date
   expiresAt: Date
+  /** An existing server voice channel the call uses; a Voice channel button while it is live. */
+  voiceChannelId?: string | null
   voiceChannelName: string | null
   user: {
     displayName: string
@@ -2792,6 +2805,7 @@ export function buildCreatorPlayIntentSummaryPreview(snapshot: {
         ),
         discordSpace: typedSnapshot.discordSpace,
         shareToken: typedSnapshot.shareToken,
+        voiceChannelId: typedSnapshot.voiceChannelId,
       },
     ),
   }
@@ -2811,6 +2825,7 @@ async function getCreatorPlayIntentSummarySnapshot(playIntentId: string) {
       windowStartsAt: true,
       windowEndsAt: true,
       expiresAt: true,
+      voiceChannelId: true,
       voiceChannelName: true,
       shareToken: true,
       creatorDiscordDmChannelId: true,
@@ -3040,6 +3055,7 @@ async function sendOrEditCreatorPlayIntentSummary(
       pendingCheckInId: findPendingCreatorCheckInId(snapshot, new Date()),
       discordSpace: snapshot.discordSpace,
       shareToken: snapshot.shareToken,
+      voiceChannelId: snapshot.voiceChannelId,
     },
   )
   const callCard = await loadCreatorSummaryCallCard(
@@ -3241,6 +3257,7 @@ export async function refreshTrackedCreatorPlayIntentSummaryMessages() {
           pendingCheckInId: findPendingCreatorCheckInId(snapshot, currentTime),
           discordSpace: snapshot.discordSpace,
           shareToken: snapshot.shareToken,
+          voiceChannelId: snapshot.voiceChannelId,
         },
       ),
     })
@@ -3763,22 +3780,25 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
           },
         })
       : []
-  const creatorServerIdsByUserId = new Map<string, Set<string>>()
-
-  for (const membership of creatorMemberships) {
-    const serverIds =
-      creatorServerIdsByUserId.get(membership.userId) ?? new Set<string>()
-    serverIds.add(membership.serverId)
-    creatorServerIdsByUserId.set(membership.userId, serverIds)
-  }
-
   const relevantRecipientUserIds = [
     ...new Set(
       voiceChannelNotifications.map((notification) => notification.userId),
     ),
   ]
+  // The creator's servers, plus each voice channel's own server as the bot
+  // sees it: a channel picked in the Discord composer can sit in a server the
+  // creator has no synced membership row for.
   const relevantServerIds = [
-    ...new Set(creatorMemberships.map((membership) => membership.serverId)),
+    ...new Set([
+      ...creatorMemberships.map((membership) => membership.serverId),
+      ...voiceChannelNotifications
+        .map((notification) =>
+          findCachedChannelServerId(
+            notification.playIntent?.voiceChannelId ?? null,
+          ),
+        )
+        .filter((serverId): serverId is string => Boolean(serverId)),
+    ]),
   ]
   const recipientMemberships =
     relevantRecipientUserIds.length > 0 && relevantServerIds.length > 0
@@ -3870,25 +3890,12 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
     const actor = notification.triggeredByUserId
       ? (actorByUserId.get(notification.triggeredByUserId) ?? null)
       : null
-    const creatorServerIds = playIntent?.userId
-      ? (creatorServerIdsByUserId.get(playIntent.userId) ?? new Set<string>())
-      : new Set<string>()
+    // Recipient memberships cover the servers that can hold the voice channel.
     const recipientServerIds =
       recipientServerIdsByUserId.get(notification.userId) ?? new Set<string>()
-    const recipientSharesServer =
-      creatorServerIds.size > 0
-        ? [...creatorServerIds].some((serverId) =>
-            recipientServerIds.has(serverId),
-          )
-        : false
-    const voiceChannel =
-      playIntent?.voiceChannelId || playIntent?.voiceChannelName
-        ? {
-            channelId: playIntent?.voiceChannelId ?? null,
-            channelName: playIntent?.voiceChannelName ?? null,
-            recipientSharesServer,
-          }
-        : null
+    const voiceChannel = playIntent
+      ? buildPlayIntentVoiceChannelContext(playIntent, recipientServerIds)
+      : null
     const discordSpace = notification.playIntentId
       ? (complementarySpaceRecipientContextByPlayIntentId
           .get(notification.playIntentId)
@@ -4265,30 +4272,39 @@ function buildRunningLateAcceptedMessage(
 /**
  * Builds the channel-access buttons that accompany an accepted "I'm
  * interested": Text channel and Voice channel for a recipient already in the
- * temporary Discord server, or a Join Discord invite for one who is not. The
- * box under the invite's picture leaves these channels out, so they live here
- * only. Returns no rows when the guild lacks
+ * temporary Discord server, or a Join Discord invite for one who is not, and
+ * a Voice channel button for an existing server voice channel the recipient
+ * can open. The box under the invite's picture leaves these channels out, so
+ * they live here only. Returns no rows when the guild lacks
  * interactive component support or there is nothing actionable to link.
  *
  * @param forceInteractive Draw the buttons even without the gateway, as the
  *   other invite controls do for admin previews.
+ * @param voiceChannel The call's existing server voice channel, if any; its
+ *   button appears only when it has a link for this recipient.
  */
 function buildRecipientDiscordSpaceLinkComponents(
   discordSpace?: PlayIntentDiscordSpaceRecipientContext | null,
   forceInteractive?: boolean,
+  voiceChannel?: PlayIntentVoiceChannelContext | null,
 ): ActionRowBuilder<MessageActionRowComponentBuilder>[] {
-  if (
-    !discordSpace ||
-    !(forceInteractive ?? supportsDiscordInteractiveMessages())
-  ) {
+  if (!(forceInteractive ?? supportsDiscordInteractiveMessages())) {
     return []
   }
 
   const buttons: ButtonBuilder[] = []
 
-  // The temporary channels are buttons, not links in the box under the
-  // picture; someone not yet in the server gets the invite to join instead.
-  if (discordSpace.recipientInServer) {
+  // An existing server voice channel has no invite: someone outside its
+  // server has no link, and the image still names the channel for them.
+  if (!discordSpace) {
+    if (voiceChannel?.channelUrl) {
+      buttons.push(
+        buildOpenInAppButton(voiceChannel.channelUrl, 'Voice channel'),
+      )
+    }
+  } else if (discordSpace.recipientInServer) {
+    // The temporary channels are buttons, not links in the box under the
+    // picture; someone not yet in the server gets the invite to join instead.
     if (discordSpace.textChannelUrl) {
       buttons.push(
         buildOpenInAppButton(discordSpace.textChannelUrl, 'Text channel'),
@@ -6334,14 +6350,10 @@ export async function handlePlayIntentNotificationInteraction(
     creatorDisplayName: playIntent.user.displayName,
     gameTitle: notification.game?.title ?? null,
     playIntentIsActive: playIntent.expiresAt > new Date(),
-    voiceChannel:
-      playIntent.voiceChannelId || playIntent.voiceChannelName
-        ? {
-            channelId: playIntent.voiceChannelId,
-            channelName: playIntent.voiceChannelName,
-            recipientSharesServer: true,
-          }
-        : null,
+    voiceChannel: buildPlayIntentVoiceChannelContext(
+      playIntent,
+      await getDiscordMembershipServerIds(notification.userId),
+    ),
     discordSpace,
     interestedCount: interestedUserLabels.length,
     interestedUserLabels,
@@ -6723,6 +6735,7 @@ export async function handleCreatorPlayIntentSummaryInteraction(
             ),
             discordSpace: refreshedSnapshot.discordSpace,
             shareToken: refreshedSnapshot.shareToken,
+            voiceChannelId: refreshedSnapshot.voiceChannelId,
           },
         )
       : [buildLinkRow()],

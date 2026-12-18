@@ -41,7 +41,10 @@ import {
   summarizePlayIntentPlayers,
   type PlayIntentPlayer,
 } from '../components/dashboard/playIntentPlayers'
-import { PlayIntentWhenBox } from '../components/dashboard/PlayIntentWhenBox'
+import {
+  PlayIntentWhenBox,
+  type PlayIntentVoicePlace,
+} from '../components/dashboard/PlayIntentWhenBox'
 import { formatNotifyScopeLabel } from '../components/dashboard/dashboardUtils'
 import { useDashboardContext } from '../contexts/useDashboardContext'
 import { ApiError, apiRequest } from '../lib/apiQuery'
@@ -216,13 +219,22 @@ function buildPlayers(intent: PlayIntentDetail, showPassed: boolean) {
   return players
 }
 
-/** The voice setup in words, for the time box. */
-function describeVoice(intent: PlayIntentDetail) {
-  if (intent.discordSpace) {
-    return 'Temporary voice channel'
+/** Where the call's voice chat is, for the time box, or null when it has none. */
+function describeVoice(intent: PlayIntentDetail): PlayIntentVoicePlace | null {
+  // Worded as the call card words it.
+  const channelName = intent.discordSpace
+    ? 'Temporary voice channel'
+    : intent.voiceChannelName
+
+  if (!channelName) {
+    return null
   }
 
-  return intent.voiceChannelName ? `Voice: ${intent.voiceChannelName}` : null
+  return {
+    channelName,
+    serverName: intent.voiceServer?.name ?? null,
+    serverIconUrl: intent.voiceServer?.iconUrl ?? null,
+  }
 }
 
 /**
@@ -578,7 +590,7 @@ export function PlayIntentDetailView() {
           startsAt={intent.availabilityWindow.startsAt}
           endsAt={intent.availabilityWindow.endsAt}
           ended={isEnded}
-          voiceLabel={describeVoice(intent)}
+          voice={describeVoice(intent)}
         />
 
         {canRespond ? (
@@ -761,6 +773,8 @@ export function PlayIntentDetailView() {
           <PlayIntentDiscordLinks
             space={intent.discordSpace}
             voiceChannelName={intent.voiceChannelName}
+            voiceChannelUrl={intent.voiceChannelUrl}
+            voiceServerName={intent.voiceServer?.name ?? null}
             // Only an unusual state earns a chip: active needs no label,
             // and a deleted space says so in words.
             statusLabel={

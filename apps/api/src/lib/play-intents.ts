@@ -52,6 +52,7 @@ import {
   getSelectedDiscordServerIds,
   getMutualDiscoveryAudienceUserIds,
   getTargetDiscordServersAudienceUserIds,
+  getDiscordMembershipServerIds,
 } from './discord-servers.js'
 import {
   FriendsListValidationError,
@@ -92,6 +93,7 @@ import {
 } from './play-intent-window.js'
 import { PlayIntentValidationError } from './play-intent-validation-error.js'
 import { prisma } from './prisma.js'
+import { buildPlayIntentVoiceChannelContext } from './play-intent-voice-channel.js'
 import { createShareToken } from './play-intent-share-links.js'
 import { buildClientCallLinkUrl } from './play-intent-urls.js'
 import {
@@ -1506,55 +1508,14 @@ export async function backfillPlayIntentNotificationsForUserLibraryChange(
     ),
   )
 
-  const creatorIdsWithVoiceChannels = [
-    ...new Set(
-      createdNotifications
-        .map((notification) =>
-          draftByPlayIntentId.get(notification.playIntentId),
-        )
-        .filter((draft): draft is RetroactiveNotificationDraft =>
-          Boolean(draft?.voiceChannelId),
-        )
-        .map((draft) => draft.creatorUserId),
-    ),
-  ]
-  const [creatorMemberships, recipientMemberships] = await Promise.all([
-    creatorIdsWithVoiceChannels.length > 0
-      ? prisma.discordServerMembership.findMany({
-          where: {
-            userId: {
-              in: creatorIdsWithVoiceChannels,
-            },
-          },
-          select: {
-            userId: true,
-            serverId: true,
-          },
-        })
-      : Promise.resolve([] as Array<{ userId: string; serverId: string }>),
-    creatorIdsWithVoiceChannels.length > 0
-      ? prisma.discordServerMembership.findMany({
-          where: {
-            userId,
-          },
-          select: {
-            serverId: true,
-          },
-        })
-      : Promise.resolve([] as Array<{ serverId: string }>),
-  ])
-  const creatorServerIdsByUserId = new Map<string, Set<string>>()
-
-  for (const membership of creatorMemberships) {
-    const serverIds =
-      creatorServerIdsByUserId.get(membership.userId) ?? new Set<string>()
-    serverIds.add(membership.serverId)
-    creatorServerIdsByUserId.set(membership.userId, serverIds)
-  }
-
-  const recipientServerIdSet = new Set(
-    recipientMemberships.map((membership) => membership.serverId),
+  // The recipient's servers decide whether an existing voice channel gets a
+  // link (`buildPlayIntentVoiceChannelContext`).
+  const hasVoiceChannel = createdNotifications.some((notification) =>
+    Boolean(draftByPlayIntentId.get(notification.playIntentId)?.voiceChannelId),
   )
+  const recipientServerIds = hasVoiceChannel
+    ? await getDiscordMembershipServerIds(userId)
+    : []
   const discordSpaceContexts = await Promise.all(
     createdNotifications.map(async (notification) => ({
       playIntentId: notification.playIntentId,
@@ -1580,19 +1541,10 @@ export async function backfillPlayIntentNotificationsForUserLibraryChange(
         continue
       }
 
-      const creatorServerIds =
-        creatorServerIdsByUserId.get(draft.creatorUserId) ?? new Set<string>()
-      const sharesServer = [...creatorServerIds].some((serverId) =>
-        recipientServerIdSet.has(serverId),
+      const voiceChannel = buildPlayIntentVoiceChannelContext(
+        draft,
+        recipientServerIds,
       )
-      const voiceChannel =
-        draft.voiceChannelId || draft.voiceChannelName
-          ? {
-              channelId: draft.voiceChannelId,
-              channelName: draft.voiceChannelName,
-              recipientSharesServer: sharesServer,
-            }
-          : null
       const preview = buildPlayIntentNotificationPromptPreview({
         notificationId: notification.id,
         playIntentId: draft.playIntentId,

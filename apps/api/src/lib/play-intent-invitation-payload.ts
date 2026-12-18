@@ -11,6 +11,7 @@ import {
 } from './play-intent-notification-responses.js'
 import { getPlayIntentDiscordSpaceRecipientContexts } from './play-intent-discord-spaces.js'
 import { getDiscordMembershipServerIds } from './discord-servers.js'
+import { buildPlayIntentVoiceChannelContext } from './play-intent-voice-channel.js'
 import { getInterestedUsersByPlayIntentId } from './play-intent-interested-users.js'
 import {
   loadPlayIntentPlayersByPlayIntentId,
@@ -36,10 +37,10 @@ export async function buildCurrentPlayIntentInvitationPayload(
     playIntentId,
     [friendUserId],
   )
-  const [creatorServerIds, recipientServerIds] = await Promise.all([
-    getDiscordMembershipServerIds(intent.userId),
-    getDiscordMembershipServerIds(friendUserId),
-  ])
+  const voiceChannel = buildPlayIntentVoiceChannelContext(
+    intent,
+    await getDiscordMembershipServerIds(friendUserId),
+  )
   const [interested, playersByPlayIntentId, missingGamesByUserId, callCards] =
     await Promise.all([
       getInterestedUsersByPlayIntentId([playIntentId]),
@@ -80,16 +81,7 @@ export async function buildCurrentPlayIntentInvitationPayload(
     summaryStatus: resolveAudiencePlayIntentSummaryStatus(
       intent.windowStartsAt,
     ),
-    voiceChannel:
-      intent.voiceChannelId || intent.voiceChannelName
-        ? {
-            channelId: intent.voiceChannelId,
-            channelName: intent.voiceChannelName,
-            recipientSharesServer: creatorServerIds.some((serverId) =>
-              recipientServerIds.includes(serverId),
-            ),
-          }
-        : null,
+    voiceChannel,
     discordSpace: contexts.get(friendUserId),
     allowParticipantInvites: intent.allowParticipantInvites,
     intentDetails: {
@@ -122,6 +114,7 @@ export async function buildCurrentPlayIntentInvitationPayload(
         allowParticipantInvites: intent.allowParticipantInvites,
         runningLate: notification.runningLateAt != null,
         missingGames: recipientMissingGames,
+        voiceChannel,
       },
     ),
   }

@@ -52,6 +52,7 @@ import {
 } from './play-intent-updates-log.js'
 import { buildDiscordChannelUrl } from './discord-channel-urls.js'
 import { prisma } from './prisma.js'
+import { buildPlayIntentVoiceChannelContext } from './play-intent-voice-channel.js'
 import {
   loadPlayIntentPlayersByPlayIntentId,
   loadRecipientMissingGames,
@@ -188,6 +189,7 @@ function buildCreatorSummaryRevisions(
     windowStartsAt: Date
     windowEndsAt: Date
     expiresAt: Date
+    voiceChannelId: string | null
     voiceChannelName: string | null
     discordSpace: {
       status:
@@ -283,6 +285,7 @@ function buildCreatorSummaryRevisions(
           windowStartsAt: intent.windowStartsAt,
           windowEndsAt: intent.windowEndsAt,
           expiresAt: intent.expiresAt,
+          voiceChannelId: intent.voiceChannelId,
           voiceChannelName: intent.voiceChannelName,
           discordSpace: intent.discordSpace,
           user: intent.user,
@@ -768,45 +771,23 @@ export async function buildDebugAdminSnapshot() {
           },
         })
       : []
-  const creatorUserIdsWithVoiceChannels = [
-    ...new Set(
-      previewPlayIntents
-        .filter((intent) => Boolean(intent.voiceChannelId))
-        .map((intent) => intent.userId),
-    ),
-  ]
   const notificationRecipientUserIds = [
     ...new Set(recentNotifications.map((notification) => notification.user.id)),
   ]
-  const [creatorServerMemberships, recipientServerMemberships] =
-    await Promise.all([
-      creatorUserIdsWithVoiceChannels.length > 0
-        ? prisma.discordServerMembership.findMany({
-            where: {
-              userId: {
-                in: creatorUserIdsWithVoiceChannels,
-              },
+  const recipientServerMemberships =
+    notificationRecipientUserIds.length > 0
+      ? await prisma.discordServerMembership.findMany({
+          where: {
+            userId: {
+              in: notificationRecipientUserIds,
             },
-            select: {
-              userId: true,
-              serverId: true,
-            },
-          })
-        : Promise.resolve([] as Array<{ userId: string; serverId: string }>),
-      notificationRecipientUserIds.length > 0
-        ? prisma.discordServerMembership.findMany({
-            where: {
-              userId: {
-                in: notificationRecipientUserIds,
-              },
-            },
-            select: {
-              userId: true,
-              serverId: true,
-            },
-          })
-        : Promise.resolve([] as Array<{ userId: string; serverId: string }>),
-    ])
+          },
+          select: {
+            userId: true,
+            serverId: true,
+          },
+        })
+      : []
   const creatorLibraryEntries =
     librarySelectionCreatorUserIds.length > 0
       ? await prisma.userGameInterest.findMany({
@@ -891,15 +872,7 @@ export async function buildDebugAdminSnapshot() {
     ),
   )
   const autoPromptIdsByPlayIntentId = new Map<string, string[]>()
-  const creatorServerIdsByUserId = new Map<string, Set<string>>()
   const recipientServerIdsByUserId = new Map<string, Set<string>>()
-
-  for (const membership of creatorServerMemberships) {
-    const existingServerIds =
-      creatorServerIdsByUserId.get(membership.userId) ?? new Set<string>()
-    existingServerIds.add(membership.serverId)
-    creatorServerIdsByUserId.set(membership.userId, existingServerIds)
-  }
 
   for (const membership of recipientServerMemberships) {
     const existingServerIds =
@@ -1468,18 +1441,12 @@ export async function buildDebugAdminSnapshot() {
             .get(notification.playIntentId)
             ?.get(notification.user.id) ?? null)
         : null
-      const creatorServerIds = playIntent
-        ? creatorServerIdsByUserId.get(playIntent.userId)
+      const voiceChannel = playIntent
+        ? buildPlayIntentVoiceChannelContext(
+            playIntent,
+            recipientServerIdsByUserId.get(notification.user.id) ?? [],
+          )
         : null
-      const recipientServerIds = recipientServerIdsByUserId.get(
-        notification.user.id,
-      )
-      const recipientSharesServer =
-        creatorServerIds != null && recipientServerIds != null
-          ? [...creatorServerIds].some((serverId) =>
-              recipientServerIds.has(serverId),
-            )
-          : false
       const previewPayload =
         notification.type === NotificationType.SCHEDULED_PLAY_INTENT_CHECK_IN
           ? {
@@ -1516,15 +1483,7 @@ export async function buildDebugAdminSnapshot() {
                       : null),
                   gameTitle: notification.game?.title ?? null,
                   playIntentIsActive: false,
-                  voiceChannel:
-                    playIntent &&
-                    (playIntent.voiceChannelId || playIntent.voiceChannelName)
-                      ? {
-                          channelId: playIntent.voiceChannelId,
-                          channelName: playIntent.voiceChannelName,
-                          recipientSharesServer,
-                        }
-                      : null,
+                  voiceChannel,
                   discordSpace: discordSpaceRecipientContext,
                   interestedCount:
                     (notification.type ===
@@ -1575,15 +1534,7 @@ export async function buildDebugAdminSnapshot() {
                       ? (triggeredByUserMap.get(notification.triggeredByUserId)
                           ?.displayName ?? null)
                       : null),
-                  voiceChannel:
-                    playIntent &&
-                    (playIntent.voiceChannelId || playIntent.voiceChannelName)
-                      ? {
-                          channelId: playIntent.voiceChannelId,
-                          channelName: playIntent.voiceChannelName,
-                          recipientSharesServer,
-                        }
-                      : null,
+                  voiceChannel,
                   discordSpace: discordSpaceRecipientContext,
                   interestedCount:
                     (notification.type ===
@@ -1665,15 +1616,7 @@ export async function buildDebugAdminSnapshot() {
                 playIntentIsActive: playIntent
                   ? playIntent.expiresAt.getTime() > now.getTime()
                   : undefined,
-                voiceChannel:
-                  playIntent &&
-                  (playIntent.voiceChannelId || playIntent.voiceChannelName)
-                    ? {
-                        channelId: playIntent.voiceChannelId,
-                        channelName: playIntent.voiceChannelName,
-                        recipientSharesServer,
-                      }
-                    : null,
+                voiceChannel,
                 discordSpace: discordSpaceRecipientContext,
                 actorDisplayName: notification.triggeredByUserId
                   ? (triggeredByUserMap.get(notification.triggeredByUserId)

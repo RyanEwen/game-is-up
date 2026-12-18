@@ -473,7 +473,7 @@ export function GettingStartedGuide({
               {
                 label: 'Voice',
                 detail:
-                  'Under the games. A temporary channel gets Text channel and Voice channel buttons once you say you are in.',
+                  "Under the games. Once you say you're in, a temporary channel gets Text channel and Voice channel buttons, and an existing server's voice channel gets a Voice channel button if you're in that server.",
               },
               {
                 label: 'Buttons',

@@ -13,7 +13,11 @@ import {
   buildPlayIntentNotificationComponents,
   buildPlayIntentNotificationPromptPreview,
 } from './play-intent-notification-responses.js'
-import { discordPresenceBotState } from './discord-bot-runtime.js'
+import type { Client } from 'discord.js'
+import {
+  discordPresenceBotState,
+  setDiscordBotClient,
+} from './discord-bot-runtime.js'
 
 for (const responseChoice of [
   NotificationResponseChoice.JOIN,
@@ -34,7 +38,7 @@ for (const responseChoice of [
       voiceChannel: {
         channelId: null,
         channelName: 'ryan-friday-night-helldivers-abcdef',
-        recipientSharesServer: true,
+        channelUrl: null,
       },
       discordSpace: {
         status: 'active',
@@ -244,6 +248,55 @@ test("beside the image, the host's summary gives the temporary channels buttons 
     ['Text channel', 'Voice channel'],
     ['Post in a channel', 'Open in App'],
   ])
+})
+
+test("the host's summary gives an existing server voice channel a Voice channel button while the call is live", () => {
+  // The bot's channel cache places channel 123 in server 9.
+  setDiscordBotClient({
+    guilds: { cache: new Map() },
+    channels: { cache: new Map([['123', { guildId: '9' }]]) },
+  } as unknown as Client)
+
+  try {
+    const rowsAt = (currentTime: Date) =>
+      buildCreatorPlayIntentSummaryPreview({
+        id: 'play-intent-1',
+        headline: 'Friday Night Helldivers',
+        note: '',
+        selectionMode: 'ENTIRE_LIBRARY',
+        scope: 'FRIENDS_ONLY',
+        windowStartsAt: new Date('2026-04-25T20:00:00.000Z'),
+        windowEndsAt: new Date('2026-04-25T22:00:00.000Z'),
+        expiresAt: new Date('2026-04-25T22:00:00.000Z'),
+        voiceChannelId: '123',
+        voiceChannelName: 'game-voice',
+        user: { displayName: 'Ryan', timezoneId: 'UTC' },
+        targetDiscordServers: [],
+        targetFriends: [],
+        games: [],
+        notifications: [],
+        discordSpace: null,
+        callCardImageUrl: 'https://example.com/card.png',
+        currentTime,
+      }).components.map((row) =>
+        (row.toJSON().components as { label?: string; url?: string }[]).map(
+          (component) => component.url ?? component.label,
+        ),
+      )
+
+    assert.ok(
+      rowsAt(new Date('2026-04-25T20:30:00.000Z')).some((row) =>
+        row.includes('https://discord.com/channels/9/123'),
+      ),
+    )
+    assert.ok(
+      !rowsAt(new Date('2026-04-25T23:00:00.000Z')).some((row) =>
+        row.includes('https://discord.com/channels/9/123'),
+      ),
+    )
+  } finally {
+    setDiscordBotClient(null)
+  }
 })
 
 test('the joined acknowledgement DM no longer repeats the voice channel line', () => {
@@ -716,7 +769,7 @@ test('details the image shows leave the text: the note, badged games and who inv
   assert.equal(compact?.description, undefined)
 })
 
-test('beside the image, voice links become their own full-width fields, one per line', () => {
+test('beside the image, an existing voice channel is left to the image and its button', () => {
   const preview = buildPlayIntentNotificationPromptPreview({
     notificationId: 'notification-1',
     notificationType: NotificationType.FRIEND_PLAYING,
@@ -725,7 +778,7 @@ test('beside the image, voice links become their own full-width fields, one per 
     voiceChannel: {
       channelId: '123',
       channelName: 'game-night',
-      recipientSharesServer: true,
+      channelUrl: 'https://discord.com/channels/9/123',
     },
     intentDetails: {
       headline: 'Raid night',
@@ -746,10 +799,67 @@ test('beside the image, voice links become their own full-width fields, one per 
   const [compact] = (
     preview.callCard?.compactEmbeds as { toJSON(): APIEmbed }[]
   ).map((embed) => embed.toJSON())
-  const voice = compact?.fields?.find((field) => field.name === 'Voice channel')
 
-  assert.equal(voice?.value, '<#123>')
-  assert.equal(voice?.inline, false)
+  assert.equal(
+    compact?.fields?.find((field) => field.name === 'Voice channel'),
+    undefined,
+  )
+})
+
+test('without the image, an existing voice channel is a link for someone in its server and a name for anyone else', () => {
+  const voiceValueFor = (channelUrl: string | null) => {
+    const preview = buildPlayIntentNotificationPromptPreview({
+      notificationId: 'notification-1',
+      notificationType: NotificationType.FRIEND_PLAYING,
+      title: 'Call to Play',
+      body: 'When: Tonight',
+      voiceChannel: { channelId: '123', channelName: 'game-night', channelUrl },
+    })
+    const [embed] = (preview.embeds as { toJSON(): APIEmbed }[]).map((entry) =>
+      entry.toJSON(),
+    )
+
+    return embed?.fields?.find((field) => /voice channel/i.test(field.name))
+      ?.value
+  }
+
+  assert.match(
+    voiceValueFor('https://discord.com/channels/9/123') ?? '',
+    /https:\/\/discord\.com\/channels\/9\/123/,
+  )
+  assert.match(voiceValueFor(null) ?? '', /#game-night/)
+})
+
+test('an accepted invite links an existing voice channel with a Voice channel button, only when it has a link', () => {
+  const buttonLabelsFor = (channelUrl: string | null) =>
+    buildPlayIntentNotificationComponents(
+      'notification-1',
+      'creator-1',
+      'Weeda',
+      NotificationResponseChoice.JOIN,
+      NotificationType.FRIEND_PLAYING,
+      {
+        playIntentId: 'play-intent-1',
+        forceInteractive: true,
+        allowParticipantInvites: false,
+        voiceChannel: {
+          channelId: '123',
+          channelName: 'game-night',
+          channelUrl,
+        },
+      },
+    ).flatMap((row) =>
+      (row.toJSON().components as { label?: string }[]).map(
+        (component) => component.label,
+      ),
+    )
+
+  assert.ok(
+    buttonLabelsFor('https://discord.com/channels/9/123').includes(
+      'Voice channel',
+    ),
+  )
+  assert.ok(!buttonLabelsFor(null).includes('Voice channel'))
 })
 
 test('an accepted invite keeps the answers and Invite a friend together, then the channel buttons, with Open in App last', () => {

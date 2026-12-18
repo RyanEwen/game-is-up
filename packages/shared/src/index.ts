@@ -434,6 +434,16 @@ export const playIntentDetailSchema = playIntentPreviewSchema.extend({
   hostIsViewerFriend: z.boolean().default(false),
   targetFriendsListId: z.uuid().nullable().default(null),
   expandedGameScope: playIntentExpandedGameScopeSchema.nullable().default(null),
+  /** A link into the call's existing voice channel for this viewer; null when they are not in its server or it is unknown. */
+  voiceChannelUrl: z.url().nullable().default(null),
+  /** The server the call's voice chat is in (its temporary space's, or the existing channel's), as the call card shows it; null when unknown. */
+  voiceServer: z
+    .object({
+      name: z.string().min(1),
+      iconUrl: z.string().min(1).nullable(),
+    })
+    .nullable()
+    .default(null),
 })
 
 export const playIntentFeedSchema = z.object({

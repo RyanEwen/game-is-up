@@ -27,6 +27,10 @@ import {
   getMutualDiscoveryAudienceUserIds,
 } from './discord-servers.js'
 import { buildDiscordChannelUrl } from './discord-channel-urls.js'
+import {
+  buildPlayIntentVoiceChannelContext,
+  loadPlayIntentVoiceServer,
+} from './play-intent-voice-channel.js'
 import { toClientAvatarUrl, toClientGameCoverUrl } from './game-media.js'
 import {
   getInterestedUsersByPlayIntentId,
@@ -558,6 +562,14 @@ export async function buildPlayIntentDetail(
         })()
       : null
 
+  // The host picked the channel from their own servers; anyone else gets a
+  // link only from inside its server.
+  const voiceChannel = buildPlayIntentVoiceChannelContext(
+    intent,
+    intent.userId === viewer.id ? 'host' : viewerServerIds,
+  )
+  const voiceServer = await loadPlayIntentVoiceServer(intent)
+
   return {
     id: intent.id,
     allowParticipantInvites: intent.allowParticipantInvites,
@@ -588,6 +600,10 @@ export async function buildPlayIntentDetail(
     note: intent.note,
     voiceChannelId: intent.voiceChannelId,
     voiceChannelName: intent.voiceChannelName,
+    voiceChannelUrl: intent.discordSpace
+      ? null
+      : (voiceChannel?.channelUrl ?? null),
+    voiceServer,
     discordSpace: serializeDiscordSpace(intent.discordSpace, viewer.id),
     viewerResponseChoice:
       recipientNotificationState?.responseChoice ===

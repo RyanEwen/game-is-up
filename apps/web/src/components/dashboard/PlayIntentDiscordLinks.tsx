@@ -106,16 +106,22 @@ function OpenButton({
 /**
  * @param space The call's temporary Discord channels, if it has them.
  * @param voiceChannelName An existing voice channel the call uses instead.
+ * @param voiceChannelUrl A link into that channel, when the viewer is in its server.
+ * @param voiceServerName The server that channel is in, when known.
  * @param retry The host's Retry action for a sync problem, if offered.
  */
 export function PlayIntentDiscordLinks({
   space,
   voiceChannelName,
+  voiceChannelUrl,
+  voiceServerName,
   statusLabel,
   retry,
 }: {
   space: DiscordSpace | null
   voiceChannelName: string | null
+  voiceChannelUrl: string | null
+  voiceServerName: string | null
   statusLabel: string | null
   retry: { pending: boolean; onRetry: () => void } | null
 }) {
@@ -177,8 +183,16 @@ export function PlayIntentDiscordLinks({
           <LinkRow
             label="Voice channel"
             name={voiceChannelName}
-            detail={null}
-            action={null}
+            detail={voiceServerName}
+            action={
+              voiceChannelUrl ? (
+                <OpenButton
+                  href={voiceChannelUrl}
+                  label="Join"
+                  disabled={false}
+                />
+              ) : null
+            }
           />
         ) : null}
         {space?.inviteUrl ? (
