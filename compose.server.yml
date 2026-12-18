@@ -23,7 +23,7 @@ services:
     <<: *hardening
     container_name: game-is-up-db
     logging: *default-logging
-    image: postgres:16-bookworm
+    image: postgres:16.16-bookworm
     restart: unless-stopped
     # Measured about 35 MiB and 7 processes; limits leave headroom and come from the env file.
     mem_limit: ${DB_MEM_LIMIT:-512m}

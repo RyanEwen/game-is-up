@@ -41,7 +41,7 @@ export default {
   ports: ['web'],
 
   /** Pin the PostgreSQL server version this project expects. */
-  database: { engine: 'postgres', version: '16.13-bookworm' },
+  database: { engine: 'postgres', version: '16.16-bookworm' },
 
   /** Prisma migration state used by doctor and automatic database-baseline refreshes. */
   migrationsTable: '_prisma_migrations',
