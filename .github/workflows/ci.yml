@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:16-bookworm
+        image: postgres:16.16-bookworm
         env:
           POSTGRES_DB: game_is_up_test
           POSTGRES_USER: postgres

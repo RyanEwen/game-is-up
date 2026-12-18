@@ -13,6 +13,8 @@ To set up a server checkout:
 3. Leave `VITE_API_BASE_URL` empty, so the web app calls the API on the same origin.
 4. Make sure the `nginx_default` network and the nginx container exist, then deploy (below). For a first manual start: `docker compose -f compose.server.yml up --build -d`.
 
+PostgreSQL is pinned to an exact version (`postgres:16.16-bookworm`) in `compose.server.yml`, matching CI (`ci.yml`) and development (`devkit.config.mjs`). The other apps on the server use the same image tags, so a floating tag such as `16-bookworm` refreshed for one of them could restart this database on a new version at this app's next deploy. To upgrade, change the tag in all three places together; the deploy's `up` pulls the new tag because the server does not have it yet.
+
 ### Deploying
 
 The Discord application's install settings live in the Discord developer portal, not in this repo: a server install adds the bot user with its commands (scopes `bot` and `applications.commands`), and installing the app to a personal account is turned off, so the commands only appear in servers the bot is actually in. The bot can also set these through the API (`PATCH /applications/@me`); keep them matching the link `buildDiscordBotInstallUrl` builds. A server that has the commands without the bot gets a reply with that link.
