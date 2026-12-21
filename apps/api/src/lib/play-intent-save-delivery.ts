@@ -84,6 +84,8 @@ export type PlayIntentSaveDelivery = {
   /** People not on Game's Up! yet: the picks as sent, or undefined to keep the current ones. */
   targetDiscordUserIds: string[] | undefined
   isSpecificPeopleCall: boolean
+  /** A repeat posted by the app, whose invitees are invited like members (no daily limits). */
+  isSeriesRepeat: boolean
   syncCreatorSummary: boolean
 }
 
@@ -177,6 +179,7 @@ async function deliverPlayIntentSave(
         senderUserId: delivery.hostUserId,
         targetDiscordUserIds: delivery.targetDiscordUserIds,
         isSpecificPeopleCall: delivery.isSpecificPeopleCall,
+        isSeriesRepeat: delivery.isSeriesRepeat,
       })
     : { sentCount: 0, skipped: [] }
 

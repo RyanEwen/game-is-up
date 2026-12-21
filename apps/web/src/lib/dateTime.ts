@@ -59,6 +59,26 @@ export function formatWeekdayMonthDay(value: DateTimeInput): string {
   })
 }
 
+/**
+ * A coming date that may be far off, such as a repeating call's next one: "Fri, Jan 8", with the
+ * year ("Tue, Dec 21, 2027") once it is over three months away in another year.
+ */
+export function formatUpcomingDate(value: DateTimeInput, now = new Date()) {
+  const date = new Date(value)
+  const isFarOff = date.getTime() - now.getTime() > 90 * 86_400_000
+
+  if (!isFarOff || date.getFullYear() === now.getFullYear()) {
+    return formatWeekdayMonthDay(value)
+  }
+
+  return formatDateTime(value, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
 export function formatClockTime(value: DateTimeInput): string {
   return formatDateTime(value, {
     hour: 'numeric',

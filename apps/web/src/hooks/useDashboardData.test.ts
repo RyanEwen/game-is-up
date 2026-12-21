@@ -56,6 +56,7 @@ const user = {
   usualAvailability: null,
   discordAutoPromptPlayIntent: true,
   invitesWithoutGame: true,
+  callReminderMinutesBefore: null,
   isAdmin: false,
   authProvider: 'discord',
 }
@@ -196,6 +197,7 @@ test('a refresh refetches the same set, and a profile save patches the cache', a
       usualAvailability: 'Weeknights',
       discordAutoPromptPlayIntent: false,
       invitesWithoutGame: true,
+      callReminderMinutesBefore: null,
     } as Parameters<typeof view.result.current.applyProfileToCache>[0]),
   )
   await waitFor(() =>

@@ -9,13 +9,7 @@
  * that already passed today rolls forward to tomorrow rather than failing.
  */
 
-type ZonedParts = {
-  year: number
-  month: number
-  day: number
-  hour: number
-  minute: number
-}
+import { getZonedParts, zonedTimeToUtc } from './zoned-time.js'
 
 export type ComposerStartParseResult =
   | { kind: 'now' }
@@ -24,65 +18,6 @@ export type ComposerStartParseResult =
 
 const startFormatHint =
   'Try formats like "8pm", "20:30", "tomorrow 19:00", "2026-07-15 20:00", or "in 45m".'
-
-function getZonedParts(timeZone: string, at: Date): ZonedParts {
-  const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hour12: false,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-  const parts = new Map(
-    formatter.formatToParts(at).map((part) => [part.type, part.value]),
-  )
-
-  return {
-    year: Number(parts.get('year')),
-    month: Number(parts.get('month')),
-    day: Number(parts.get('day')),
-    // Intl renders midnight as "24" in some environments; normalize to 0.
-    hour: Number(parts.get('hour')) % 24,
-    minute: Number(parts.get('minute')),
-  }
-}
-
-function getTimeZoneOffsetMs(timeZone: string, at: Date): number {
-  const parts = getZonedParts(timeZone, at)
-  const asUtc = Date.UTC(
-    parts.year,
-    parts.month - 1,
-    parts.day,
-    parts.hour,
-    parts.minute,
-  )
-  const atMinutePrecision = Math.floor(at.getTime() / 60000) * 60000
-
-  return asUtc - atMinutePrecision
-}
-
-/**
- * Converts a wall-clock time in the given timezone to a UTC instant. Uses the
- * standard two-pass offset guess so DST transitions near the target time
- * resolve to a valid instant instead of drifting by the offset delta.
- */
-export function zonedTimeToUtc(parts: ZonedParts, timeZone: string): Date {
-  const naiveUtc = Date.UTC(
-    parts.year,
-    parts.month - 1,
-    parts.day,
-    parts.hour,
-    parts.minute,
-  )
-  const firstGuess =
-    naiveUtc - getTimeZoneOffsetMs(timeZone, new Date(naiveUtc))
-  const secondGuess =
-    naiveUtc - getTimeZoneOffsetMs(timeZone, new Date(firstGuess))
-
-  return new Date(secondGuess)
-}
 
 function isValidTimeZone(timeZone: string): boolean {
   try {

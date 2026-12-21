@@ -66,6 +66,9 @@ import type {
 } from '../components/dashboard/types'
 import { useNow } from './useNow'
 import { usePendingCallInviteSelection } from './usePendingCallInviteSelection'
+import { usePlayIntentSchedule } from './usePlayIntentSchedule'
+import type { PlayIntentScheduleState } from '../components/dashboard/PlayIntentScheduleOptions'
+import { toPlayIntentSchedulePicks } from '../lib/playIntentSchedule'
 import type { ServerMemberPickerState } from '../components/dashboard/PlayIntentServerMemberPicker'
 import {
   buildPlayIntentTimingPayload,
@@ -132,6 +135,8 @@ function toComposerPlayIntent(
     windowStartsAt: intent.availabilityWindow.startsAt,
     windowEndsAt: intent.availabilityWindow.endsAt,
     expiresAt: intent.availabilityWindow.endsAt,
+    reminderMinutesBefore: intent.reminderMinutesBefore,
+    series: intent.series,
     interestedUsers: intent.interestedUsers,
     interestedCount: intent.interestedCount,
   }
@@ -209,6 +214,8 @@ export type DashboardPlayViewProps = {
   maxPlayIntentEndAtInput: string
   playIntentTimingHelperText: string
   playIntentTimingHasError: boolean
+  /** The reminder and repeat choices for a call with a chosen start. */
+  playIntentSchedule: PlayIntentScheduleState
   playIntentTitle: string
   onPlayIntentTitleChange: (value: string) => void
   playIntentNote: string
@@ -295,6 +302,9 @@ export function useDashboardPlay({
   )
   const [playIntentEndAtInput, setPlayIntentEndAtInput] = useState(() =>
     buildPlayIntentEndTimeInputValue(defaultPlayIntentDurationMinutes),
+  )
+  const [playIntentSchedulePicks, setPlayIntentSchedulePicks] = useState(() =>
+    toPlayIntentSchedulePicks(null),
   )
   const [playIntentTitle, setPlayIntentTitle] = useState('')
   const [playIntentNote, setPlayIntentNote] = useState('')
@@ -514,6 +524,7 @@ export function useDashboardPlay({
     setPlayIntentEndAtInput(
       buildPlayIntentEndTimeInputValue(defaultPlayIntentDurationMinutes),
     )
+    setPlayIntentSchedulePicks(toPlayIntentSchedulePicks(null))
     setPlayIntentTitle('')
     setPlayIntentNote('')
     setPlayIntentAllowParticipantInvites(true)
@@ -539,6 +550,7 @@ export function useDashboardPlay({
       setPlayIntentCustomDurationInput(String(timing.durationMinutes))
       setPlayIntentStartAtInput(timing.startAtInput)
       setPlayIntentEndAtInput(timing.endAtInput)
+      setPlayIntentSchedulePicks(toPlayIntentSchedulePicks(intent))
       setPlayIntentAllowParticipantInvites(intent.allowParticipantInvites)
       setPlayIntentShareLinkEnabled(intent.shareLinkUrl != null)
       setPlayIntentTitle(intent.title)
@@ -787,7 +799,7 @@ export function useDashboardPlay({
   const playIntentStartHelperText = playIntentStartValidationMessage
     ? playIntentStartValidationMessage
     : playIntentStartMode === 'scheduled' && resolvedPlayIntentStartAt
-      ? `${resolvedPlayIntentStartAt.getTime() > now ? 'Starts' : 'Started'} ${formatRelativeDay(resolvedPlayIntentStartAt)} at ${formatClockTime(resolvedPlayIntentStartAt)}. This call to play reaches people in your network with matching games in their library as soon as you post it. We'll ask you to confirm it then, and remind those people once you confirm.`
+      ? `${resolvedPlayIntentStartAt.getTime() > now ? 'Starts' : 'Started'} ${formatRelativeDay(resolvedPlayIntentStartAt)} at ${formatClockTime(resolvedPlayIntentStartAt)}. This call to play reaches people in your network with matching games in their library as soon as you post it. At the start we'll ask you to confirm it's still on, and tell everyone once you do.`
       : liveCallStart
         ? `Started ${formatRelativeDay(liveCallStart)} at ${formatClockTime(liveCallStart)}. Changing the start, length or games asks everyone to answer again.`
         : 'This call to play reaches people in your network with matching games in their library as soon as you post it.'
@@ -800,6 +812,21 @@ export function useDashboardPlay({
         : `Ends ${formatMonthDayTime(playIntentPreviewEndsAt)} (${formatPlayIntentDurationLabel(resolvedPlayIntentDurationMinutes)}).`
       : 'Choose how long this call to play should stay visible.'
   const playIntentTimingHasError = playIntentTimingValidationMessage != null
+  const { schedule: playIntentSchedule, schedulePayload } =
+    usePlayIntentSchedule({
+      picks: playIntentSchedulePicks,
+      setPicks: setPlayIntentSchedulePicks,
+      composerPlayIntent,
+      startsAt:
+        playIntentStartMode === 'scheduled' ? parsedPlayIntentStartAt : null,
+      timeChanged:
+        composerPlayIntent !== null &&
+        !keepsSavedWindow(composerPlayIntent, playIntentTimingFields, now),
+      startChanged:
+        composerPlayIntent !== null &&
+        !keepsSavedStart(composerPlayIntent, playIntentTimingFields, now),
+      now,
+    })
 
   // Leaving the Play page closes the composer and its notice.
   useResetOnChange([location.pathname], () => {
@@ -991,6 +1018,7 @@ export function useDashboardPlay({
           playIntentTimingFields,
           savedAt,
         ),
+        ...schedulePayload,
         note: playIntentNote.trim() || undefined,
         voiceChannelId:
           playIntentVoiceMode === 'existing'
@@ -1063,6 +1091,7 @@ export function useDashboardPlay({
     selectedPlayIntentTargetDiscordUserIds,
     playIntentShareLinkEnabled,
     playIntentTimingFields,
+    schedulePayload,
     playIntentTitle,
     playIntentNote,
     playIntentAllowParticipantInvites,
@@ -1521,6 +1550,7 @@ export function useDashboardPlay({
     maxPlayIntentEndAtInput,
     playIntentTimingHelperText,
     playIntentTimingHasError,
+    playIntentSchedule,
     playIntentTitle,
     onPlayIntentTitleChange: handlePlayIntentTitleChange,
     playIntentNote,

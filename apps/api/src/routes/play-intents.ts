@@ -64,6 +64,7 @@ import {
   startScheduledPlayIntentNow,
 } from '../lib/play-intent-notification-responses.js'
 import { playIntentFriendInviteRouter } from './play-intent-friend-invites.js'
+import { playIntentSeriesRouter } from './play-intent-series.js'
 import { prisma } from '../lib/prisma.js'
 import { getAuthSession } from '../lib/session.js'
 import { getUserAdminStatus, requireSignedInUserId } from '../lib/route-auth.js'
@@ -71,6 +72,9 @@ import { sendError } from '../lib/http-error.js'
 import { notificationLimit } from '../lib/rate-limits.js'
 
 export const playIntentRouter = Router()
+
+// First, so `/series` is never read as a call's id.
+playIntentRouter.use(playIntentSeriesRouter)
 
 const muteTargetParamSchema = z.object({ targetUserId: z.uuid() })
 const playIntentParamSchema = z.object({ playIntentId: z.uuid() })

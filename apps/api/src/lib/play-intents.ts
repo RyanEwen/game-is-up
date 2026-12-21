@@ -34,6 +34,7 @@ import {
   normalizePlayIntentNote,
   resolvePlayIntentUpdatedFields,
   shouldInvalidatePlayIntentAudienceResponse,
+  toReminderMinutes,
 } from '@game-is-up/shared'
 import {
   AuthProvider,
@@ -87,7 +88,19 @@ import {
   minimumPlayIntentDurationMinutes,
   resolvePlayIntentWindow,
 } from './play-intent-window.js'
-import { PlayIntentValidationError } from './play-intent-validation-error.js'
+import {
+  PlayIntentOverlapError,
+  PlayIntentValidationError,
+} from './play-intent-validation-error.js'
+import { resolvePlayIntentReminder } from './play-intent-reminder-time.js'
+import { syncPersonalReminders } from './play-intent-personal-reminders.js'
+import { loadUninvitableUserIds } from './play-intent-series-members.js'
+import {
+  claimSeriesCall,
+  playIntentSeriesSelect,
+  saveCallSeries,
+  serializeCallSeries,
+} from './play-intent-series.js'
 import { prisma } from './prisma.js'
 import { buildPlayIntentVoiceChannelContext } from './play-intent-voice-channel.js'
 import { createShareToken } from './play-intent-share-links.js'
@@ -160,6 +173,7 @@ const activePlayIntentInclude = {
       createdAt: 'asc',
     },
   },
+  series: { select: playIntentSeriesSelect },
   _count: {
     select: {
       notifications: {
@@ -656,6 +670,9 @@ function serializeActivePlayIntent(
     windowStartsAt: Date
     windowEndsAt: Date
     expiresAt: Date
+    reminderMinutesBefore: number | null
+    series: Parameters<typeof serializeCallSeries>[0]['series']
+    seriesStartsAt: Date | null
     platforms: { platformLabel: string }[]
     games: { game: { id: string; title: string; coverUrl: string | null } }[]
     targetFriends: {
@@ -726,6 +743,8 @@ function serializeActivePlayIntent(
     windowStartsAt: intent.windowStartsAt.toISOString(),
     windowEndsAt: intent.windowEndsAt.toISOString(),
     expiresAt: intent.expiresAt.toISOString(),
+    reminderMinutesBefore: toReminderMinutes(intent.reminderMinutesBefore),
+    series: serializeCallSeries(intent),
     interestedUsers,
     interestedCount: interestedUsers.length,
   }
@@ -1124,6 +1143,17 @@ async function loadRetroactivePlayIntentCandidates(options: {
         gt: options.now,
       },
       OR: candidateClauses,
+      // Not a repeating call whose invites they stopped.
+      NOT: {
+        series: {
+          members: {
+            some: {
+              userId: options.recipientUserId,
+              optedOutAt: { not: null },
+            },
+          },
+        },
+      },
     },
     select: {
       id: true,
@@ -1739,6 +1769,7 @@ export async function deletePlayIntentWithAdminCleanup(playIntentId: string) {
       id: true,
       expiresAt: true,
       deletedAt: true,
+      seriesId: true,
     },
   })
 
@@ -1747,6 +1778,14 @@ export async function deletePlayIntentWithAdminCleanup(playIntentId: string) {
   }
 
   const now = new Date()
+
+  // An admin removed it, so it must not come back on the next date.
+  if (playIntent.seriesId) {
+    await prisma.playIntentSeries.updateMany({
+      where: { id: playIntent.seriesId, stoppedAt: null },
+      data: { stoppedAt: now },
+    })
+  }
 
   if (playIntent.expiresAt > now) {
     await prisma.playIntent.update({
@@ -1797,6 +1836,15 @@ export async function deletePlayIntentWithAdminCleanup(playIntentId: string) {
   publishPlayIntentInvalidation()
 }
 
+/** The next call of a repeating series, as `play-intent-series-posting.ts` posts it. */
+type SeriesRepeat = {
+  seriesId: string
+  /** The call's planned start, which the series has not posted yet. */
+  startsAt: Date
+  /** People outside the audience who come along, with who first invited them. */
+  participantInvites: Array<{ inviteeUserId: string; inviterUserId: string }>
+}
+
 /**
  * A saved call as the save answers, plus its Discord delivery, which is still running. Routes send
  * the response part only (the shared schema drops `delivery`); tests await `delivery` to see what
@@ -1820,6 +1868,8 @@ export async function upsertCurrentPlayIntent(
   payload: UpsertPlayIntentRequest,
   options: {
     skipCreatorSummarySync?: boolean
+    /** Set when posting the next call of a series rather than saving what a host sent. */
+    seriesRepeat?: SeriesRepeat
   } = {},
 ): Promise<SavedPlayIntent> {
   const [sender, outgoingFriends, libraryEntries] = await Promise.all([
@@ -1965,6 +2015,8 @@ export async function upsertCurrentPlayIntent(
           normalizedTargetUserIds,
           explicitFriendUsers,
           payload.playIntentId ?? null,
+          // A repeat's picks come from the call before, where they were already allowed.
+          { trustPicks: options.seriesRepeat !== undefined },
         )
       : payload.notifyScope === 'friends-list' && targetFriendsListId
         ? await resolveFriendsListTargetedFriends(
@@ -2017,7 +2069,7 @@ export async function upsertCurrentPlayIntent(
     now,
     savedWindow,
   )
-  const recipientUserIds = await getEligiblePlayIntentRecipientUserIds(
+  const audienceUserIds = await getEligiblePlayIntentRecipientUserIds(
     userId,
     payload.notifyScope,
     selectedGameIds,
@@ -2040,7 +2092,7 @@ export async function upsertCurrentPlayIntent(
   })
 
   if (overlappingIntent) {
-    throw new PlayIntentValidationError(
+    throw new PlayIntentOverlapError(
       'This call to play overlaps one of your other active calls. Adjust the timing so your calls do not overlap.',
     )
   }
@@ -2067,6 +2119,7 @@ export async function upsertCurrentPlayIntent(
             windowStartsAt: true,
             windowEndsAt: true,
             note: true,
+            seriesId: true,
             discordSpace: {
               select: {
                 id: true,
@@ -2119,11 +2172,38 @@ export async function upsertCurrentPlayIntent(
     existingIntent?.allowParticipantInvites ??
     true
 
-  for (const invite of existingIntent?.participantInvites ?? []) {
-    if (!recipientUserIds.includes(invite.inviteeUserId)) {
-      recipientUserIds.push(invite.inviteeUserId)
-    }
-  }
+  const recipientUserIds = [
+    ...new Set([
+      ...(await withoutSeriesOptOuts({
+        hostUserId: userId,
+        seriesId:
+          options.seriesRepeat?.seriesId ?? existingIntent?.seriesId ?? null,
+        userIds: [
+          ...audienceUserIds,
+          ...(options.seriesRepeat?.participantInvites ?? []).map(
+            (invite) => invite.inviteeUserId,
+          ),
+        ],
+        // Someone already on this call stays on it, whatever they chose for later ones.
+        onCallUserIds: priorRecipientNotifications.map(
+          (notification) => notification.userId,
+        ),
+      })),
+      ...(existingIntent?.participantInvites ?? []).map(
+        (invite) => invite.inviteeUserId,
+      ),
+    ]),
+  ].filter(
+    (recipientUserId) => recipientUserId !== userId || payload.includeSelf,
+  )
+  // People outside a repeat's audience need their own record, or the next edit would drop them.
+  const seriesParticipantInvites = (
+    options.seriesRepeat?.participantInvites ?? []
+  ).filter(
+    (invite) =>
+      recipientUserIds.includes(invite.inviteeUserId) &&
+      !audienceUserIds.includes(invite.inviteeUserId),
+  )
 
   const priorRecipientStatusByUserId = new Map<
     string,
@@ -2320,6 +2400,14 @@ export async function upsertCurrentPlayIntent(
 
   // The share link's token: decided under the call lock when editing, fresh when creating.
   let shareToken = resolveShareToken(payload.shareLinkEnabled, null)
+  let reminder = resolvePlayIntentReminder({
+    requested: payload.reminderMinutesBefore,
+    saved: null,
+    startsAt,
+    now,
+  })
+  // Whether an edit changed the host's lead, which people's own reminders can fall back to.
+  let hostLeadChanged = false
 
   await prisma.$transaction(async (transaction) => {
     if (editingPlayIntentId) {
@@ -2331,8 +2419,19 @@ export async function upsertCurrentPlayIntent(
           shareToken: true,
           windowStartsAt: true,
           windowEndsAt: true,
+          reminderMinutesBefore: true,
+          remindAt: true,
         },
       })
+      // Read under the lock, so a reminder sent while this edit was prepared stays sent.
+      reminder = resolvePlayIntentReminder({
+        requested: payload.reminderMinutesBefore,
+        saved: lockedIntent,
+        startsAt,
+        now,
+      })
+      hostLeadChanged =
+        lockedIntent.reminderMinutesBefore !== reminder.reminderMinutesBefore
 
       // The call was started or ended (from Discord, say) while this edit was being
       // prepared. Writing the window read earlier would undo that.
@@ -2428,6 +2527,9 @@ export async function upsertCurrentPlayIntent(
           windowStartsAt: startsAt,
           windowEndsAt: endsAt,
           expiresAt: endsAt,
+          ...reminder,
+          // The audience was just worked out again, so nobody is left to offer.
+          newcomerCount: 0,
           platforms: {
             deleteMany: {},
             create: platformCreates,
@@ -2453,6 +2555,10 @@ export async function upsertCurrentPlayIntent(
         include: activePlayIntentInclude,
       })
     } else {
+      if (options.seriesRepeat) {
+        await claimSeriesCall(transaction, options.seriesRepeat)
+      }
+
       savedIntent = await transaction.playIntent.create({
         data: {
           userId,
@@ -2475,6 +2581,10 @@ export async function upsertCurrentPlayIntent(
           windowStartsAt: startsAt,
           windowEndsAt: endsAt,
           expiresAt: endsAt,
+          ...reminder,
+          seriesId: options.seriesRepeat?.seriesId,
+          seriesStartsAt: options.seriesRepeat?.startsAt,
+          participantInvites: { create: seriesParticipantInvites },
           platforms: {
             create: platformCreates,
           },
@@ -2696,6 +2806,43 @@ export async function upsertCurrentPlayIntent(
       })
     }
 
+    if (!options.seriesRepeat) {
+      await saveCallSeries(transaction, {
+        playIntentId: savedIntent.id,
+        userId,
+        repeat: payload.repeat,
+        reminderMinutesBefore: payload.reminderMinutesBefore,
+        startsAt,
+        endsAt,
+        timezoneId: sender.timezoneId,
+        startChanged:
+          existingIntent?.windowStartsAt.getTime() !== startsAt.getTime(),
+        lengthChanged:
+          existingIntent != null &&
+          Math.ceil(
+            (existingIntent.windowEndsAt.getTime() -
+              existingIntent.windowStartsAt.getTime()) /
+              60_000,
+          ) !== durationMinutes,
+        invitedDiscordUserIds:
+          payload.notifyScope === 'specific-friends'
+            ? payload.targetDiscordUserIds
+            : [],
+      })
+    }
+
+    // Under the call's lock, so a reminder can't go out at a start this save just moved.
+    await syncPersonalReminders(transaction, {
+      playIntentId: savedIntent.id,
+      hostLeadChanged,
+      now,
+    })
+
+    // Read again: the save above may have started, changed or stopped the series.
+    savedIntent = await transaction.playIntent.findUniqueOrThrow({
+      where: { id: savedIntent.id },
+      include: activePlayIntentInclude,
+    })
     activeIntent = serializeActivePlayIntent(savedIntent, [])
     activeIntentId = savedIntent.id
   })
@@ -2788,6 +2935,7 @@ export async function upsertCurrentPlayIntent(
     isEdit: Boolean(existingIntent),
     targetDiscordUserIds: payload.targetDiscordUserIds,
     isSpecificPeopleCall: payload.notifyScope === 'specific-friends',
+    isSeriesRepeat: options.seriesRepeat !== undefined,
     syncCreatorSummary: !options.skipCreatorSummarySync,
   })
 
@@ -2810,11 +2958,38 @@ export async function upsertCurrentPlayIntent(
 }
 
 /**
+ * A repeating call's audience without the people who stopped its invites, muted the host or share a
+ * block with them: a series keeps inviting people on its own, so it must not keep
+ * reaching anyone who asked to be left alone. Calls outside a series are returned as they are.
+ *
+ * @param options.onCallUserIds People already on the call being edited, who are kept.
+ */
+async function withoutSeriesOptOuts(options: {
+  hostUserId: string
+  seriesId: string | null
+  userIds: string[]
+  onCallUserIds: string[]
+}) {
+  if (!options.seriesId) {
+    return options.userIds
+  }
+
+  const uninvitableUserIds = await loadUninvitableUserIds(prisma, options)
+
+  return options.userIds.filter(
+    (userId) =>
+      !uninvitableUserIds.has(userId) || options.onCallUserIds.includes(userId),
+  )
+}
+
+/**
  * The people on Game's Up! picked for a specific-people call: the sender's friends, plus
  * server-mates who share a network server with them (and so already see each other in Discover)
  * but are not friends, plus, when editing, anyone the call already targets (for example someone
  * who joined from a pending invite and is not in either group). Anyone else is refused; a
  * non-friend who muted the sender is left out quietly.
+ *
+ * @param options.trustPicks Accept every pick, for a repeat copied from the call before.
  */
 async function resolveSpecificPeopleTargets(
   userId: string,
@@ -2826,6 +3001,7 @@ async function resolveSpecificPeopleTargets(
     avatarUrl: string | null
   }>,
   editingPlayIntentId: string | null,
+  options: { trustPicks: boolean },
 ) {
   const friendById = new Map(friendUsers.map((friend) => [friend.id, friend]))
   const otherIds = targetUserIds.filter(
@@ -2856,6 +3032,7 @@ async function resolveSpecificPeopleTargets(
     const allowedIds = new Set([
       ...networkUserIds,
       ...currentTargets.map((target) => target.friendUserId),
+      ...(options.trustPicks ? otherIds : []),
     ])
 
     for (const mute of mutes) {

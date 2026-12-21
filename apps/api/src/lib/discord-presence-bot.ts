@@ -72,6 +72,10 @@ import {
   isGameInviteOptOutCustomId,
 } from './discord-game-invite-opt-outs.js'
 import {
+  handleReminderChoiceInteraction,
+  isReminderChoiceCustomId,
+} from './discord-reminder-choice.js'
+import {
   buildDiscordInviteOptOutRow,
   handleDiscordInviteOptOutInteraction,
   isDiscordInviteOptOutCustomId,
@@ -112,6 +116,14 @@ import {
   isCallChannelPostCustomId,
 } from './discord-call-channel-posts.js'
 import { isCallPostAnswerCustomId } from './discord-call-post-answer-controls.js'
+import {
+  isCallSeriesCustomId,
+  isInviteNewcomersCustomId,
+} from './discord-series-controls.js'
+import {
+  handleCallSeriesInteraction,
+  handleInviteNewcomersInteraction,
+} from './discord-series-interactions.js'
 import { handleCallPostAnswerInteraction } from './discord-call-post-answers.js'
 import { isDmJumpCustomId } from './discord-dm-jump-controls.js'
 import { handleDmJumpInteraction } from './discord-dm-jump.js'
@@ -1419,6 +1431,25 @@ export async function startDiscordPresenceBot() {
       return
     }
 
+    if (interaction.isButton() && isCallSeriesCustomId(interaction.customId)) {
+      runInBackground(
+        'Failed to handle a repeating call button',
+        handleCallSeriesInteraction(interaction),
+      )
+      return
+    }
+
+    if (
+      interaction.isButton() &&
+      isInviteNewcomersCustomId(interaction.customId)
+    ) {
+      runInBackground(
+        'Failed to invite newcomers to a call',
+        handleInviteNewcomersInteraction(interaction),
+      )
+      return
+    }
+
     if (
       (interaction.isButton() || interaction.isStringSelectMenu()) &&
       isCallChannelPostCustomId(interaction.customId)
@@ -1437,6 +1468,17 @@ export async function startDiscordPresenceBot() {
       runInBackground(
         'Failed to handle a Discord invite opt-out',
         handleDiscordInviteOptOutInteraction(interaction),
+      )
+      return
+    }
+
+    if (
+      interaction.isStringSelectMenu() &&
+      isReminderChoiceCustomId(interaction.customId)
+    ) {
+      runInBackground(
+        'Failed to save a reminder choice',
+        handleReminderChoiceInteraction(interaction),
       )
       return
     }

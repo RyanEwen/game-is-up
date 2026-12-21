@@ -40,6 +40,7 @@ Nested `AGENTS.md` files hold area rules. List them with `git ls-files '*AGENTS.
 
 - Error messages from API responses: `extractErrorMessage` from `@game-is-up/shared`.
 - Call-to-play notes: `normalizePlayIntentNote` and `maximumPlayIntentNoteLength` from `@game-is-up/shared`, applied wherever a note is saved (web API write and the Discord composer).
+- How a call repeats: `repeatDays`, `resolveRepeatPick`, `describeRepeat` and `describeRepeatCadence` from `@game-is-up/shared`. Never work out or word a schedule anywhere else.
 - Helpers owned by one workspace are listed in that workspace's `AGENTS.md`.
 
 ## Commands

@@ -18,7 +18,23 @@
  * `play-intent-updates-log.ts` is only a fallback.
  */
 import {
+  buildInviteNewcomersRow,
+  buildStopSeriesButton,
+  buildStopSeriesInvitesButton,
+} from './discord-series-controls.js'
+import {
+  loadRecipientSeriesContexts,
+  recordSeriesInterest,
+  type RecipientSeriesContext,
+} from './play-intent-series-members.js'
+import {
+  loadRecipientReminderContexts,
+  syncPersonalReminders,
+} from './play-intent-personal-reminders.js'
+import { buildReminderChoiceRow } from './discord-reminder-choice.js'
+import {
   findPlayIntentAudienceResponseId,
+  loadReachablePlayIntentAudience,
   prioritizePlayIntentAudienceResponses,
 } from './play-intent-audience-response.js'
 import {
@@ -29,6 +45,7 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ComponentType,
   EmbedBuilder,
   type ButtonInteraction,
   type MessageActionRowComponentBuilder,
@@ -142,6 +159,7 @@ import {
   formatRunningLateLabel,
   runningLateMinutesSchema,
   type PlayIntentPlayer,
+  type ViewerPlayIntentReminder,
 } from '@game-is-up/shared'
 import { buildRunningLateModal } from './play-intent-running-late-modal.js'
 import { prisma } from './prisma.js'
@@ -179,6 +197,8 @@ import {
 import {
   callChannelPostPrefix,
   creatorPlayIntentSummaryPrefix,
+  gameInviteAddPrefix,
+  gameInviteOptOutPrefix,
   playIntentFriendInvitePrefix,
   playIntentMutePrefix,
   playIntentNotificationPrefix,
@@ -311,6 +331,10 @@ type CreatorPlayIntentSummarySnapshot = {
   id: string
   /** The share link's token while it is on (absent in previews built without one). */
   shareToken?: string | null
+  /** The call's repeating series, stopped or not (absent in previews built without one). */
+  series?: { id: string; stoppedAt: Date | null } | null
+  /** People who now fit the call but were not invited (absent in previews built without it). */
+  newcomerCount?: number
   headline: string
   note: string
   selectionMode: 'ENTIRE_LIBRARY' | 'SELECTED_GAMES'
@@ -480,91 +504,8 @@ async function createScheduledGoTimeAudienceNotifications(
   const goTimeReminderCopy = buildGoTimeReminderCopy(
     playIntent.user.displayName,
   )
-  const recipientNotifications = await transaction.notification.findMany({
-    where: {
-      playIntentId: playIntent.id,
-      type: {
-        in: [
-          NotificationType.FRIEND_PLAYING,
-          NotificationType.SCHEDULED_PLAY_INTENT_REMINDER,
-          NotificationType.SCHEDULED_PLAY_INTENT_CONFIRMED,
-        ],
-      },
-      userId: {
-        not: playIntent.userId,
-      },
-    },
-    select: {
-      userId: true,
-      type: true,
-      responseChoice: true,
-      respondedAt: true,
-      discordDmChannelId: true,
-      discordDmMessageId: true,
-    },
-    orderBy: {
-      createdAt: 'desc',
-    },
-  })
-
-  const latestRecipientStatusByUserId = new Map<
-    string,
-    {
-      respondedAt: Date | null
-      responseChoice: NotificationResponseChoice | null
-    }
-  >()
-
-  for (const recipientNotification of prioritizePlayIntentAudienceResponses(
-    recipientNotifications,
-  )) {
-    if (!latestRecipientStatusByUserId.has(recipientNotification.userId)) {
-      latestRecipientStatusByUserId.set(recipientNotification.userId, {
-        respondedAt: recipientNotification.respondedAt,
-        responseChoice: recipientNotification.responseChoice,
-      })
-    }
-  }
-
-  const mutedRecipientUserIds = new Set(
-    (
-      await transaction.playIntentMute.findMany({
-        where: {
-          mutedUserId: playIntent.userId,
-          userId: {
-            in: [...latestRecipientStatusByUserId.keys()],
-          },
-        },
-        select: {
-          userId: true,
-        },
-      })
-    ).map((mute) => mute.userId),
-  )
-
-  const acceptedUserIds: string[] = []
-  const unansweredUserIds: string[] = []
-
-  for (const [
-    recipientUserId,
-    status,
-  ] of latestRecipientStatusByUserId.entries()) {
-    if (
-      status.responseChoice === NotificationResponseChoice.DECLINE ||
-      mutedRecipientUserIds.has(recipientUserId)
-    ) {
-      continue
-    }
-
-    if (status.responseChoice === NotificationResponseChoice.JOIN) {
-      acceptedUserIds.push(recipientUserId)
-      continue
-    }
-
-    if (!status.respondedAt) {
-      unansweredUserIds.push(recipientUserId)
-    }
-  }
+  const { acceptedUserIds, unansweredUserIds } =
+    await loadReachablePlayIntentAudience(transaction, playIntent)
 
   const confirmedNotifications =
     acceptedUserIds.length > 0
@@ -710,16 +651,30 @@ async function deliverScheduledGoTimeAudienceNotifications(options: {
   })
 }
 
-function buildCreatorSummaryActionRow(playIntentId: string) {
+/** Ends the call. On a repeating call it says that only this one ends, not the series. */
+function buildCreatorSummaryEndButton(
+  playIntentId: string,
+  isRepeating: boolean,
+) {
+  return new ButtonBuilder()
+    .setCustomId(`${creatorPlayIntentSummaryPrefix}:${playIntentId}:end`)
+    .setLabel(isRepeating ? 'End just this call' : 'End call to play')
+    .setStyle(ButtonStyle.Danger)
+}
+
+function buildCreatorSummaryActionRow(
+  playIntentId: string,
+  isRepeating: boolean,
+) {
   return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
-    new ButtonBuilder()
-      .setCustomId(`${creatorPlayIntentSummaryPrefix}:${playIntentId}:end`)
-      .setLabel('End call to play')
-      .setStyle(ButtonStyle.Danger),
+    buildCreatorSummaryEndButton(playIntentId, isRepeating),
   )
 }
 
-function buildCreatorSummaryScheduledActionRow(playIntentId: string) {
+function buildCreatorSummaryScheduledActionRow(
+  playIntentId: string,
+  isRepeating: boolean,
+) {
   return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(
@@ -727,10 +682,7 @@ function buildCreatorSummaryScheduledActionRow(playIntentId: string) {
       )
       .setLabel('Start now')
       .setStyle(ButtonStyle.Primary),
-    new ButtonBuilder()
-      .setCustomId(`${creatorPlayIntentSummaryPrefix}:${playIntentId}:end`)
-      .setLabel('End call to play')
-      .setStyle(ButtonStyle.Danger),
+    buildCreatorSummaryEndButton(playIntentId, isRepeating),
   )
 }
 
@@ -1623,6 +1575,10 @@ export function buildPlayIntentNotificationComponents(
     voiceChannel?: PlayIntentVoiceChannelContext | null
     /** The call's games the recipient does not own; adds the "Stop invites" row, and "Add to library" once they are in. */
     missingGames?: RecipientMissingGame[]
+    /** The call's repeating series, whose invites they can stop: from its second call on, or once they pass. */
+    series?: RecipientSeriesContext | null
+    /** Their own reminder; a "Remind me" dropdown once they are in. */
+    reminder?: ViewerPlayIntentReminder | null
   } = {},
 ) {
   const rows: ActionRowBuilder<MessageActionRowComponentBuilder>[] = []
@@ -1685,6 +1641,10 @@ export function buildPlayIntentNotificationComponents(
         options.voiceChannel,
       ),
     )
+
+    if (options.playIntentId && options.reminder) {
+      rows.push(buildReminderChoiceRow(options.playIntentId, options.reminder))
+    }
   }
 
   if (options.playIntentId && options.missingGames) {
@@ -1693,9 +1653,11 @@ export function buildPlayIntentNotificationComponents(
       responseChoice === NotificationResponseChoice.JOIN
         ? buildGameInviteAddRow(options.playIntentId, options.missingGames)
         : null
+    // The add buttons come last, so "Open in App" can share their row and an invite with every
+    // control still fits Discord's five rows.
     const missingGameRows = [
-      addRow,
       buildGameInviteOptOutRow(options.playIntentId, options.missingGames),
+      addRow,
     ]
     rows.push(...missingGameRows.filter((row) => row !== null))
   }
@@ -1704,11 +1666,82 @@ export function buildPlayIntentNotificationComponents(
     return [buildLinkRow(options.playIntentId)]
   }
 
-  return appendOpenInAppButton(
-    rows,
-    buildPlayAppUrl(options.playIntentId),
-    'Open in App',
-  )
+  if (
+    options.series &&
+    !options.series.stoppedInvites &&
+    (options.series.isRepeat ||
+      responseChoice === NotificationResponseChoice.DECLINE)
+  ) {
+    addStopSeriesInvitesButton(rows, options.series.seriesId)
+  }
+
+  return fitActionRows(rows, buildPlayAppUrl(options.playIntentId))
+}
+
+/** Discord's limits on one message's action rows and on the buttons in each. */
+const maximumActionRows = 5
+const maximumRowButtons = 5
+
+/**
+ * Add "Stop repeat invites": on a last row, which "Open in App" then shares, or beside the answers
+ * when an invite with every other control has no row to spare.
+ */
+function addStopSeriesInvitesButton(
+  rows: ActionRowBuilder<MessageActionRowComponentBuilder>[],
+  seriesId: string,
+) {
+  const button = buildStopSeriesInvitesButton(seriesId)
+  const [answerRow] = rows
+
+  if (rows.length < maximumActionRows || !answerRow) {
+    rows.push(
+      new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+        button,
+      ),
+    )
+  } else if (answerRow.components.length < maximumRowButtons) {
+    answerRow.addComponents(button)
+  }
+}
+
+/**
+ * Add "Open in App" and keep within Discord's row limit. An invite with every control (answers,
+ * channel links, reminder, both game rows) fits as laid out; this is the guard should a row be
+ * added later. The rows that matter least once someone is in go first: stopping invites for games
+ * they don't have, then adding them.
+ */
+function fitActionRows(
+  rows: ActionRowBuilder<MessageActionRowComponentBuilder>[],
+  appUrl: string,
+) {
+  const droppable = [gameInviteOptOutPrefix, gameInviteAddPrefix]
+  // "Open in App" joins the last row when it holds fewer than five buttons, else takes a row.
+  const rowsWithLink = (candidate: typeof rows) => {
+    const last = candidate.at(-1)?.toJSON().components ?? []
+    const fitsLast =
+      last.length > 0 &&
+      last.length < 5 &&
+      last.every((component) => component.type === ComponentType.Button)
+
+    return candidate.length + (fitsLast ? 0 : 1)
+  }
+  let kept = rows
+
+  for (const prefix of droppable) {
+    if (rowsWithLink(kept) <= maximumActionRows) {
+      break
+    }
+
+    kept = kept.filter(
+      (row) =>
+        !(row.toJSON().components ?? []).some(
+          (component) =>
+            'custom_id' in component && component.custom_id.startsWith(prefix),
+        ),
+    )
+  }
+
+  return appendOpenInAppButton(kept, appUrl, 'Open in App')
 }
 
 export function buildScheduledPlayIntentCheckInComponents(
@@ -1744,6 +1777,9 @@ export function buildPlayIntentNotificationPromptPreview(options: {
   interestedUserLabels?: string[]
   responseCustomIdBuilder?: (response: 'interested' | 'pass' | 'late') => string
   runningLate?: boolean
+  series?: RecipientSeriesContext | null
+  /** Their own reminder; a "Remind me" dropdown once they are in. */
+  reminder?: ViewerPlayIntentReminder | null
   intentDetails?: RecipientPlayIntentDetails
   summaryStatus?: AudiencePlayIntentSummaryStatus
 }): DirectMessagePreviewPayload {
@@ -1813,6 +1849,8 @@ export function buildPlayIntentNotificationPromptPreview(options: {
         discordSpace: options.discordSpace,
         voiceChannel: options.voiceChannel,
         missingGames: options.intentDetails?.recipientMissingGames,
+        series: options.series,
+        reminder: options.reminder,
       },
     ),
   }
@@ -1861,6 +1899,9 @@ export function buildNotificationDirectMessagePreview(options: {
   actorDisplayName?: string | null
   actorDiscordUserId?: string | null
   runningLate?: boolean
+  series?: RecipientSeriesContext | null
+  /** Their own reminder; a "Remind me" dropdown once they are in. */
+  reminder?: ViewerPlayIntentReminder | null
   intentDetails?: RecipientPlayIntentDetails
   summaryStatus?: AudiencePlayIntentSummaryStatus
   renderSurface?: 'notification' | 'response'
@@ -1973,6 +2014,8 @@ export function buildNotificationDirectMessagePreview(options: {
       interestedCount: options.interestedCount,
       interestedUserLabels: options.interestedUserLabels,
       runningLate: options.runningLate,
+      series: options.series,
+      reminder: options.reminder,
       intentDetails: options.intentDetails,
       summaryStatus: options.summaryStatus,
     })
@@ -2043,6 +2086,10 @@ function buildCreatorPlayIntentSummaryComponents(
     voiceChannelId?: string | null
     /** The call's share token while its link is on, for the "Share link" button. */
     shareToken?: string | null
+    /** The repeating series the call belongs to while it repeats; adds "Stop repeating". */
+    seriesId?: string | null
+    /** People who now fit the call but were not invited; adds the button that invites them. */
+    newcomerCount?: number
   } = {},
 ) {
   if (!(options.forceInteractive ?? supportsDiscordInteractiveMessages())) {
@@ -2053,6 +2100,7 @@ function buildCreatorPlayIntentSummaryComponents(
     options.discordSpace,
     isActive ? (options.voiceChannelId ?? null) : null,
   )
+  const isRepeating = Boolean(options.seriesId)
 
   if (isActive && options.pendingCheckInId) {
     return appendOpenInAppButton(
@@ -2067,10 +2115,13 @@ function buildCreatorPlayIntentSummaryComponents(
 
   return appendOpenInAppButton(
     [
+      ...(isActive && options.newcomerCount
+        ? [buildInviteNewcomersRow(playIntentId, options.newcomerCount)]
+        : []),
       isActive
         ? isScheduled
-          ? buildCreatorSummaryScheduledActionRow(playIntentId)
-          : buildCreatorSummaryActionRow(playIntentId)
+          ? buildCreatorSummaryScheduledActionRow(playIntentId, isRepeating)
+          : buildCreatorSummaryActionRow(playIntentId, isRepeating)
         : (() => {
             const row = buildCreatorSummaryCleanupRow(playIntentId)
 
@@ -2085,7 +2136,13 @@ function buildCreatorPlayIntentSummaryComponents(
       ...channelRows,
       // Sharing: post the call in a channel, and the share link while it is on.
       ...(isActive
-        ? [buildCallSharingRow(playIntentId, options.shareToken ?? null)]
+        ? [
+            buildCallSharingRow(
+              playIntentId,
+              options.shareToken ?? null,
+              options.seriesId ?? null,
+            ),
+          ]
         : []),
     ],
     buildPlayAppUrl(playIntentId),
@@ -2093,12 +2150,25 @@ function buildCreatorPlayIntentSummaryComponents(
   )
 }
 
+/** The id of a call's repeating series while it still repeats. */
+function getRepeatingSeriesId(
+  snapshot: Pick<CreatorPlayIntentSummarySnapshot, 'series'>,
+) {
+  return snapshot.series && !snapshot.series.stoppedAt
+    ? snapshot.series.id
+    : null
+}
+
 /**
  * The host summary's sharing row: "Post in a channel" (which opens a private channel dropdown,
  * `discord-call-channel-posts.ts`) and, while the call's link is on, a "Share link" button that
- * opens it, so the host can copy it from Discord.
+ * opens it, so the host can copy it from Discord. A repeating call's "Stop repeating" sits at its end.
  */
-function buildCallSharingRow(playIntentId: string, shareToken: string | null) {
+function buildCallSharingRow(
+  playIntentId: string,
+  shareToken: string | null,
+  seriesId: string | null,
+) {
   const row =
     new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
       new ButtonBuilder()
@@ -2114,6 +2184,10 @@ function buildCallSharingRow(playIntentId: string, shareToken: string | null) {
         .setStyle(ButtonStyle.Link)
         .setURL(buildClientCallLinkUrl(shareToken)),
     )
+  }
+
+  if (seriesId) {
+    row.addComponents(buildStopSeriesButton(seriesId))
   }
 
   return row
@@ -2762,6 +2836,8 @@ export function buildCreatorPlayIntentSummaryPreview(snapshot: {
     }
   }[]
   discordSpace?: CreatorPlayIntentSummarySnapshot['discordSpace']
+  series?: CreatorPlayIntentSummarySnapshot['series']
+  newcomerCount?: number
   currentTime?: Date
   /**
    * For admin previews: show the compact embed with the call card at this
@@ -2805,6 +2881,8 @@ export function buildCreatorPlayIntentSummaryPreview(snapshot: {
         ),
         discordSpace: typedSnapshot.discordSpace,
         shareToken: typedSnapshot.shareToken,
+        seriesId: getRepeatingSeriesId(typedSnapshot),
+        newcomerCount: typedSnapshot.newcomerCount,
         voiceChannelId: typedSnapshot.voiceChannelId,
       },
     ),
@@ -2828,6 +2906,8 @@ async function getCreatorPlayIntentSummarySnapshot(playIntentId: string) {
       voiceChannelId: true,
       voiceChannelName: true,
       shareToken: true,
+      series: { select: { id: true, stoppedAt: true } },
+      newcomerCount: true,
       creatorDiscordDmChannelId: true,
       creatorDiscordDmMessageId: true,
       discordSpace: {
@@ -3055,6 +3135,8 @@ async function sendOrEditCreatorPlayIntentSummary(
       pendingCheckInId: findPendingCreatorCheckInId(snapshot, new Date()),
       discordSpace: snapshot.discordSpace,
       shareToken: snapshot.shareToken,
+      seriesId: getRepeatingSeriesId(snapshot),
+      newcomerCount: snapshot.newcomerCount,
       voiceChannelId: snapshot.voiceChannelId,
     },
   )
@@ -3257,6 +3339,8 @@ export async function refreshTrackedCreatorPlayIntentSummaryMessages() {
           pendingCheckInId: findPendingCreatorCheckInId(snapshot, currentTime),
           discordSpace: snapshot.discordSpace,
           shareToken: snapshot.shareToken,
+          seriesId: getRepeatingSeriesId(snapshot),
+          newcomerCount: snapshot.newcomerCount,
           voiceChannelId: snapshot.voiceChannelId,
         },
       ),
@@ -3580,6 +3664,35 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
         ),
       ),
     ])
+  // Each recipient's place in their call's repeating series, if it has one.
+  const seriesContexts = await loadRecipientSeriesContexts(
+    notifications.flatMap((notification) =>
+      notification.type === NotificationType.FRIEND_PLAYING &&
+      notification.playIntentId
+        ? [
+            {
+              playIntentId: notification.playIntentId,
+              userId: notification.userId,
+            },
+          ]
+        : [],
+    ),
+  )
+  // Each recipient's "Remind me" dropdown, shown once they are in.
+  const reminderContexts = await loadRecipientReminderContexts(
+    notifications.flatMap((notification) =>
+      notification.type === NotificationType.FRIEND_PLAYING &&
+      notification.playIntentId &&
+      notification.responseChoice === NotificationResponseChoice.JOIN
+        ? [
+            {
+              playIntentId: notification.playIntentId,
+              userId: notification.userId,
+            },
+          ]
+        : [],
+    ),
+  )
   // Per call, which of its games each recipient being refreshed does not own.
   const missingGamesByRecipientKey = new Map<string, RecipientMissingGame[]>()
   const invitationsByPlayIntentId = new Map<
@@ -3945,6 +4058,12 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
           : undefined,
       interestedUserLabels,
       runningLate: previewRunningLate,
+      series: seriesContexts.get(
+        `${notification.playIntentId}:${notification.userId}`,
+      ),
+      reminder: reminderContexts.get(
+        `${notification.playIntentId}:${notification.userId}`,
+      ),
       summaryStatus: playIntent
         ? resolveAudiencePlayIntentSummaryStatus(playIntent.windowStartsAt, now)
         : undefined,
@@ -4804,6 +4923,14 @@ async function applyRecipientResponseToPlayIntentNotification(options: {
       ])
     ).get(notification.userId) ?? null
 
+  // On a repeating call, whoever says they're in keeps being invited to the next ones.
+  if (response === NotificationResponseChoice.JOIN) {
+    await recordSeriesInterest({
+      playIntentId: playIntent.id,
+      userId: notification.userId,
+    })
+  }
+
   if (response === NotificationResponseChoice.DECLINE) {
     const creatorNotificationCopy = buildCreatorPassNotification({
       recipientDisplayName: notification.user.displayName,
@@ -4947,6 +5074,12 @@ async function applyRecipientResponseToPlayIntentNotification(options: {
       },
     })
   }
+
+  // Before anything redraws their invite, so it shows the "Remind me" dropdown already set.
+  await syncPersonalReminders(prisma, {
+    playIntentId: playIntent.id,
+    userIds: [notification.userId],
+  })
 
   await syncCreatorPlayIntentSummaryMessages([playIntent.id], {
     notifyOnActiveChange: false,
@@ -5459,6 +5592,8 @@ export async function startScheduledPlayIntentNow(
       },
       data: {
         windowStartsAt: now,
+        // Go time follows right away, so a reminder still waiting must not go out.
+        remindAt: null,
       },
     })
 
@@ -6345,6 +6480,19 @@ export async function handlePlayIntentNotificationInteraction(
     body: notification.body,
     responseChoice: preservedResponseChoice,
     runningLate: preservedRunningLate,
+    series: (
+      await loadRecipientSeriesContexts([
+        { playIntentId: playIntent.id, userId: notification.userId },
+      ])
+    ).get(`${playIntent.id}:${notification.userId}`),
+    reminder:
+      preservedResponseChoice === NotificationResponseChoice.JOIN
+        ? (
+            await loadRecipientReminderContexts([
+              { playIntentId: playIntent.id, userId: notification.userId },
+            ])
+          ).get(`${playIntent.id}:${notification.userId}`)
+        : null,
     creatorUserId: playIntent.user.id,
     creatorDiscordUserId: playIntent.user.identities[0]?.providerUserId ?? null,
     creatorDisplayName: playIntent.user.displayName,
@@ -6735,6 +6883,8 @@ export async function handleCreatorPlayIntentSummaryInteraction(
             ),
             discordSpace: refreshedSnapshot.discordSpace,
             shareToken: refreshedSnapshot.shareToken,
+            seriesId: getRepeatingSeriesId(refreshedSnapshot),
+            newcomerCount: refreshedSnapshot.newcomerCount,
             voiceChannelId: refreshedSnapshot.voiceChannelId,
           },
         )

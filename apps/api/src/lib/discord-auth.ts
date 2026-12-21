@@ -60,6 +60,7 @@ export type UpsertDiscordUserResult = {
     usualAvailability: string | null
     discordAutoPromptPlayIntent: boolean
     invitesWithoutGame: boolean
+    callReminderMinutesBefore: number | null
     isAdmin: boolean
     visibility: import('../generated/prisma/client.js').ProfileVisibility
     lastSeenAt: Date

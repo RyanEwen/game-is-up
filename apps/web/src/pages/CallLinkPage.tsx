@@ -134,7 +134,9 @@ export function CallLinkPage() {
       ),
     onSuccess: (_result, choice) => {
       setAnswered(choice)
-      void queryClient.invalidateQueries({ queryKey: ['play-intents'] })
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.playIntents(),
+      })
     },
   })
 

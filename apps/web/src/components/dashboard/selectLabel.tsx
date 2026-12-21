@@ -1,7 +1,8 @@
 /**
- * Shared pieces of page-header filter dropdowns ("Show", "Max Age",
- * "Sort by", "Filter"): the label add-on hook and the shared size. The
- * dropdown component itself is `HeaderFilterSelect`.
+ * Shared pieces of labelled dropdowns (the page-header filters "Show", "Max
+ * Age", "Sort by", "Filter", the Discord server picker and a call's "Remind
+ * me"): the label add-on hook and the shared size. The dropdown component
+ * itself is `LabelledSelect`.
  *
  * The label is drawn as an add-on attached to the dropdown's left edge: a
  * shaded strip inside the dropdown's border, like the currency prefix on a
@@ -26,7 +27,7 @@ const selectSmallPaddingBlock = '2px'
  * the longest option ("Sort by" and "Number of matching games") and sits at
  * the row's right edge.
  */
-export const headerFilterSelectSx = {
+export const labelledSelectSx = {
   flex: '0 0 auto',
   ml: 'auto',
   width: { xs: '100%', sm: 320 },
@@ -34,24 +35,24 @@ export const headerFilterSelectSx = {
 } as const
 
 /** Props a Joy Select takes to show the label add-on and be named by it. */
-export type HeaderFilterLabelProps = {
+export type SelectLabelProps = {
   startDecorator?: ReactNode
   slotProps?: {
-    startDecorator: { sx: typeof headerFilterLabelSx }
+    startDecorator: { sx: typeof selectLabelSx }
     button: { id: string; 'aria-labelledby': string }
   }
 }
 
 /**
  * Builds the Select props for a filter label add-on, for a dropdown that is
- * not a `HeaderFilterSelect` (the Discord server picker). Spread the result
+ * not a `LabelledSelect` (the Discord server picker). Spread the result
  * on a `size="sm"` Joy Select. The dropdown's accessible name becomes the
  * label followed by its current value ("Show, Only for you").
  *
  * @param label The label text, or nothing for a dropdown without a label
  *   (the result is then empty, so callers can pass an optional label).
  */
-export function useHeaderFilterLabel(label?: string): HeaderFilterLabelProps {
+export function useSelectLabel(label?: string): SelectLabelProps {
   const labelId = useId()
   const buttonId = useId()
 
@@ -66,7 +67,7 @@ export function useHeaderFilterLabel(label?: string): HeaderFilterLabelProps {
       </Box>
     ),
     slotProps: {
-      startDecorator: { sx: headerFilterLabelSx },
+      startDecorator: { sx: selectLabelSx },
       button: {
         id: buttonId,
         'aria-labelledby': `${labelId} ${buttonId}`,
@@ -80,7 +81,7 @@ export function useHeaderFilterLabel(label?: string): HeaderFilterLabelProps {
  * that fills the dropdown's left end, split from the value by a rule. The
  * strip has a fixed width so values line up when filters are stacked.
  */
-const headerFilterLabelSx = {
+const selectLabelSx = {
   alignSelf: 'stretch',
   display: 'flex',
   alignItems: 'center',

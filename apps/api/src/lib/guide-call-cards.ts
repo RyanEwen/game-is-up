@@ -45,6 +45,8 @@ const when: CallCardWhen = {
   headline: '8:30 PM',
   details: ['until 10:30 PM'],
 }
+/** The composer samples draw a repeating call, as the guide's pictures of its controls do. */
+const everyFriday: CallCardWhen = { ...when, eyebrow: 'EVERY FRIDAY' }
 const note = 'Bring snacks and your best loadout. Voice is required.'
 
 const friends = {
@@ -110,6 +112,7 @@ const posted: CallCardModel = {
 
 const composerBase: CallCardModel = {
   ...posted,
+  when: everyFriday,
   voice: null,
   audience: null,
 }
@@ -145,6 +148,7 @@ export const guideCallCards: Record<string, CallCardModel> = {
   // The Voice step just after choosing a temporary channel.
   'composer-voice': {
     ...posted,
+    when: everyFriday,
     audience: {
       summary: '4 friends will get a DM',
       players: [friends.morgan, friends.sam, friends.alex, friends.casey].map(
@@ -157,6 +161,7 @@ export const guideCallCards: Record<string, CallCardModel> = {
   },
   'composer-review': {
     ...posted,
+    when: everyFriday,
     audience: {
       summary: '4 friends will get a DM',
       players: [friends.morgan, friends.sam, friends.alex, friends.casey].map(

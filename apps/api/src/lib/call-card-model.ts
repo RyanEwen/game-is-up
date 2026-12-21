@@ -10,6 +10,11 @@
  * - A missing section (null) means "not decided yet". The composer draws it
  *   as a placeholder; posted calls leave it out.
  */
+import {
+  describeRepeat,
+  describeRepeatCadence,
+  type RepeatSchedule,
+} from '@game-is-up/shared'
 import { formatPlayIntentDurationLabel } from './play-intent-time-format.js'
 import { normalizeTimezoneId } from './timezone-label.js'
 
@@ -140,6 +145,25 @@ function zoneAbbreviation(date: Date, timezoneId: string) {
 }
 
 /**
+ * The line over the start time: "FRIDAY", "EVERY FRIDAY", or "FRIDAY \u00b7 EVERY 2 WEEKS". Only a call
+ * on its usual day is "every" one: a viewer far away, or a single call the host moved, can have
+ * another weekday than the schedule's.
+ */
+function buildWhenEyebrow(weekday: string, repeat: RepeatSchedule | null) {
+  if (!repeat) {
+    return weekday.toUpperCase()
+  }
+
+  const everyThisDay = `Every ${weekday}`
+
+  return (
+    describeRepeat(repeat) === everyThisDay
+      ? everyThisDay
+      : `${weekday} \u00b7 ${describeRepeatCadence(repeat)}`
+  ).toUpperCase()
+}
+
+/**
  * The When block for a call.
  *
  * @param startsAt Scheduled start, or null for a draft that starts when posted.
@@ -147,12 +171,13 @@ function zoneAbbreviation(date: Date, timezoneId: string) {
  * @param timezoneId The viewer's timezone; times are fixed in it.
  * @param options.labelTimezone Name the zone after the end time. For a viewer whose own zone is
  *   unknown (someone not on Game's Up! yet), whose card is drawn in the sender's zone instead.
+ * @param options.repeat How the call repeats, said beside the weekday; null when it does not.
  */
 export function buildCallCardWhen(
   startsAt: Date | null,
   durationMinutes: number,
   timezoneId: string | null | undefined,
-  options: { labelTimezone?: boolean } = {},
+  options: { labelTimezone?: boolean; repeat?: RepeatSchedule | null } = {},
 ): CallCardWhen {
   const zone = normalizeTimezoneId(timezoneId) ?? 'Etc/UTC'
 
@@ -172,7 +197,7 @@ export function buildCallCardWhen(
     : ''
 
   return {
-    eyebrow: start.weekday.toUpperCase(),
+    eyebrow: buildWhenEyebrow(start.weekday, options.repeat ?? null),
     headline: start.time,
     details: [
       end.date === start.date

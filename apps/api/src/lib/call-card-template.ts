@@ -593,6 +593,12 @@ function whenBoxStyle(model: CallCardModel, gold: boolean, height: number) {
   }
 }
 
+/**
+ * The longest day line ("SATURDAY · EVERY DAY") that leaves room beside it for the date or the end
+ * time. A longer one, such as "WEDNESDAY · EVERY 60 MONTHS", gets a line of its own.
+ */
+const maximumSharedDayLineLength = 20
+
 /** The big start time; it never wraps, so the lines beside it give way. */
 function whenHeadline(text: string, fontSize: number) {
   return box(
@@ -614,6 +620,8 @@ function whenHeadline(text: string, fontSize: number) {
  * In the composer's wide column the end time and date sit beside the big
  * time. The posted card's column is too narrow for that, so the box stacks:
  * the day with the date at its right, the big time, then the end time under it.
+ * A day line too long to share its row keeps the row to itself in both, and
+ * what stood beside it moves down.
  *
  * @param current Whether the composer is on the When step.
  * @param insideFrame Whether a step frame already outlines it (the When step
@@ -644,6 +652,7 @@ function whenSection(
   const gold = !isEnded(model) && Boolean(model.steps) && current
   const eyebrowColor = gold ? colors.accent : colors.muted
   const [endLine, ...otherDetails] = model.when.details
+  const hasLongDayLine = model.when.eyebrow.length > maximumSharedDayLineLength
 
   if (column.narrow) {
     const height = 228
@@ -661,8 +670,12 @@ function whenSection(
         },
         box(
           { height: 40, alignItems: 'center', justifyContent: 'space-between' },
-          eyebrow(model.when.eyebrow, eyebrowColor),
-          otherDetails.length > 0
+          eyebrow(
+            model.when.eyebrow,
+            eyebrowColor,
+            hasLongDayLine ? 1 : undefined,
+          ),
+          otherDetails.length > 0 && !hasLongDayLine
             ? box(
                 {
                   fontSize: 32,
@@ -681,12 +694,14 @@ function whenSection(
           ? box(
               {
                 height: 44,
-                fontSize: 36,
+                // Small enough for the end time, a zone name and the date together.
+                fontSize: hasLongDayLine ? 30 : 36,
+                alignItems: 'center',
                 fontWeight: 500,
                 color: colors.text,
                 ...singleLine(innerWidth),
               },
-              endLine,
+              hasLongDayLine ? model.when.details.join('  ·  ') : endLine,
             )
           : null,
       ),
@@ -694,6 +709,47 @@ function whenSection(
   }
 
   const height = 182
+  const headline = whenHeadline(model.when.headline, 96)
+  const details = box(
+    {
+      flexDirection: 'column',
+      alignItems: 'flex-end',
+      flexShrink: 1,
+      minWidth: 0,
+      marginLeft: 24,
+    },
+    model.when.details.map((detail, index) =>
+      box(
+        {
+          ...singleLine(420),
+          fontSize: index === 0 ? 38 : 36,
+          fontWeight: index === 0 ? 500 : 400,
+          color: index === 0 ? colors.text : colors.muted,
+        },
+        detail,
+      ),
+    ),
+  )
+
+  if (hasLongDayLine) {
+    return {
+      height,
+      node: box(
+        {
+          ...whenBoxStyle(model, gold && !insideFrame, height),
+          flexDirection: 'column',
+          justifyContent: 'center',
+          padding: '0 34px',
+        },
+        eyebrow(model.when.eyebrow, eyebrowColor),
+        box(
+          { alignItems: 'center', justifyContent: 'space-between' },
+          headline,
+          details,
+        ),
+      ),
+    }
+  }
 
   return {
     height,
@@ -707,28 +763,9 @@ function whenSection(
       box(
         { flexDirection: 'column', flexShrink: 0 },
         eyebrow(model.when.eyebrow, eyebrowColor),
-        whenHeadline(model.when.headline, 96),
+        headline,
       ),
-      box(
-        {
-          flexDirection: 'column',
-          alignItems: 'flex-end',
-          flexShrink: 1,
-          minWidth: 0,
-          marginLeft: 24,
-        },
-        model.when.details.map((detail, index) =>
-          box(
-            {
-              ...singleLine(420),
-              fontSize: index === 0 ? 38 : 36,
-              fontWeight: index === 0 ? 500 : 400,
-              color: index === 0 ? colors.text : colors.muted,
-            },
-            detail,
-          ),
-        ),
-      ),
+      details,
     ),
   }
 }

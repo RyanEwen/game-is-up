@@ -23,9 +23,12 @@ import {
   convertPendingCallInvitesForUser,
   senderDailyLimit,
   setNetworkServerMembersForTests,
+  setPendingSeriesInvitesStopped,
   sweepEndedPendingCallInvites,
   withdrawPendingCallInvitesAfterOptOut,
 } from './play-intent-pending-invites.js'
+import { sweepRepeatingCalls } from './play-intent-series-posting.js'
+import { setSeriesStopped } from './play-intent-series.js'
 
 test('pending invites: screening, limits, conversion, opt-outs and cleanup', async () => {
   assertDisposableDatabase()
@@ -402,5 +405,230 @@ test('pending invites: screening, limits, conversion, opt-outs and cleanup', asy
     await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } })
     await prisma.game.delete({ where: { id: game.id } })
     await prisma.$disconnect()
+  }
+})
+
+test('a repeating call invites people not on the app every time, until they stop it', async () => {
+  assertDisposableDatabase()
+  const prefix = randomUUID().slice(0, 8)
+  const discordId = (index: number) =>
+    `8${Date.now()}${index}`.padEnd(18, '0').slice(0, 18)
+  const [hostDiscordId, ana, ben, cleo] = [
+    discordId(1),
+    discordId(2),
+    discordId(3),
+    discordId(4),
+  ] as const
+  const game = await prisma.game.create({
+    data: {
+      slug: `repeat-${prefix}`,
+      title: `Repeat ${prefix}`,
+      platforms: { create: { platformLabel: 'PC' } },
+    },
+  })
+  const host = await prisma.user.create({
+    data: { handle: `${prefix}-host`, displayName: 'Host' },
+  })
+  const hourMs = 60 * 60 * 1000
+  const inHours = (hours: number) => new Date(Date.now() + hours * hourMs)
+
+  try {
+    await prisma.userIdentity.create({
+      data: {
+        userId: host.id,
+        provider: 'DISCORD',
+        providerUserId: hostDiscordId,
+      },
+    })
+    const interest = await prisma.userGameInterest.create({
+      data: { userId: host.id, gameId: game.id, intentType: 'INTERESTED' },
+    })
+    await prisma.userGameInterestPlatform.create({
+      data: { userGameInterestId: interest.id, platformLabel: 'PC' },
+    })
+    setNetworkServerMembersForTests(
+      [ana, ben, cleo].map((id, index) => ({
+        discordUserId: id,
+        displayName: ['Ana', 'Ben', 'Cleo'][index] ?? 'Someone',
+        username: `user${index}`,
+        avatarUrl: null,
+      })),
+    )
+    const save = (extra: Record<string, unknown>) =>
+      savePlayIntentAndDeliver(
+        host.id,
+        upsertPlayIntentRequestSchema.parse({
+          title: 'Repeat test',
+          selectionMode: 'subset',
+          notifyScope: 'specific-friends',
+          targetDiscordUserIds: [ana, ben],
+          gameIds: [game.id],
+          ...extra,
+        }),
+        { skipCreatorSummarySync: true },
+      )
+    const first = await save({
+      startAt: inHours(24).toISOString(),
+      durationMinutes: 60,
+      repeat: { schedule: { kind: 'daily', every: 1 }, inviteDaysBefore: 1 },
+    })
+    const seriesId = first.activeIntent.series!.id
+
+    /** End the current call, post the next one and list who it invited. */
+    const postNext = async (playIntentId: string) => {
+      const endedAt = inHours(-1)
+      await prisma.playIntent.update({
+        where: { id: playIntentId },
+        data: {
+          windowStartsAt: inHours(-2),
+          windowEndsAt: endedAt,
+          expiresAt: endedAt,
+          seriesStartsAt: new Date(
+            Date.now() - (await prisma.playIntent.count()) * hourMs,
+          ),
+        },
+      })
+      await prisma.playIntentSeries.update({
+        where: { id: seriesId },
+        data: { nextStartsAt: inHours(22) },
+      })
+      await sweepRepeatingCalls()
+      const call = await prisma.playIntent.findFirstOrThrow({
+        where: { seriesId, expiresAt: { gt: new Date() } },
+        include: { pendingInvites: { orderBy: { discordUserId: 'asc' } } },
+      })
+
+      return {
+        id: call.id,
+        startsAt: call.windowStartsAt,
+        invited: call.pendingInvites.map((invite) => invite.discordUserId),
+      }
+    }
+
+    // Invited again minutes later, which the daily limits would refuse, and not counted by them.
+    const second = await postNext(first.activeIntent.id)
+    assert.deepEqual(second.invited, [ana, ben])
+    assert.equal(
+      await prisma.discordCallInviteSend.count({
+        where: { senderUserId: host.id },
+      }),
+      2,
+    )
+
+    // Only the app's own repeats are exempt: someone the host adds to one counts as usual.
+    const editSecond = (targetDiscordUserIds: string[]) =>
+      save({
+        playIntentId: second.id,
+        startAt: second.startsAt.toISOString(),
+        durationMinutes: 60,
+        targetDiscordUserIds,
+      })
+    assert.equal(
+      (await editSecond([ana, ben, cleo])).pendingInvites.sentCount,
+      1,
+    )
+    assert.equal(
+      await prisma.discordCallInviteSend.count({
+        where: { senderUserId: host.id },
+      }),
+      3,
+    )
+    await editSecond([ana, ben])
+    assert.deepEqual(
+      (await editSecond([ana, ben, cleo])).pendingInvites.skipped.map(
+        (skip) => skip.reason,
+      ),
+      ['already-invited-today'],
+    )
+
+    // Ben stops the repeats. An edit that still names him for this call does not bring him back.
+    await assert.rejects(
+      setPendingSeriesInvitesStopped({
+        seriesId,
+        discordUserId: hostDiscordId,
+        stopped: true,
+      }),
+      /isn't available/,
+    )
+    await setPendingSeriesInvitesStopped({
+      seriesId,
+      discordUserId: ben,
+      stopped: true,
+    })
+    await save({
+      playIntentId: second.id,
+      startAt: second.startsAt.toISOString(),
+      durationMinutes: 60,
+      note: 'Bring snacks',
+    })
+    // Signing in does not bring him back either: his stop becomes a member's.
+    const benUser = await prisma.user.create({
+      data: { handle: `${prefix}-ben`, displayName: 'Ben' },
+    })
+    await prisma.userIdentity.create({
+      data: { userId: benUser.id, provider: 'DISCORD', providerUserId: ben },
+    })
+    await convertPendingCallInvitesForUser(benUser.id, ben)
+    const benMember = await prisma.playIntentSeriesMember.findFirstOrThrow({
+      where: { seriesId, userId: benUser.id },
+    })
+    assert.ok(benMember.optedOutAt)
+    const third = await postNext(second.id)
+    assert.deepEqual(third.invited, [ana])
+    assert.equal(
+      await prisma.notification.count({
+        where: { playIntentId: third.id, userId: benUser.id },
+      }),
+      0,
+    )
+
+    // Ana stops and changes her mind.
+    for (const stopped of [true, false]) {
+      await setPendingSeriesInvitesStopped({
+        seriesId,
+        discordUserId: ana,
+        stopped,
+      })
+    }
+    const fourth = await postNext(third.id)
+    assert.deepEqual(fourth.invited, [ana])
+
+    // The host stops the series for days, picks Cleo for the call that is still up, then carries
+    // on: neither she nor Ana pressed anything, so both keep being invited.
+    await prisma.discordCallInviteSend.deleteMany({
+      where: { senderUserId: host.id },
+    })
+    const setStopped = (stopped: boolean) =>
+      setSeriesStopped({ seriesId, userId: host.id, stopped })
+    await setStopped(true)
+    await save({
+      playIntentId: fourth.id,
+      startAt: fourth.startsAt.toISOString(),
+      durationMinutes: 60,
+      targetDiscordUserIds: [ana, cleo],
+    })
+    await prisma.playIntentSeries.update({
+      where: { id: seriesId },
+      data: { stoppedAt: inHours(-48) },
+    })
+    await sweepRepeatingCalls()
+    await setStopped(false)
+    assert.deepEqual((await postNext(fourth.id)).invited, [ana, cleo])
+
+    // Once nothing is up any more, a stopped series forgets them.
+    await setStopped(true)
+    await prisma.playIntent.updateMany({
+      where: { seriesId },
+      data: { expiresAt: inHours(-1) },
+    })
+    await sweepRepeatingCalls(inHours(25))
+    const forgotten = await prisma.playIntentSeries.findUniqueOrThrow({
+      where: { id: seriesId },
+    })
+    assert.deepEqual(forgotten.invitedDiscordUserIds, [])
+  } finally {
+    setNetworkServerMembersForTests(null)
+    await prisma.user.deleteMany({ where: { handle: { startsWith: prefix } } })
+    await prisma.game.delete({ where: { id: game.id } })
   }
 })

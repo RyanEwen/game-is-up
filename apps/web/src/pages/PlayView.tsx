@@ -10,6 +10,7 @@ import type {
   FriendsList,
   GameInviteOptOut,
   LibraryEntry,
+  PersonalReminderMinutes,
   PlayIntentNotifyScope,
   PlayIntentPreview,
 } from '@game-is-up/shared'
@@ -21,6 +22,7 @@ import { SignInRequiredState } from '../components/dashboard/SignInRequiredState
 import { DashboardModal } from '../components/dashboard/DashboardModal'
 import { PlayIntentCard } from '../components/dashboard/PlayIntentCard'
 import { GameInviteSettingsCard } from '../components/dashboard/GameInviteSettingsCard'
+import { ReminderSettingsCard } from '../components/dashboard/ReminderSettingsCard'
 import { PlayIntentComposerCard } from '../components/dashboard/PlayIntentComposerCard'
 import { DashboardPageSections } from '../components/dashboard/DashboardPageSections'
 import { SectionNav } from '../components/dashboard/SectionNav'
@@ -38,7 +40,10 @@ import type {
   PlayIntentVoiceMode,
 } from '../components/dashboard/types'
 import { useNow } from '../hooks/useNow'
-import { HeaderFilterSelect } from '../components/dashboard/HeaderFilterSelect'
+import { useRepeatingCalls } from '../hooks/useRepeatingCalls'
+import type { PlayIntentScheduleState } from '../components/dashboard/PlayIntentScheduleOptions'
+import { RepeatingCallsSection } from '../components/dashboard/RepeatingCallsSection'
+import { LabelledSelect } from '../components/dashboard/LabelledSelect'
 
 type PlayIntentAudienceFilter = 'applicable' | 'all'
 type EndedPlayIntentWindowFilter = '1d' | '1w' | '1m'
@@ -98,7 +103,7 @@ function PlayIntentFilterControl({
           : headerFilterControlSx
       }
     >
-      <HeaderFilterSelect
+      <LabelledSelect
         label="Show"
         value={value}
         onChange={(_event, nextValue) => {
@@ -109,7 +114,7 @@ function PlayIntentFilterControl({
       >
         <Option value="applicable">Only for you</Option>
         <Option value="all">All</Option>
-      </HeaderFilterSelect>
+      </LabelledSelect>
     </Box>
   )
 }
@@ -123,7 +128,7 @@ function EndedPlayIntentWindowFilterControl({
 }) {
   return (
     <Box sx={headerFilterControlSx}>
-      <HeaderFilterSelect
+      <LabelledSelect
         label="Max Age"
         value={value}
         onChange={(_event, nextValue) => {
@@ -135,7 +140,7 @@ function EndedPlayIntentWindowFilterControl({
         <Option value="1d">1 day</Option>
         <Option value="1w">1 week</Option>
         <Option value="1m">1 month</Option>
-      </HeaderFilterSelect>
+      </LabelledSelect>
     </Box>
   )
 }
@@ -229,6 +234,7 @@ function PlayViewContent({
   maxPlayIntentEndAtInput,
   playIntentTimingHelperText,
   playIntentTimingHasError,
+  playIntentSchedule,
   playIntentTitle,
   onPlayIntentTitleChange,
   playIntentNote,
@@ -249,6 +255,9 @@ function PlayViewContent({
   invitesWithoutGame,
   invitesWithoutGameSaving,
   onToggleInvitesWithoutGame,
+  callReminderMinutesBefore,
+  callReminderSaving,
+  onChangeCallReminder,
   gameInviteOptOuts,
   gameInviteOptOutPendingGameId,
   onSetGameInviteOptOut,
@@ -311,6 +320,7 @@ function PlayViewContent({
   maxPlayIntentEndAtInput: string
   playIntentTimingHelperText: string
   playIntentTimingHasError: boolean
+  playIntentSchedule: PlayIntentScheduleState
   playIntentTitle: string
   onPlayIntentTitleChange: (value: string) => void
   playIntentNote: string
@@ -334,6 +344,11 @@ function PlayViewContent({
   invitesWithoutGame: boolean
   invitesWithoutGameSaving: boolean
   onToggleInvitesWithoutGame: (nextEnabled: boolean) => Promise<void>
+  callReminderMinutesBefore: PersonalReminderMinutes | null
+  callReminderSaving: boolean
+  onChangeCallReminder: (
+    minutesBefore: PersonalReminderMinutes | null,
+  ) => Promise<void>
   gameInviteOptOuts: GameInviteOptOut[]
   gameInviteOptOutPendingGameId: string | null
   onSetGameInviteOptOut: (gameId: string, optOut: boolean) => Promise<void>
@@ -350,6 +365,7 @@ function PlayViewContent({
     useState<PlayIntentAudienceFilter>('applicable')
   const [endedWindowFilter, setEndedWindowFilter] =
     useState<EndedPlayIntentWindowFilter>('1d')
+  const repeatingCalls = useRepeatingCalls(isSignedIn)
 
   if (error) {
     return <DashboardApiIssueCard error={error} />
@@ -429,6 +445,17 @@ function PlayViewContent({
       ariaLabel: 'Active calls to play',
       count: filteredActivePlayIntentPreviews.length,
     },
+    // Only for hosts of a repeating call; everyone else never sees the section.
+    ...(repeatingCalls.length > 0
+      ? [
+          {
+            id: 'repeating-calls-to-play',
+            label: 'Repeating',
+            ariaLabel: 'Repeating calls to play',
+            count: repeatingCalls.length,
+          },
+        ]
+      : []),
     {
       id: 'ended-calls-to-play',
       label: 'Ended Calls',
@@ -502,6 +529,7 @@ function PlayViewContent({
             maxPlayIntentEndAtInput={maxPlayIntentEndAtInput}
             playIntentTimingHelperText={playIntentTimingHelperText}
             playIntentTimingHasError={playIntentTimingHasError}
+            playIntentSchedule={playIntentSchedule}
             playIntentTitle={playIntentTitle}
             onPlayIntentTitleChange={onPlayIntentTitleChange}
             playIntentNote={playIntentNote}
@@ -592,6 +620,18 @@ function PlayViewContent({
           )}
         </Stack>
       </Box>
+
+      {repeatingCalls.length > 0 ? (
+        <Box
+          id="repeating-calls-to-play"
+          sx={{ scrollMarginTop: sectionScrollMarginTop }}
+        >
+          <RepeatingCallsSection
+            series={repeatingCalls}
+            onOpenDetails={openPlayIntentDetails}
+          />
+        </Box>
+      ) : null}
 
       <Stack
         id="ended-calls-to-play"
@@ -697,6 +737,11 @@ function PlayViewContent({
               optOutGames={gameInviteOptOuts}
               pendingGameId={gameInviteOptOutPendingGameId}
               onRemoveOptOut={(gameId) => onSetGameInviteOptOut(gameId, false)}
+            />
+            <ReminderSettingsCard
+              minutesBefore={callReminderMinutesBefore}
+              saving={callReminderSaving}
+              onChange={onChangeCallReminder}
             />
           </Stack>
         </Box>

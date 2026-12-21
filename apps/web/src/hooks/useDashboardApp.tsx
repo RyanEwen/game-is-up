@@ -19,10 +19,12 @@ import type {
   DiscoveryPersonGame,
   LibraryEntry,
   LibraryResponse,
+  PersonalReminderMinutes,
   UserProfileResponse,
 } from '@game-is-up/shared'
 import { buildApiIssueMessage } from '../components/dashboard/apiIssue'
 import {
+  formatPlayIntentReminderLead,
   gameDetailsResponseSchema,
   libraryResponseSchema,
   steamLinkIntentResponseSchema,
@@ -93,6 +95,7 @@ export function useDashboardApp() {
   ] = useState(false)
   const [invitesWithoutGameSaving, setInvitesWithoutGameSaving] =
     useState(false)
+  const [callReminderSaving, setCallReminderSaving] = useState(false)
   const [installPromptEvent, setInstallPromptEvent] =
     useState<BeforeInstallPromptEvent | null>(null)
   const [installPromptPending, setInstallPromptPending] = useState(false)
@@ -413,6 +416,7 @@ export function useDashboardApp() {
       timezoneId?: string
       discordAutoPromptPlayIntent?: boolean
       invitesWithoutGame?: boolean
+      callReminderMinutesBefore?: PersonalReminderMinutes | null
     }) =>
       apiRequest(
         '/api/profile/me',
@@ -501,40 +505,74 @@ export function useDashboardApp() {
     ],
   )
 
+  /**
+   * Save one profile setting from the Play page's settings, with a notice for how it went.
+   *
+   * @param options.setSaving Marks that setting's control as saving while the request runs.
+   */
+  const saveProfileSetting = useCallback(
+    async (options: {
+      patch: Parameters<typeof updateProfile>[0]
+      setSaving: (saving: boolean) => void
+      successMessage: string
+      errorMessage: string
+    }) => {
+      options.setSaving(true)
+      setProfileNotice(null)
+
+      try {
+        applyProfileUpdate(await updateProfile(options.patch))
+        setProfileNotice({ tone: 'success', message: options.successMessage })
+      } catch (error) {
+        setProfileNotice({
+          tone: 'danger',
+          message:
+            error instanceof Error ? error.message : options.errorMessage,
+        })
+      } finally {
+        options.setSaving(false)
+      }
+    },
+    [applyProfileUpdate, updateProfile],
+  )
+
   const handleInvitesWithoutGameChange = useCallback(
     async (nextEnabled: boolean) => {
       if (!isSignedIn || invitesWithoutGameSaving) {
         return
       }
 
-      setInvitesWithoutGameSaving(true)
-      setProfileNotice(null)
-
-      try {
-        const parsedProfile = await updateProfile({
-          invitesWithoutGame: nextEnabled,
-        })
-
-        applyProfileUpdate(parsedProfile)
-        setProfileNotice({
-          tone: 'success',
-          message: nextEnabled
-            ? "Friends can now invite you to games you don't have yet."
-            : 'Friends can now only invite you to games you have.',
-        })
-      } catch (error) {
-        setProfileNotice({
-          tone: 'danger',
-          message:
-            error instanceof Error
-              ? error.message
-              : 'Unable to update your invite setting right now.',
-        })
-      } finally {
-        setInvitesWithoutGameSaving(false)
-      }
+      await saveProfileSetting({
+        patch: { invitesWithoutGame: nextEnabled },
+        setSaving: setInvitesWithoutGameSaving,
+        successMessage: nextEnabled
+          ? "Friends can now invite you to games you don't have yet."
+          : 'Friends can now only invite you to games you have.',
+        errorMessage: 'Unable to update your invite setting right now.',
+      })
     },
-    [applyProfileUpdate, invitesWithoutGameSaving, isSignedIn, updateProfile],
+    [invitesWithoutGameSaving, isSignedIn, saveProfileSetting],
+  )
+
+  const handleCallReminderDefaultChange = useCallback(
+    async (minutesBefore: PersonalReminderMinutes | null) => {
+      if (!isSignedIn || callReminderSaving) {
+        return
+      }
+
+      await saveProfileSetting({
+        patch: { callReminderMinutesBefore: minutesBefore },
+        setSaving: setCallReminderSaving,
+        successMessage:
+          minutesBefore === null
+            ? "You'll be reminded when each call's host chose."
+            : minutesBefore === 0
+              ? "You won't get reminders before calls unless you ask for one."
+              : `You'll be reminded ${formatPlayIntentReminderLead(minutesBefore)} before calls you're in.`,
+        errorMessage: 'Unable to update your reminder setting right now.',
+      })
+    },
+    [callReminderSaving, isSignedIn, saveProfileSetting],
   )
 
   const reportGameInviteOptOutError = useCallback((message: string) => {
@@ -1140,6 +1178,10 @@ export function useDashboardApp() {
       invitesWithoutGame: state.session?.user?.invitesWithoutGame ?? true,
       invitesWithoutGameSaving,
       onToggleInvitesWithoutGame: handleInvitesWithoutGameChange,
+      callReminderMinutesBefore:
+        state.session?.user?.callReminderMinutesBefore ?? null,
+      callReminderSaving,
+      onChangeCallReminder: handleCallReminderDefaultChange,
       gameInviteOptOuts: gameInviteOptOuts.optOutGames,
       optedOutInviteGameIds: gameInviteOptOuts.optedOutGameIds,
       gameInviteOptOutPendingGameId: gameInviteOptOuts.pendingGameId,

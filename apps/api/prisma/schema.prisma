@@ -132,6 +132,9 @@ model User {
   /// Whether someone can pick this user by name (or by friends list) for a call to play for a game
   /// the user does not own. On by default; GameInviteOptOut turns it off per game.
   invitesWithoutGame                 Boolean                             @default(true)
+  /// How long before a call they are in to remind them, in minutes: null follows each call's host,
+  /// 0 means no reminder.
+  callReminderMinutesBefore          Int?
   isAdmin                            Boolean                             @default(false)
   visibility                         ProfileVisibility                   @default(FRIENDS_ONLY)
   lastSeenAt                         DateTime                            @default(now())
@@ -167,6 +170,9 @@ model User {
   playIntentDiscordSpaceAccessGrants PlayIntentDiscordSpaceAccessGrant[]
   discordObservedGames               DiscordObservedGame[]
   pendingCallInvitesSent             PlayIntentPendingInvite[]           @relation("pending_call_invite_sender")
+  playIntentSeries                   PlayIntentSeries[]
+  playIntentSeriesMemberships        PlayIntentSeriesMember[]
+  playIntentPersonalReminders        PlayIntentPersonalReminder[]
   discordCallInviteSends             DiscordCallInviteSend[]             @relation("discord_call_invite_sender")
 }
 
@@ -410,10 +416,23 @@ model PlayIntent {
   targetFriendsListId       String?
   createdAt                 DateTime                        @default(now())
   expiresAt                 DateTime
+  /// How long before the start people are reminded, in minutes; null means no reminder.
+  reminderMinutesBefore     Int?
+  /// When the reminder is due. Cleared as it is sent, and null when it cannot be sent (off, or the
+  /// call was posted or moved inside the lead time).
+  remindAt                  DateTime?
+  /// How many people had come to fit the audience without being invited when the reminder went
+  /// out. The host's summary offers to invite them while it is above zero.
+  newcomerCount             Int                             @default(0)
+  /// The repeating series this call belongs to, and which of its dates it is. The date stays as
+  /// planned when the host moves this one call, so a day is never posted twice.
+  seriesId                  String?
+  seriesStartsAt            DateTime?
   dmChainEndedAt            DateTime?
   deletedAt                 DateTime?
   user                      User                            @relation(fields: [userId], references: [id], onDelete: Cascade)
   targetFriendsList         FriendsList?                    @relation("play_intent_target_friends_list", fields: [targetFriendsListId], references: [id], onDelete: SetNull)
+  series                    PlayIntentSeries?               @relation(fields: [seriesId], references: [id], onDelete: SetNull)
   targetDiscordServers      PlayIntentTargetDiscordServer[]
   games                     PlayIntentGame[]
   platforms                 PlayIntentPlatform[]
@@ -421,13 +440,96 @@ model PlayIntent {
   discordSpace              PlayIntentDiscordSpace?
   autoPrompts               DiscordAutoPlayPrompt[]         @relation("auto_prompt_play_intent")
   notifications             Notification[]
+  personalReminders         PlayIntentPersonalReminder[]
   pendingInvites            PlayIntentPendingInvite[]
   channelPosts              PlayIntentChannelPost[]
 
+  @@unique([seriesId, seriesStartsAt])
+  @@index([remindAt])
   @@index([userId, expiresAt])
   @@index([selectionMode, expiresAt])
   @@index([dmChainEndedAt, expiresAt])
   @@index([deletedAt])
+}
+
+/// A call to play that repeats. Each call is an ordinary PlayIntent copied from the one before;
+/// this row owns only what must not drift when a single call is moved or ended early.
+model PlayIntentSeries {
+  id                    String                   @id @default(uuid())
+  userId                String
+  /// The start of the next call that has not been posted yet.
+  nextStartsAt          DateTime
+  /// How it repeats: a `RepeatSchedule` from `@game-is-up/shared`.
+  schedule              Json
+  /// The day every cycle ("every 2 weeks") counts from, as `YYYY-MM-DD` in `timezoneId`.
+  anchorDate            String
+  /// The time of day, in minutes after midnight in `timezoneId`. Kept apart from `nextStartsAt`
+  /// so a clock change on one date never shifts the calls after it.
+  startMinuteOfDay      Int
+  timezoneId            String
+  durationMinutes       Int
+  /// How many days before its start each call is posted, once the one before has ended.
+  inviteDaysBefore      Int
+  /// The reminder each call gets, in minutes before its start; null means none. Kept here because
+  /// the first call can be posted at too short notice to have one.
+  reminderMinutesBefore Int?
+  /// People not on Game's Up! yet who are invited to every call (Discord ids). Their invite rows are
+  /// deleted as each call ends, so the series remembers them.
+  invitedDiscordUserIds String[]                 @default([])
+  stoppedAt             DateTime?
+  createdAt             DateTime                 @default(now())
+  user                  User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  playIntents           PlayIntent[]
+  members               PlayIntentSeriesMember[]
+
+  @@index([userId, stoppedAt])
+  @@index([stoppedAt, nextStartsAt])
+}
+
+/// What a repeating series remembers about one person: that they have shown interest, that they
+/// stopped its invites, and the reminder time they last picked. Never their answer: that is per call.
+model PlayIntentSeriesMember {
+  id                     String           @id @default(uuid())
+  seriesId               String
+  userId                 String
+  /// When they last said they're in on one of its calls. Someone outside the host's audience is
+  /// invited to every next call from then on.
+  interestedAt           DateTime?
+  /// Set once they stopped this series' invites.
+  optedOutAt             DateTime?
+  /// The reminder time they last picked on one of its calls, in minutes before the start, which the
+  /// next call starts at: null if they never picked, 0 means no reminder.
+  reminderMinutesBefore  Int?
+  series                 PlayIntentSeries @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  user                   User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([seriesId, userId])
+  @@index([userId])
+}
+
+/// One person's own reminder for one call. The call's `remindAt` asks people who have not answered
+/// again; everyone who is in is reminded through these rows instead, at the time they chose.
+model PlayIntentPersonalReminder {
+  id            String     @id @default(uuid())
+  playIntentId  String
+  userId        String
+  /// Their choice for this call, in minutes before it: null follows the series or their default,
+  /// 0 means no reminder. Only a call that is not part of a series keeps it here.
+  chosenMinutes Int?
+  /// The lead their reminder was last worked out from, and the start it was for. A save that
+  /// changes neither leaves `remindAt` as it is, so a sent reminder is never sent again.
+  wantedMinutes Int?
+  basisStartsAt DateTime?
+  /// When it is due. Cleared as it is sent.
+  remindAt      DateTime?
+  /// When they were last reminded or asked again for this start, so nobody hears twice.
+  remindedAt    DateTime?
+  playIntent    PlayIntent @relation(fields: [playIntentId], references: [id], onDelete: Cascade)
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([playIntentId, userId])
+  @@index([remindAt])
+  @@index([userId])
 }
 
 model PlayIntentDiscordSpace {
@@ -655,6 +757,13 @@ model DiscordCtpComposerDraft {
   startMode               DiscordCtpComposerStartMode @default(NOW)
   startAt                 DateTime?
   durationMinutes         Int                         @default(60)
+  /// Minutes before the start to remind people, 0 for no reminder, or null while the sender has
+  /// not chosen, which follows the default for the chosen start.
+  reminderMinutesBefore   Int?
+  /// How it repeats (a `RepeatPick` from `@game-is-up/shared`), or null for just this once.
+  repeatPick              Json?
+  /// Days before each later call's start to invite people.
+  repeatInviteDaysBefore  Int                         @default(2)
   note                    String                      @default("")
   voiceMode               DiscordCtpComposerVoiceMode @default(NONE)
   voiceChannelId          String?

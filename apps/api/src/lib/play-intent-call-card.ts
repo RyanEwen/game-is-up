@@ -30,6 +30,7 @@ import {
   playIntentListsEveryPlayer,
   toPlayIntentPlayerStatus,
 } from './play-intent-players.js'
+import { getCallRepeat } from './play-intent-series.js'
 import { prisma } from './prisma.js'
 
 /** The headline a call gets when the creator gives none; the card leaves it out. */
@@ -56,6 +57,7 @@ async function loadCalls(playIntentIds: string[]) {
       voiceChannelName: true,
       scope: true,
       discordSpace: { select: { id: true, serverId: true } },
+      series: { select: { schedule: true, stoppedAt: true } },
       user: { select: { displayName: true, handle: true, avatarUrl: true } },
       games: {
         select: { game: { select: { title: true, coverUrl: true } } },
@@ -64,10 +66,12 @@ async function loadCalls(playIntentIds: string[]) {
   })
 }
 
+type LoadedCallRow = Awaited<ReturnType<typeof loadCalls>>[number]
 /** The call fields a card is drawn from (as loaded from the database). */
-export type PlayIntentCallCardSource = Awaited<
-  ReturnType<typeof loadCalls>
->[number]
+export type PlayIntentCallCardSource = Omit<LoadedCallRow, 'series'> & {
+  /** Its repeating series; left out by previews and samples drawn without one. */
+  series?: LoadedCallRow['series']
+}
 /** Each call's recipients and their answers, keyed by call id. */
 export type PlayIntentCallCardRecipients = Awaited<
   ReturnType<typeof getRecipientResponsesByPlayIntentId>
@@ -190,7 +194,10 @@ export function buildPlayIntentCallCardModel(
       call.windowStartsAt,
       durationMinutes,
       viewerTimezoneId,
-      { labelTimezone: options.labelTimezone },
+      {
+        labelTimezone: options.labelTimezone,
+        repeat: getCallRepeat(call.series),
+      },
     ),
     voice: call.discordSpace
       ? 'Temporary voice channel'

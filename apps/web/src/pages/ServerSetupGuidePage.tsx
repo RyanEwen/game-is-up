@@ -260,7 +260,7 @@ export function ServerSetupGuidePage() {
           same stop buttons, and answer after signing in with Discord. Each
           member can invite the same person once a day and up to 30 people a
           day, and a call can include up to 15 people who aren&apos;t on the app
-          yet.
+          yet. A call that repeats invites them each time, until they stop it.
         </Typography>
         <Typography level="body-md">
           A host can also have the bot post their call in a channel, with a Join

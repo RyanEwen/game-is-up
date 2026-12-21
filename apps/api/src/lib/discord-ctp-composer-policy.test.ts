@@ -14,6 +14,7 @@ import {
   isAutoPlayComposerPromptAvailable,
 } from './discord-ctp-composer-policy.js'
 
+const zone = 'America/Toronto'
 const draft: Parameters<typeof buildComposerPlayIntentRequest>[0] = {
   allowParticipantInvites: true,
   gameIds: ['another-game'],
@@ -25,6 +26,9 @@ const draft: Parameters<typeof buildComposerPlayIntentRequest>[0] = {
   title: 'My game night',
   note: 'Bring snacks',
   durationMinutes: 120,
+  reminderMinutesBefore: null,
+  repeatPick: null,
+  repeatInviteDaysBefore: 2,
   startMode: DiscordCtpComposerStartMode.SCHEDULED,
   startAt: new Date('2026-10-05T00:00:00Z'),
   voiceMode: DiscordCtpComposerVoiceMode.EXISTING_CHANNEL,
@@ -33,7 +37,7 @@ const draft: Parameters<typeof buildComposerPlayIntentRequest>[0] = {
 }
 
 test('automatic posts preserve full composer options but force the detected game and immediate start', () => {
-  const request = buildComposerPlayIntentRequest(draft, 'detected-game')
+  const request = buildComposerPlayIntentRequest(draft, zone, 'detected-game')
   assert.deepEqual(request.gameIds, ['detected-game'])
   assert.equal(request.startAt, undefined)
   assert.equal(request.durationMinutes, 120)
@@ -52,6 +56,7 @@ test('automatic posts support temporary channels and specific audiences', () => 
       targetUserIds: ['friend'],
       voiceMode: DiscordCtpComposerVoiceMode.TEMPORARY_SPACE,
     },
+    zone,
     'detected-game',
   )
   assert.equal(request.createDiscordSpace, true)
@@ -61,7 +66,7 @@ test('automatic posts support temporary channels and specific audiences', () => 
 })
 
 test('manual posts retain their selected games and scheduled start', () => {
-  const request = buildComposerPlayIntentRequest(draft)
+  const request = buildComposerPlayIntentRequest(draft, zone)
   assert.deepEqual(request.gameIds, ['another-game'])
   assert.equal(request.startAt, draft.startAt?.toISOString())
 })
@@ -114,12 +119,14 @@ test('automatic composer rejects stale detections, handled prompts, opt-out, and
 
 test('both manual and detected-game composers preserve participant invitation opt-out', () => {
   assert.equal(
-    buildComposerPlayIntentRequest(draft).allowParticipantInvites,
+    buildComposerPlayIntentRequest(draft, zone).allowParticipantInvites,
     true,
   )
   assert.equal(
-    buildComposerPlayIntentRequest({ ...draft, allowParticipantInvites: false })
-      .allowParticipantInvites,
+    buildComposerPlayIntentRequest(
+      { ...draft, allowParticipantInvites: false },
+      zone,
+    ).allowParticipantInvites,
     false,
   )
   assert.equal(

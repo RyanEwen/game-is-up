@@ -33,6 +33,9 @@ import {
   useResetOnChange,
 } from '@dynamic-solutions-canada/web-app-kit'
 import { PlayIntentAnswerControl } from '../components/dashboard/PlayIntentAnswerControl'
+import { PlayIntentReminderChoice } from '../components/dashboard/PlayIntentReminderChoice'
+import { PlayIntentScheduleSummary } from '../components/dashboard/PlayIntentScheduleSummary'
+import { RepeatInvitesButton } from '../components/dashboard/RepeatInvitesButton'
 import { PlayIntentDiscordLinks } from '../components/dashboard/PlayIntentDiscordLinks'
 import { LibraryEditorDialog } from '../components/dashboard/LibraryEditorDialog'
 import { PlayIntentGameTiles } from '../components/dashboard/PlayIntentGameTiles'
@@ -592,6 +595,7 @@ export function PlayIntentDetailView() {
           ended={isEnded}
           voice={describeVoice(intent)}
         />
+        <PlayIntentScheduleSummary intent={intent} isHost={isOwnIntent} />
 
         {canRespond ? (
           <PlayIntentAnswerControl
@@ -624,6 +628,15 @@ export function PlayIntentDetailView() {
           />
         ) : null}
 
+        {canRespond &&
+        intent.viewerResponseChoice === 'interested' &&
+        intent.viewerReminder ? (
+          <PlayIntentReminderChoice
+            playIntentId={intent.id}
+            reminder={intent.viewerReminder}
+          />
+        ) : null}
+
         {isEditingCurrentIntent ? (
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
             <Button
@@ -640,7 +653,7 @@ export function PlayIntentDetailView() {
               color="danger"
               onClick={() => setEndConfirmOpen(true)}
             >
-              End call to play
+              {intent.series ? 'End just this call' : 'End call to play'}
             </Button>
           </Stack>
         ) : null}
@@ -830,6 +843,12 @@ export function PlayIntentDetailView() {
                 : `Mute ${intent.user.displayName}`}
             </Button>
           ) : null}
+          {!isOwnIntent && playViewProps.isSignedIn && intent.series ? (
+            <RepeatInvitesButton
+              seriesId={intent.series.id}
+              stopped={intent.viewerStoppedSeries}
+            />
+          ) : null}
           {canDeleteDiscordSpace ? (
             <Button
               size="sm"
@@ -880,9 +899,9 @@ export function PlayIntentDetailView() {
       />
       <ConfirmActionDialog
         open={endConfirmOpen}
-        title="End this call to play?"
-        description="It ends now for everyone, and their Discord invites change to show it has ended. They don't get a notification. You can't reopen it."
-        confirmLabel="End call to play"
+        title={intent.series ? 'End just this call?' : 'End this call to play?'}
+        description={`It ends now for everyone, and their Discord invites change to show it has ended. They don't get a notification. You can't reopen it.${intent.series ? ' Later ones still go out; use "Stop repeating" to end those.' : ''}`}
+        confirmLabel={intent.series ? 'End just this call' : 'End call to play'}
         cancelLabel="Keep it going"
         pending={playViewProps.playIntentEndPendingIntentId === intent.id}
         onClose={() => setEndConfirmOpen(false)}

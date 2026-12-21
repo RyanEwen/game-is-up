@@ -24,6 +24,14 @@ import {
   pendingCallInviteeSchema,
 } from './pending-call-invites.js'
 import { runningLateMinutesSchema } from './running-late.js'
+import {
+  personalReminderMinutesSchema,
+  playIntentReminderMinutesSchema,
+  playIntentRepeatRequestSchema,
+  playIntentCallSeriesSchema,
+  viewerPlayIntentReminderSchema,
+} from './play-intent-schedule.js'
+import { repeatScheduleSchema } from './repeat-schedule.js'
 import { maximumPlayIntentNoteLength } from './play-intent-note.js'
 export {
   runningLateMinutesSchema,
@@ -142,6 +150,8 @@ export * from './play-intent-note.js'
 export * from './play-intent-players.js'
 export * from './pending-call-invites.js'
 export * from './call-share-links.js'
+export * from './play-intent-schedule.js'
+export * from './repeat-schedule.js'
 
 export const steamLibraryImportPreviewResponseSchema = z.object({
   status: steamLibraryImportStatusSchema,
@@ -402,6 +412,8 @@ export const playIntentPreviewSchema = z.object({
   interestedUsers: z.array(playIntentInterestedUserSchema).default([]),
   interestedCount: z.number().int().min(0),
   availabilityWindow: availabilityWindowSchema,
+  /** How the call repeats, or null when it does not (or no longer does). */
+  repeat: repeatScheduleSchema.nullable().default(null),
 })
 
 export const playIntentExpandedGameSchema = z.object({
@@ -429,6 +441,18 @@ export const playIntentDetailSchema = playIntentPreviewSchema.extend({
   pendingInvitees: z.array(pendingCallInviteeSchema).default([]),
   /** The call's share link while it is on; only the host is sent it. */
   shareLinkUrl: z.url().nullable().default(null),
+  /** Minutes before the start people are reminded, or null without a reminder. */
+  reminderMinutesBefore: playIntentReminderMinutesSchema
+    .nullable()
+    .default(null),
+  /** The repeating series the call belongs to while it is still repeating. */
+  series: playIntentCallSeriesSchema.nullable().default(null),
+  /** For the host: people who now fit the audience but were not invited, as of the reminder. */
+  newcomerCount: z.number().int().nonnegative().default(0),
+  /** The viewer stopped this series' invites. */
+  viewerStoppedSeries: z.boolean().default(false),
+  /** The viewer's own reminder while they are in and it can still be changed; null otherwise. */
+  viewerReminder: viewerPlayIntentReminderSchema.nullable().default(null),
   /** Whether the viewer has added the host as a friend (offered after joining from an invite). */
   hostIsViewerFriend: z.boolean().default(false),
   targetFriendsListId: z.uuid().nullable().default(null),
@@ -490,6 +514,11 @@ export const activePlayIntentSchema = z.object({
   windowStartsAt: z.iso.datetime(),
   windowEndsAt: z.iso.datetime(),
   expiresAt: z.iso.datetime(),
+  reminderMinutesBefore: playIntentReminderMinutesSchema
+    .nullable()
+    .default(null),
+  /** The repeating series the call belongs to while it is still repeating. */
+  series: playIntentCallSeriesSchema.nullable().default(null),
   interestedUsers: z.array(playIntentInterestedUserSchema).default([]),
   interestedCount: z.number().int().min(0),
 })
@@ -572,6 +601,7 @@ export const playIntentDiscordSpaceRetryResponseSchema = z.object({
  * - A temporary Discord space (`createDiscordSpace`) and an existing voice
  *   channel selection are mutually exclusive.
  * - Voice channel id and name must be provided together or not at all.
+ * - A new call that repeats needs a chosen start time.
  */
 export const upsertPlayIntentRequestSchema = z
   .object({
@@ -595,6 +625,16 @@ export const upsertPlayIntentRequestSchema = z
     startAt: z.iso.datetime().optional(),
     durationMinutes: z.number().int().min(15).max(1440).optional(),
     endAt: z.iso.datetime().optional(),
+    /**
+     * Minutes before the start to remind people, or null for no reminder. Absent on a new call
+     * means the default for its start (`defaultPlayIntentReminderMinutes`); absent on an edit
+     * keeps what the call has.
+     */
+    reminderMinutesBefore: playIntentReminderMinutesSchema
+      .nullable()
+      .optional(),
+    /** How to repeat it, or null to stop repeating. Absent on an edit keeps what the call has. */
+    repeat: playIntentRepeatRequestSchema.nullable().optional(),
     gameIds: z.array(z.uuid()).min(1).max(maximumPlayIntentGameSelectionCount),
     targetUserIds: z.array(z.uuid()).max(25).default([]),
     /**
@@ -627,6 +667,14 @@ export const upsertPlayIntentRequestSchema = z
         message:
           'Provide either a duration or an end time for the play intent.',
         path: ['durationMinutes'],
+      })
+    }
+
+    if (value.repeat && value.playIntentId == null && value.startAt == null) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Choose a start time for a call to play that repeats.',
+        path: ['repeat'],
       })
     }
 
@@ -933,6 +981,8 @@ export const authenticatedUserSchema = z.object({
   usualAvailability: z.string().nullable(),
   discordAutoPromptPlayIntent: z.boolean(),
   invitesWithoutGame: z.boolean(),
+  /** How long before a call they are in to remind them; null follows each call's host. */
+  callReminderMinutesBefore: personalReminderMinutesSchema.nullable(),
   isAdmin: z.boolean(),
   authProvider: authProviderSchema,
 })
@@ -958,6 +1008,8 @@ export const userProfileSchema = z.object({
   discordAutoPromptPlayIntent: z.boolean(),
   /** Whether friends can pick this user for a call to play for a game they do not own. */
   invitesWithoutGame: z.boolean(),
+  /** How long before a call they are in to remind them; null follows each call's host. */
+  callReminderMinutesBefore: personalReminderMinutesSchema.nullable(),
 })
 
 export const userProfileResponseSchema = userProfileSchema
@@ -967,6 +1019,10 @@ export const updateUserProfileRequestSchema = z.object({
   usualAvailability: z.string().trim().max(80).optional(),
   discordAutoPromptPlayIntent: z.boolean().optional(),
   invitesWithoutGame: z.boolean().optional(),
+  /** Null goes back to following each call's host. */
+  callReminderMinutesBefore: personalReminderMinutesSchema
+    .nullable()
+    .optional(),
 })
 
 /** A game the viewer never wants to be invited to while they do not own it. */

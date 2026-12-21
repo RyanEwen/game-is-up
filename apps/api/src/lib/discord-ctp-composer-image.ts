@@ -27,6 +27,7 @@ import {
   findCachedChannelServerId,
   loadCallCardVoicePlaces,
 } from './call-card-voice-place.js'
+import { getDraftRepeat } from './discord-ctp-composer-schedule.js'
 import { env } from './env.js'
 import { logger } from './logger.js'
 import { prisma } from './prisma.js'
@@ -213,6 +214,7 @@ export async function buildComposerCallCardModel(
         : null,
       draft.durationMinutes,
       user.timezoneId,
+      { repeat: getDraftRepeat(draft, user.timezoneId)?.schedule ?? null },
     ),
     voice: buildVoice(context),
     voicePlace,

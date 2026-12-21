@@ -19,7 +19,7 @@ import { productLinks } from '../lib/productLinks'
 
 /** The contact for privacy questions and deletion requests (the company address, D-017). */
 const contactEmail = 'contact@dynamic-solutions.ca'
-const lastUpdated = '11 December 2026'
+const lastUpdated = '21 December 2026'
 
 /** A paragraph that opens with a bold label, as the "What we collect" items do. */
 function Item({ label, children }: { label: string; children: ReactNode }) {
@@ -213,7 +213,10 @@ export function PrivacyPage() {
               A call invite to someone not on Game&apos;s Up! yet is deleted
               when the call ends, when they are taken off it, when they stop
               invites, or when they sign in. The note of who invited whom and
-              when is deleted after two days.
+              when is deleted after two days. If the call repeats, their Discord
+              id is kept so they can be invited to the next one, until they
+              join, stop invites or are taken off it, or until the call has
+              stopped repeating for a day and its last one is over.
             </Typography>
           </ListItem>
           <ListItem>

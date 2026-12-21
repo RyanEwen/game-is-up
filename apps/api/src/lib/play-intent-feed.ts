@@ -33,6 +33,7 @@ import {
   toNotifyScope,
   toSelectionMode,
 } from './play-intent-serializers.js'
+import { getCallRepeat } from './play-intent-series.js'
 import { prisma } from './prisma.js'
 import { getViewer } from './demo-viewer.js'
 
@@ -192,6 +193,7 @@ export async function buildPlayIntentFeed(
         },
       },
       platforms: true,
+      series: { select: { schedule: true, stoppedAt: true } },
       _count: {
         select: {
           notifications: {
@@ -403,6 +405,7 @@ export async function buildPlayIntentFeed(
           recipientNotificationState?.runningLateMinutes ?? null,
         interestedUsers,
         interestedCount: interestedUsers.length,
+        repeat: getCallRepeat(intent.series),
         availabilityWindow: {
           label: formatAvailabilityLabel(
             intent.user.displayName,

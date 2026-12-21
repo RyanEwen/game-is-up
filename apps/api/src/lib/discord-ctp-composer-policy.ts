@@ -9,6 +9,7 @@ import {
   PlayIntentScope,
   type DiscordCtpComposerDraft,
 } from '../generated/prisma/client.js'
+import { buildDraftScheduleRequest } from './discord-ctp-composer-schedule.js'
 import type {
   PlayIntentNotifyScope,
   UpsertPlayIntentRequest,
@@ -79,7 +80,12 @@ export function buildComposerPlayIntentRequest(
     | 'voiceMode'
     | 'voiceChannelId'
     | 'voiceChannelName'
+    | 'reminderMinutesBefore'
+    | 'repeatPick'
+    | 'repeatInviteDaysBefore'
   >,
+  /** The sender's time zone, which decides the day a repeat falls on. */
+  timezoneId: string,
   detectedGameId?: string,
 ): UpsertPlayIntentRequest {
   return {
@@ -115,6 +121,7 @@ export function buildComposerPlayIntentRequest(
         ? draft.startAt.toISOString()
         : undefined,
     durationMinutes: draft.durationMinutes,
+    ...(detectedGameId ? {} : buildDraftScheduleRequest(draft, timezoneId)),
     voiceChannelId:
       draft.voiceMode === DiscordCtpComposerVoiceMode.EXISTING_CHANNEL
         ? (draft.voiceChannelId ?? undefined)

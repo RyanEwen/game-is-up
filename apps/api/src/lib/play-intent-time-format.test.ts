@@ -120,3 +120,14 @@ test('formatPlayIntentWindowLabel rounds the rendered duration to the nearest mi
     /, for 15 minutes$/,
   )
 })
+
+test('a far-off date can say its year', () => {
+  assert.equal(
+    formatPlayIntentDateLabel(
+      new Date('2027-12-22T01:00:00Z'),
+      'America/New_York',
+      { withYear: true },
+    ),
+    'Tuesday Dec 21st, 2027, at 8pm',
+  )
+})

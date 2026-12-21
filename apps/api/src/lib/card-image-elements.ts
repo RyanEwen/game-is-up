@@ -131,13 +131,19 @@ export function icon(path: string, color: string, size: number) {
   )
 }
 
-export function eyebrow(text: string, color = cardImageColors.accent) {
+/** A small spaced-out heading. @param letterSpacing Less than usual, for text that must fit a line. */
+export function eyebrow(
+  text: string,
+  color = cardImageColors.accent,
+  letterSpacing = 3,
+) {
   return box(
     {
       fontFamily: callCardHeadingFont,
       fontWeight: 700,
       fontSize: 30,
-      letterSpacing: 3,
+      letterSpacing,
+      whiteSpace: 'nowrap',
       color,
     },
     text,

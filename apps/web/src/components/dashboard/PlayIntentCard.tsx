@@ -16,7 +16,10 @@ import {
   Stack,
   Typography,
 } from '@mui/joy'
-import type { PlayIntentPreview } from '@game-is-up/shared'
+import {
+  describeRepeatCadence,
+  type PlayIntentPreview,
+} from '@game-is-up/shared'
 import { formatClockTime, formatWeekdayMonthDay } from '../../lib/dateTime'
 import { GameCoverArt } from './GameCoverArt'
 import {
@@ -245,6 +248,7 @@ export function PlayIntentCard({
       {/* The small print: audience, and why it may not include you. */}
       <Typography level="body-xs" sx={{ color: 'neutral.500' }}>
         {answer ? `${status.label} · ` : ''}
+        {intent.repeat ? `${describeRepeatCadence(intent.repeat)} · ` : ''}
         {formatNotifyScopeLabel(intent.notifyScope)}
         {intent.notifyScope === 'specific-discord-server' &&
         intent.targetServers.length > 0

@@ -22,6 +22,11 @@ import { prisma } from './prisma.js'
 import { logger } from './logger.js'
 import { sweepEndedPendingCallInvites } from './play-intent-pending-invites.js'
 import { sweepEndedChannelPosts } from './play-intent-channel-posts.js'
+import {
+  sweepDuePersonalReminders,
+  sweepDuePlayIntentReminders,
+} from './play-intent-reminders.js'
+import { sweepRepeatingCalls } from './play-intent-series-posting.js'
 
 const playIntentCleanupIntervalMs = 60 * 1000
 const staleDiscordDmSweepIntervalMs = 60 * 60 * 1000
@@ -102,6 +107,8 @@ async function runCleanupSweep() {
 
   try {
     await sweepScheduledPlayIntentCreatorCheckIns()
+    await sweepDuePlayIntentReminders()
+    await sweepDuePersonalReminders()
     await sweepProvisionPendingPlayIntentDiscordSpaces()
     await sweepBackfillLegacyPlayIntentDiscordSpaces()
     await sweepUpgradePlayIntentDiscordSpaceInvites()
@@ -118,6 +125,8 @@ async function runCleanupSweep() {
     }
 
     await sweepExpiredPlayIntentNotifications()
+    // After expiry, which settles whether the host answered the last call's check-in.
+    await sweepRepeatingCalls()
     await sweepEndedPendingCallInvites()
     await sweepEndedChannelPosts()
     await sweepDueDiscordAutoPlayPrompts()

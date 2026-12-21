@@ -1,6 +1,6 @@
 import { Avatar, Option, Select, Stack, Typography } from '@mui/joy'
 
-import { useHeaderFilterLabel } from './headerFilterLabel'
+import { useSelectLabel } from './selectLabel'
 
 type DiscordServerPickerOption = {
   id: string
@@ -28,7 +28,7 @@ export function DiscordServerPicker<
   /** Shown as a filter label add-on; set when the picker is a page filter. */
   label?: string
 }) {
-  const labelProps = useHeaderFilterLabel(label)
+  const labelProps = useSelectLabel(label)
   const selectedServer = options.find((option) => option.id === value) ?? null
 
   return (

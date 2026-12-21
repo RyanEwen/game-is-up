@@ -21,6 +21,7 @@ import {
   removeGameInviteOptOut,
 } from '../lib/game-invite-opt-outs.js'
 import { publishDashboardInvalidation } from '../lib/dashboard-events.js'
+import { applyReminderDefaultToUpcomingCalls } from '../lib/play-intent-personal-reminders.js'
 import { prisma } from '../lib/prisma.js'
 import { requireSignedInUserId } from '../lib/route-auth.js'
 import { normalizeTimezoneId } from '../lib/timezone-label.js'
@@ -65,6 +66,7 @@ profileRouter.put('/me', async (request, response, next) => {
         usualAvailability: true,
         discordAutoPromptPlayIntent: true,
         invitesWithoutGame: true,
+        callReminderMinutesBefore: true,
       },
       data: {
         ...(usualAvailability !== undefined ? { usualAvailability } : {}),
@@ -74,9 +76,17 @@ profileRouter.put('/me', async (request, response, next) => {
         ...(payload.invitesWithoutGame != null
           ? { invitesWithoutGame: payload.invitesWithoutGame }
           : {}),
+        // Null is a value here: it goes back to following each call's host.
+        ...(payload.callReminderMinutesBefore !== undefined
+          ? { callReminderMinutesBefore: payload.callReminderMinutesBefore }
+          : {}),
         ...(timezoneId ? { timezoneId } : {}),
       },
     })
+
+    if (payload.callReminderMinutesBefore !== undefined) {
+      await applyReminderDefaultToUpcomingCalls(userId)
+    }
 
     publishDashboardInvalidation({
       domains: ['auth', 'profile', 'library', 'play-intents'],

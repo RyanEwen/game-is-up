@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import type { RepeatSchedule } from '@game-is-up/shared'
 import {
   buildCallCardWhen,
   describeCallCard,
@@ -58,6 +59,30 @@ test('scheduled times are fixed in the viewer timezone, never relative', () => {
     headline: '8:30 PM',
     details: ['until 10:30 PM', 'Dec 8'],
   })
+})
+
+test('a repeating call says how often beside its weekday', () => {
+  const eyebrow = (repeat: RepeatSchedule) =>
+    buildCallCardWhen(
+      new Date('2026-12-09T01:30:00Z'),
+      120,
+      'America/Toronto',
+      { repeat },
+    ).eyebrow
+
+  assert.equal(
+    eyebrow({ kind: 'weekly', every: 1, daysOfWeek: [2] }),
+    'EVERY TUESDAY',
+  )
+  // Moved, or seen from another time zone: Tuesday is not the usual day.
+  assert.equal(
+    eyebrow({ kind: 'weekly', every: 1, daysOfWeek: [3] }),
+    'TUESDAY \u00b7 WEEKLY',
+  )
+  assert.equal(
+    eyebrow({ kind: 'yearly', every: 25 }),
+    'TUESDAY \u00b7 EVERY 25 YEARS',
+  )
 })
 
 test('a call that ends the next day names the end weekday', () => {

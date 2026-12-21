@@ -8,6 +8,7 @@
  * state so the web view can describe what they are or are not invited to.
  */
 import { resolvePlayIntentAudienceResponse } from './play-intent-audience-response.js'
+import { toReminderMinutes } from '@game-is-up/shared'
 import type {
   PlayIntentDetail,
   PlayIntentExpandedGame,
@@ -46,6 +47,12 @@ import {
   toNotifyScope,
   toSelectionMode,
 } from './play-intent-serializers.js'
+import { loadRecipientSeriesContexts } from './play-intent-series-members.js'
+import { loadRecipientReminderContexts } from './play-intent-personal-reminders.js'
+import {
+  playIntentSeriesSelect,
+  serializeCallSeries,
+} from './play-intent-series.js'
 import { prisma } from './prisma.js'
 import { buildClientCallLinkUrl } from './play-intent-urls.js'
 import { loadPendingInviteesByPlayIntentId } from './play-intent-pending-invites.js'
@@ -395,6 +402,7 @@ export async function buildPlayIntentDetail(
             },
           },
         },
+        series: { select: playIntentSeriesSelect },
         platforms: {
           select: {
             platformLabel: true,
@@ -569,6 +577,24 @@ export async function buildPlayIntentDetail(
     intent.userId === viewer.id ? 'host' : viewerServerIds,
   )
   const voiceServer = await loadPlayIntentVoiceServer(intent)
+  const series = serializeCallSeries(intent)
+  const seriesContext = (
+    await loadRecipientSeriesContexts([
+      { playIntentId: intent.id, userId: viewer.id },
+    ])
+  ).get(`${intent.id}:${viewer.id}`)
+  // Their own reminder, once they are in. The host's is the call's own, set in the composer.
+  const viewerReminder =
+    !isOwnIntent &&
+    recipientNotificationState?.responseChoice ===
+      NotificationResponseChoice.JOIN
+      ? ((
+          await loadRecipientReminderContexts(
+            [{ playIntentId: intent.id, userId: viewer.id }],
+            now,
+          )
+        ).get(`${intent.id}:${viewer.id}`) ?? null)
+      : null
 
   return {
     id: intent.id,
@@ -658,6 +684,12 @@ export async function buildPlayIntentDetail(
       isOwnIntent && intent.shareToken
         ? buildClientCallLinkUrl(intent.shareToken)
         : null,
+    reminderMinutesBefore: toReminderMinutes(intent.reminderMinutesBefore),
+    repeat: series?.schedule ?? null,
+    series,
+    viewerStoppedSeries: seriesContext?.stoppedInvites ?? false,
+    viewerReminder,
+    newcomerCount: isOwnIntent ? intent.newcomerCount : 0,
     hostIsViewerFriend: viewerFriends.some(
       (friend) => friend.friendedUserId === intent.userId,
     ),

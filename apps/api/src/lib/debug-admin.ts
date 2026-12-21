@@ -42,6 +42,8 @@ import {
   buildCreatorPlayIntentSummaryPreview,
   buildNotificationDirectMessagePreview,
 } from './play-intent-notification-responses.js'
+import { loadRecipientSeriesContexts } from './play-intent-series-members.js'
+import { loadRecipientReminderContexts } from './play-intent-personal-reminders.js'
 import { callToPlayEndedSystemNotification } from './play-intent-system-notifications.js'
 import {
   buildCallPostedUpdateEntry,
@@ -240,6 +242,8 @@ function buildCreatorSummaryRevisions(
       title: string
       body: string
     }>
+    series: { id: string; stoppedAt: Date | null } | null
+    newcomerCount: number
   },
   now: Date,
 ) {
@@ -288,6 +292,8 @@ function buildCreatorSummaryRevisions(
           voiceChannelId: intent.voiceChannelId,
           voiceChannelName: intent.voiceChannelName,
           discordSpace: intent.discordSpace,
+          series: intent.series,
+          newcomerCount: intent.newcomerCount,
           user: intent.user,
           targetDiscordServers: intent.targetDiscordServers,
           targetFriends: intent.targetFriends,
@@ -544,6 +550,7 @@ export async function buildDebugAdminSnapshot() {
       },
       take: 250,
       include: {
+        series: { select: { id: true, stoppedAt: true } },
         user: {
           select: {
             id: true,
@@ -1431,6 +1438,37 @@ export async function buildDebugAdminSnapshot() {
     ),
   )
 
+  // Someone who is in sees a "Remind me" dropdown on their invite.
+  const reminderContexts = await loadRecipientReminderContexts(
+    recentNotifications.flatMap((notification) =>
+      notification.type === NotificationType.FRIEND_PLAYING &&
+      notification.playIntentId &&
+      notification.responseChoice === NotificationResponseChoice.JOIN
+        ? [
+            {
+              playIntentId: notification.playIntentId,
+              userId: notification.user.id,
+            },
+          ]
+        : [],
+    ),
+  )
+
+  // Repeating calls add buttons to an invite, so its preview needs the recipient's place in the series.
+  const seriesContexts = await loadRecipientSeriesContexts(
+    recentNotifications.flatMap((notification) =>
+      notification.type === NotificationType.FRIEND_PLAYING &&
+      notification.playIntentId
+        ? [
+            {
+              playIntentId: notification.playIntentId,
+              userId: notification.user.id,
+            },
+          ]
+        : [],
+    ),
+  )
+
   const recentNotificationRows = await Promise.all(
     recentNotifications.map(async (notification) => {
       const playIntent = notification.playIntentId
@@ -1485,6 +1523,12 @@ export async function buildDebugAdminSnapshot() {
                   playIntentIsActive: false,
                   voiceChannel,
                   discordSpace: discordSpaceRecipientContext,
+                  series: seriesContexts.get(
+                    `${notification.playIntentId}:${notification.user.id}`,
+                  ),
+                  reminder: reminderContexts.get(
+                    `${notification.playIntentId}:${notification.user.id}`,
+                  ),
                   interestedCount:
                     (notification.type ===
                       NotificationType.SCHEDULED_PLAY_INTENT_REMINDER ||
@@ -1536,6 +1580,12 @@ export async function buildDebugAdminSnapshot() {
                       : null),
                   voiceChannel,
                   discordSpace: discordSpaceRecipientContext,
+                  series: seriesContexts.get(
+                    `${notification.playIntentId}:${notification.user.id}`,
+                  ),
+                  reminder: reminderContexts.get(
+                    `${notification.playIntentId}:${notification.user.id}`,
+                  ),
                   interestedCount:
                     (notification.type ===
                       NotificationType.SCHEDULED_PLAY_INTENT_REMINDER ||

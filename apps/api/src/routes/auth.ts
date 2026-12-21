@@ -239,6 +239,7 @@ authRouter.get('/me', async (request, response) => {
       usualAvailability: true,
       discordAutoPromptPlayIntent: true,
       invitesWithoutGame: true,
+      callReminderMinutesBefore: true,
       isAdmin: true,
       identities: {
         select: {

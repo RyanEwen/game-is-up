@@ -1,9 +1,9 @@
 /**
- * Call events (go time, the call changing, the join-the-server step and the
- * host's start-time check-in, which used to be their own Discord replies, and
- * the host's report on invites to people not on Game's Up! yet). They are
- * lines in each person's update log, shown in the "Updates" list on their live
- * call message.
+ * Call events (the reminder before the start, go time, the call changing, the
+ * join-the-server step and the host's start-time check-in, which used to be
+ * their own Discord replies, and the host's report on invites to people not on
+ * Game's Up! yet). They are lines in each person's update log, shown in the
+ * "Updates" list on their live call message.
  *
  * Invariants:
  * - An event is a SYSTEM notification row per person, like every other log
@@ -30,6 +30,7 @@ export type CallEventRecipient = {
   discordUserId: string | null
 }
 
+export const reminderCallEventTitle = '🔔 Reminder'
 export const goTimeCallEventTitle = '⏰ Go time'
 export const callChangedCallEventTitle = '✏️ Call changed'
 export const joinServerCallEventTitle = '🎟 Join the server'
@@ -39,6 +40,7 @@ export const pendingInvitesSentCallEventTitle = '📨 Invites'
 
 /** Titles only these events use (see the module invariants). */
 export const callEventTitles = [
+  reminderCallEventTitle,
   goTimeCallEventTitle,
   callChangedCallEventTitle,
   joinServerCallEventTitle,
@@ -81,6 +83,71 @@ export const checkInCallEventBody = "It's start time. Is your call still on?"
 /** The host's answer to the check-in, shown quietly (they just tapped it). */
 export const checkInConfirmedCallEventBody =
   "You confirmed it's still on, and let everyone know."
+
+/**
+ * What the reminder says to one person.
+ *
+ * @param startsIn How far off the start is, such as "1 hour".
+ * @param answered Whether they already said they're in; anyone else is asked.
+ */
+export function buildReminderCallEventBody(
+  hostDisplayName: string,
+  startsIn: string,
+  answered: boolean,
+) {
+  const start = `${hostDisplayName}'s call starts in ${startsIn}.`
+
+  return answered ? `${start} You're in.` : `${start} Are you in?`
+}
+
+/** "Sam", "Sam and Alex", "Sam, Alex and 3 others". */
+function listNames(names: string[]) {
+  const shown = names.slice(0, names.length > 3 ? 2 : 3)
+  const rest = names.length - shown.length
+
+  if (rest > 0) {
+    return `${shown.join(', ')} and ${rest} others`
+  }
+
+  return shown.length > 1
+    ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`
+    : (shown[0] ?? '')
+}
+
+/**
+ * What the reminder tells the host: how many are in, how many were asked again, and who has come
+ * to fit the call since it was posted and could still be invited.
+ */
+export function buildHostReminderCallEventBody(options: {
+  startsIn: string
+  inCount: number
+  askedCount: number
+  newcomerNames: string[]
+}) {
+  const { newcomerNames, inCount, askedCount } = options
+  // People who are in hear at their own time, so this only counts them; the asking happens now.
+  const inLine =
+    inCount > 0 ? `${inCount} ${inCount === 1 ? 'is' : 'are'} in` : ''
+  const askedLine =
+    askedCount > 0
+      ? `asked ${askedCount} who ${askedCount === 1 ? "hasn't" : "haven't"} answered`
+      : ''
+  const reached = inLine
+    ? `${inLine}${askedLine ? `, and the bot ${askedLine}` : ''}.`
+    : askedLine
+      ? `The bot ${askedLine}.`
+      : ''
+
+  return [
+    `Your call starts in ${options.startsIn}.`,
+    reached,
+    newcomerNames.length > 0
+      ? `${listNames(newcomerNames)} now ${newcomerNames.length === 1 ? 'fits' : 'fit'} this call but ${newcomerNames.length === 1 ? "isn't" : "aren't"} invited yet.`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
 
 /**
  * What go time says to one person.

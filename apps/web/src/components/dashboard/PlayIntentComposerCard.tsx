@@ -53,6 +53,10 @@ import {
 import { PickerAvatar } from './PickerAvatar'
 import { PlayIntentDateTimeInput } from './PlayIntentDateTimeInput'
 import {
+  PlayIntentScheduleOptions,
+  type PlayIntentScheduleState,
+} from './PlayIntentScheduleOptions'
+import {
   ChoiceButtonGrid,
   type ChoiceButtonGridOption,
 } from '../ChoiceButtonGrid'
@@ -110,6 +114,7 @@ export function PlayIntentComposerCard({
   maxPlayIntentEndAtInput,
   playIntentTimingHelperText,
   playIntentTimingHasError,
+  playIntentSchedule,
   playIntentTitle,
   onPlayIntentTitleChange,
   playIntentNote,
@@ -173,6 +178,8 @@ export function PlayIntentComposerCard({
   maxPlayIntentEndAtInput: string
   playIntentTimingHelperText: string
   playIntentTimingHasError: boolean
+  /** The reminder and repeat choices for a call with a chosen start. */
+  playIntentSchedule: PlayIntentScheduleState
   playIntentTitle: string
   onPlayIntentTitleChange: (value: string) => void
   playIntentNote: string
@@ -390,7 +397,7 @@ export function PlayIntentComposerCard({
     }
   }
 
-  /** Start, length, then the optional title and note. */
+  /** Start, length, the reminder and repeating, then the optional title and note. */
   function renderWhenStep() {
     return (
       <Stack spacing={2}>
@@ -475,6 +482,8 @@ export function PlayIntentComposerCard({
             {playIntentTimingHelperText}
           </Typography>
         </Stack>
+
+        <PlayIntentScheduleOptions schedule={playIntentSchedule} />
 
         <Stack spacing={1}>
           <Typography level="title-sm">Title (optional)</Typography>

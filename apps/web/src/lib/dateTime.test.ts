@@ -1,7 +1,11 @@
 /** The scheduled-start default and the day wording beside it. */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { formatRelativeDay, nextQuarterHour } from './dateTime'
+import {
+  formatRelativeDay,
+  formatUpcomingDate,
+  nextQuarterHour,
+} from './dateTime'
 
 // Local-clock dates, so the tests hold in any timezone.
 const at = (day: number, hour: number, minute: number, second = 0) =>
@@ -24,4 +28,15 @@ test('the start day reads as today, tomorrow with its date, or the date', () => 
   assert.equal(formatRelativeDay(at(8, 23, 45), now), 'today')
   assert.match(formatRelativeDay(at(9, 0, 15), now), /^tomorrow \(.+9\)$/)
   assert.doesNotMatch(formatRelativeDay(at(10, 20, 0), now), /tomorrow|today/)
+})
+
+test('a coming date names its year only when it is far off in another one', () => {
+  const now = at(8, 12, 0)
+
+  assert.doesNotMatch(formatUpcomingDate(new Date(2027, 0, 8), now), /2027/)
+  assert.match(formatUpcomingDate(new Date(2027, 11, 8), now), /2027/)
+  assert.doesNotMatch(
+    formatUpcomingDate(new Date(2026, 11, 8), new Date(2026, 1, 1)),
+    /2026/,
+  )
 })

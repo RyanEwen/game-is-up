@@ -12,6 +12,9 @@
  * - at most `maximumPendingCallInviteCount` (15) per call, enforced by the shared contract;
  * - one invite a day from the same sender to the same person (`perPersonWindowMs`);
  * - `senderDailyLimit` (30) invites a day per sender to people not on the app.
+ * The two daily limits are for calls a host posts. The later calls of a repeating series skip them
+ * and are not counted, so the people on it are invited every time, like members, until they stop
+ * it themselves ("Stop repeat invites", or either of the stops below).
  * There is deliberately no limit across senders: several friends may each reach the same person,
  * who can stop one sender or everyone from the DM. A DM that fails is not counted.
  *
@@ -53,9 +56,11 @@ import {
 } from './discord-servers.js'
 import { syncTrackedDiscordDirectMessage } from './discord-tracked-direct-message.js'
 import { toClientAvatarUrl } from './game-media.js'
+import { HttpError } from './http-error.js'
 import { logger } from './logger.js'
 import { ensurePlayIntentDiscordSpaceAudienceAccess } from './play-intent-discord-spaces.js'
 import { withPlayIntentInvitationDelivery } from './play-intent-invitation-delivery.js'
+import { removeSeriesInvitees } from './play-intent-series-members.js'
 import { buildCurrentPlayIntentInvitationPayload } from './play-intent-invitation-payload.js'
 import {
   closePendingInviteDirectMessages,
@@ -298,9 +303,17 @@ async function screenNewPendingInvitees(options: {
   senderUserId: string
   senderDiscordUserId: string | null
   discordUserIds: string[]
+  /** Apply the daily limits; off for a repeat of a series. */
+  hasDailyLimits: boolean
   now: Date
 }) {
-  const { senderUserId, senderDiscordUserId, discordUserIds, now } = options
+  const {
+    senderUserId,
+    senderDiscordUserId,
+    discordUserIds,
+    hasDailyLimits,
+    now,
+  } = options
   const windowStart = new Date(now.getTime() - perPersonWindowMs)
   const [membersById, identities, optedOutIds, recentSends] = await Promise.all(
     [
@@ -342,9 +355,9 @@ async function screenNewPendingInvitees(options: {
       skip('joined-game-is-up')
     } else if (optedOutIds.has(discordUserId)) {
       skip('not-accepting-invites')
-    } else if (recentlyInvitedIds.has(discordUserId)) {
+    } else if (hasDailyLimits && recentlyInvitedIds.has(discordUserId)) {
       skip('already-invited-today')
-    } else if (remainingToday <= 0) {
+    } else if (hasDailyLimits && remainingToday <= 0) {
       skip('daily-limit')
     } else {
       remainingToday -= 1
@@ -356,8 +369,9 @@ async function screenNewPendingInvitees(options: {
 }
 
 /**
- * Create one pending invite and its send record, then DM it. A DM that cannot be delivered
- * removes both again, so the person can be invited later and the limit is not used up.
+ * Create one pending invite and, if it counts towards the daily limits, its send record, then DM
+ * it. A DM that cannot be delivered removes both again, so the person can be invited later and the
+ * limit is not used up.
  *
  * @returns Whether the invite went out, or why not.
  */
@@ -365,9 +379,10 @@ async function createAndSendPendingInvite(options: {
   playIntentId: string
   senderUserId: string
   member: ServerMemberCandidate
+  countsTowardsLimits: boolean
 }): Promise<'sent' | 'dm-failed' | 'duplicate'> {
-  const { playIntentId, senderUserId, member } = options
-  let created: { inviteId: string; sendId: string }
+  const { playIntentId, senderUserId, member, countsTowardsLimits } = options
+  let created: { inviteId: string; sendId: string | null }
 
   try {
     created = await prisma.$transaction(async (transaction) => {
@@ -381,12 +396,14 @@ async function createAndSendPendingInvite(options: {
         },
         select: { id: true },
       })
-      const send = await transaction.discordCallInviteSend.create({
-        data: { senderUserId, discordUserId: member.discordUserId },
-        select: { id: true },
-      })
+      const send = countsTowardsLimits
+        ? await transaction.discordCallInviteSend.create({
+            data: { senderUserId, discordUserId: member.discordUserId },
+            select: { id: true },
+          })
+        : null
 
-      return { inviteId: invite.id, sendId: send.id }
+      return { inviteId: invite.id, sendId: send?.id ?? null }
     })
   } catch (error) {
     // Another save of the same call invited them first.
@@ -414,9 +431,13 @@ async function createAndSendPendingInvite(options: {
       prisma.playIntentPendingInvite.deleteMany({
         where: { id: created.inviteId },
       }),
-      prisma.discordCallInviteSend.deleteMany({
-        where: { id: created.sendId },
-      }),
+      ...(created.sendId
+        ? [
+            prisma.discordCallInviteSend.deleteMany({
+              where: { id: created.sendId },
+            }),
+          ]
+        : []),
     ])
 
     return 'dm-failed'
@@ -450,6 +471,8 @@ export async function syncPlayIntentPendingInvites(options: {
   /** The picks as sent, or undefined to keep the current ones (an older client left it out). */
   targetDiscordUserIds: string[] | undefined
   isSpecificPeopleCall: boolean
+  /** The app posted this call as a repeat of a series, so the daily limits do not apply. */
+  isSeriesRepeat: boolean
 }): Promise<PendingCallInviteResult> {
   const { playIntentId, senderUserId } = options
   const now = new Date()
@@ -489,6 +512,7 @@ export async function syncPlayIntentPendingInvites(options: {
       senderUserId,
       senderDiscordUserId,
       discordUserIds: added,
+      hasDailyLimits: !options.isSeriesRepeat,
       now,
     })
     result.skipped.push(...skipped)
@@ -498,6 +522,7 @@ export async function syncPlayIntentPendingInvites(options: {
         playIntentId,
         senderUserId,
         member,
+        countsTowardsLimits: !options.isSeriesRepeat,
       })
 
       if (outcome === 'sent') {
@@ -547,6 +572,8 @@ export async function withdrawPendingCallInvitesAfterOptOut(options: {
     },
   })
 
+  await forgetSeriesInvitee(options)
+
   if (invites.length === 0) {
     return
   }
@@ -556,6 +583,76 @@ export async function withdrawPendingCallInvitesAfterOptOut(options: {
     where: { id: { in: invites.map((invite) => invite.id) } },
   })
   publishPlayIntentInvalidation()
+}
+
+/**
+ * Someone without an account stops one repeating call's invites, or allows them again. The invite
+ * they already have stays. They are known to the series only by the Discord id it remembers.
+ *
+ * @throws HttpError 404 when they have no invite to one of its calls, or it no longer repeats.
+ */
+export async function setPendingSeriesInvitesStopped(options: {
+  seriesId: string
+  discordUserId: string
+  stopped: boolean
+}) {
+  const { seriesId, discordUserId, stopped } = options
+
+  await prisma.$transaction(async (transaction) => {
+    // Serialize with a save or another press changing the same list.
+    await transaction.$queryRaw`SELECT "id" FROM "PlayIntentSeries" WHERE "id" = ${seriesId} FOR UPDATE`
+    const series = await transaction.playIntentSeries.findFirst({
+      where: {
+        id: seriesId,
+        stoppedAt: null,
+        playIntents: { some: { pendingInvites: { some: { discordUserId } } } },
+      },
+      select: { invitedDiscordUserIds: true },
+    })
+
+    if (!series) {
+      throw new HttpError(404, "That button isn't available anymore.")
+    }
+
+    const others = series.invitedDiscordUserIds.filter(
+      (id) => id !== discordUserId,
+    )
+    await transaction.playIntentSeries.update({
+      where: { id: seriesId },
+      data: {
+        invitedDiscordUserIds: stopped ? others : [...others, discordUserId],
+      },
+    })
+  })
+}
+
+/** Take someone who stopped invites off the repeating series the stop covers, for good. */
+async function forgetSeriesInvitee(options: {
+  discordUserId: string
+  senderDiscordUserId: string | null
+}) {
+  const seriesList = await prisma.playIntentSeries.findMany({
+    where: {
+      invitedDiscordUserIds: { has: options.discordUserId },
+      ...(options.senderDiscordUserId
+        ? {
+            user: {
+              identities: {
+                some: {
+                  provider: AuthProvider.DISCORD,
+                  providerUserId: options.senderDiscordUserId,
+                },
+              },
+            },
+          }
+        : {}),
+    },
+    select: { id: true },
+  })
+
+  for (const series of seriesList) {
+    await removeSeriesInvitees(series.id, [options.discordUserId])
+  }
 }
 
 /**
@@ -596,6 +693,9 @@ async function convertPendingInvite(
           user: { select: { displayName: true } },
           games: {
             select: { gameId: true, game: { select: { title: true } } },
+          },
+          series: {
+            select: { id: true, invitedDiscordUserIds: true },
           },
         },
       }),
@@ -681,6 +781,19 @@ async function convertPendingInvite(
         },
         create: { playIntentId: call.id, friendUserId: userId },
         update: {},
+      })
+    }
+
+    // On this call but off its series: they stopped the repeats before they had an account.
+    if (
+      call.series &&
+      !call.series.invitedDiscordUserIds.includes(invite.discordUserId)
+    ) {
+      const seriesId = call.series.id
+      await transaction.playIntentSeriesMember.upsert({
+        where: { seriesId_userId: { seriesId, userId } },
+        create: { seriesId, userId, optedOutAt: now },
+        update: { optedOutAt: now },
       })
     }
 

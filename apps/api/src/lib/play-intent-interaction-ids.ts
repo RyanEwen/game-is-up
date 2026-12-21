@@ -30,3 +30,12 @@ export const dmJumpPrefix = 'dm-jump:'
 
 /** The answer buttons on a call posted in a channel. */
 export const callPostAnswerPrefix = 'ctp-post-answer:'
+
+/** The buttons of a repeating call: the host's "Stop repeating" and a player's "Stop repeat invites". */
+export const callSeriesPrefix = 'ctp-series:'
+
+/** The host summary's button that invites people who came to fit the call after it was posted. */
+export const inviteNewcomersPrefix = 'ctp-newcomers:'
+
+/** The "Remind me" dropdown on an invite, shown once the recipient is in. */
+export const reminderChoicePrefix = 'ctp-reminder:'

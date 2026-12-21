@@ -20,7 +20,11 @@ import {
   Typography,
 } from '@mui/joy'
 import { guideCoverUrl, type GuideGame } from '../../lib/guideImages'
-import { maximumPlayIntentGameSelectionCount } from '@game-is-up/shared'
+import {
+  defaultReminderMinutes,
+  maximumPlayIntentGameSelectionCount,
+  playIntentReminderMinuteChoices,
+} from '@game-is-up/shared'
 import {
   dashboardTabLabels,
   formatNotifyScopeDescription,
@@ -34,6 +38,12 @@ import {
   startModeOptions,
   voiceModeOptions,
 } from '../dashboard/playIntentComposerSteps'
+import {
+  formatReminderLabel,
+  noReminderLabel,
+  repeatOptions,
+  repeatWeekdayOptions,
+} from '../dashboard/playIntentScheduleLabels'
 
 // The real tab bar's order and labels, so the drawing never drifts from it.
 const appTabs = dashboardTabLabels.map((tab) => tab.label)
@@ -597,13 +607,13 @@ function composerStepContent(step: AppComposerStep) {
         <>
           <ComposerField
             label="When should this start?"
-            helper="This call to play reaches people in your network with matching games in their library as soon as you post it."
+            helper="Starts Friday at 8:00 PM. This call to play reaches people in your network with matching games in their library as soon as you post it."
           >
             <ChoiceRow
               options={startModeOptions.map((option) => ({
                 label: String(option.label),
               }))}
-              chosen={['Start now']}
+              chosen={['Schedule later']}
             />
           </ComposerField>
           <ComposerField label="How long should this stay live?">
@@ -617,6 +627,37 @@ function composerStepContent(step: AppComposerStep) {
                 { label: 'Specific end time' },
               ]}
               chosen={[formatPlayIntentDurationLabel(120)]}
+            />
+          </ComposerField>
+          <ComposerField label="Remind people before it starts?">
+            <ChoiceRow
+              columns={3}
+              options={[
+                { label: noReminderLabel },
+                ...playIntentReminderMinuteChoices.map((minutes) => ({
+                  label: formatReminderLabel(minutes),
+                })),
+              ]}
+              chosen={[formatReminderLabel(defaultReminderMinutes)]}
+            />
+          </ComposerField>
+          <ComposerField
+            label="Repeat it?"
+            helper="Everyone is invited and answers again each time."
+          >
+            <ChoiceRow
+              columns={3}
+              options={repeatOptions.map((option) => ({
+                label: String(option.label),
+              }))}
+              chosen={['Weekly']}
+            />
+          </ComposerField>
+          <ComposerField label="On which days?">
+            <ChoiceRow
+              columns={7}
+              options={repeatWeekdayOptions}
+              chosen={['Fri']}
             />
           </ComposerField>
           <ComposerField label="Title (optional)">

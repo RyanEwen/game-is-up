@@ -9,7 +9,8 @@
  *   applies the answer.
  * - The card is drawn in the sender's time zone and names it, and a small embed gives the start as
  *   a Discord timestamp, which Discord shows in each reader's own time.
- * - The opt-out row offers "Stop invites from <sender>" and "Stop all invites".
+ * - The opt-out row offers "Stop invites from <sender>" and "Stop all invites", and on a repeating
+ *   call, from its second one on, "Stop repeat invites" first.
  *
  * Updates: the DM is only ever edited, never re-sent, so the person sees every change without a
  * new notification (a product decision: they have not joined yet, so they are not pinged). The
@@ -32,6 +33,7 @@ import {
   PlayIntentSelectionMode,
 } from '../generated/prisma/client.js'
 import { buildDiscordInviteOptOutRow } from './discord-invite-opt-outs.js'
+import { buildStopSeriesInvitesButton } from './discord-series-controls.js'
 import {
   editDiscordDirectMessage,
   sendDiscordDirectMessages,
@@ -63,6 +65,7 @@ import {
   interestedPlayerLaunchedGameSystemNotification,
   voiceChannelJoinedSystemNotification,
 } from './play-intent-system-notifications.js'
+import { isRepeatOfSeries } from './play-intent-series-members.js'
 import { buildClientCallInviteUrl } from './play-intent-urls.js'
 import { buildPlayIntentNotificationCopy } from './play-intents.js'
 import { prisma } from './prisma.js'
@@ -112,6 +115,7 @@ async function loadCallForPendingInvite(playIntentId: string) {
       games: { include: { game: true } },
       targetFriends: { include: { friendUser: true } },
       targetDiscordServers: { include: { server: true } },
+      series: { select: { id: true, createdAt: true, stoppedAt: true } },
     },
   })
 }
@@ -269,6 +273,22 @@ async function buildPendingInviteDirectMessage(
   })
   const noteEmbed = buildPendingInviteNoteEmbed(call)
   const senderDiscordUserId = call.user.identities[0]?.providerUserId ?? null
+  const optOutRow = buildDiscordInviteOptOutRow(
+    senderDiscordUserId
+      ? { discordUserId: senderDiscordUserId, label: call.user.displayName }
+      : null,
+  )
+
+  if (
+    call.series &&
+    !call.series.stoppedAt &&
+    isRepeatOfSeries(call, call.series)
+  ) {
+    optOutRow.setComponents(
+      buildStopSeriesInvitesButton(call.series.id),
+      ...optOutRow.components,
+    )
+  }
 
   return {
     content: preview.content,
@@ -279,17 +299,7 @@ async function buildPendingInviteDirectMessage(
           compactEmbeds: [...(preview.callCard.compactEmbeds ?? []), noteEmbed],
         }
       : null,
-    components: [
-      buildAnswerLinkRow(call.id),
-      buildDiscordInviteOptOutRow(
-        senderDiscordUserId
-          ? {
-              discordUserId: senderDiscordUserId,
-              label: call.user.displayName,
-            }
-          : null,
-      ),
-    ],
+    components: [buildAnswerLinkRow(call.id), optOutRow],
   }
 }
 

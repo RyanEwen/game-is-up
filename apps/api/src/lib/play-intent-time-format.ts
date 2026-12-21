@@ -40,9 +40,15 @@ export function formatPlayIntentDurationLabel(durationMinutes: number) {
   return `${durationMinutes} minutes`
 }
 
+/**
+ * "Friday Jan 8th at 8pm" in the reader's time zone.
+ *
+ * @param options.withYear Say the year too, for a date that can be a year or more off.
+ */
 export function formatPlayIntentDateLabel(
   date: Date,
   timezoneId: string | null | undefined,
+  options: { withYear?: boolean } = {},
 ) {
   const normalizedTimezoneId = resolvePlayIntentTimezoneId(timezoneId)
   const parts = formatDateTimeToParts(
@@ -52,6 +58,7 @@ export function formatPlayIntentDateLabel(
       weekday: 'long',
       month: 'short',
       day: 'numeric',
+      year: 'numeric',
       hour: 'numeric',
       minute: '2-digit',
       hour12: true,
@@ -64,7 +71,11 @@ export function formatPlayIntentDateLabel(
   const day = Number(findDateTimePartValue(parts, 'day') || '0')
   const timeLabel = formatPlayIntentTimeLabel(date, timezoneId)
 
-  return `${weekday} ${month} ${formatOrdinalDay(day)} at ${timeLabel}`
+  const year = options.withYear
+    ? `, ${findDateTimePartValue(parts, 'year')},`
+    : ''
+
+  return `${weekday} ${month} ${formatOrdinalDay(day)}${year} at ${timeLabel}`
 }
 
 export function formatPlayIntentTimeLabel(

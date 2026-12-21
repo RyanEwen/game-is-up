@@ -20,12 +20,8 @@ import { syncTrackedDiscordDirectMessage } from './discord-tracked-direct-messag
 import { publishPlayIntentInvalidation } from './dashboard-events.js'
 import { toClientAvatarUrl } from './game-media.js'
 import { logger } from './logger.js'
+import { audienceNotificationTypes } from './play-intent-audience-response.js'
 
-const recipientTypes = [
-  NotificationType.FRIEND_PLAYING,
-  NotificationType.SCHEDULED_PLAY_INTENT_REMINDER,
-  NotificationType.SCHEDULED_PLAY_INTENT_CONFIRMED,
-]
 type InviteDatabase = Prisma.TransactionClient
 
 /** Rechecks permission at the point of use; organizers manage their audience through the composer. */
@@ -99,7 +95,7 @@ async function loadEligibleFriends(
   const [notifications, invitations, blocks, mutes, library] =
     await Promise.all([
       database.notification.findMany({
-        where: { playIntentId, type: { in: recipientTypes } },
+        where: { playIntentId, type: { in: audienceNotificationTypes } },
         select: { userId: true },
       }),
       database.playIntentParticipantInvite.findMany({
@@ -194,7 +190,7 @@ async function recordParticipantInvitation(
       where: {
         playIntentId,
         userId: friendUserId,
-        type: { in: recipientTypes },
+        type: { in: audienceNotificationTypes },
       },
     })
     const priorInvitation =

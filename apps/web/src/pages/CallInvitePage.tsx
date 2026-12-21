@@ -154,7 +154,9 @@ export function CallInvitePage() {
       return postAnswer(playIntentId, answer)
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['play-intents'] })
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.playIntents(),
+      })
     },
   })
 

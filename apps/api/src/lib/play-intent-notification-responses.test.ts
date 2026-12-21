@@ -980,3 +980,77 @@ test('beside the image, a recipient outside the server sees the invite labelled 
   assert.ok(names.includes('Not in the server yet? Join here'))
   assert.ok(!names.includes('Voice channel invite'))
 })
+
+test('an accepted invite with every control still fits five rows, with the reminder dropdown set', () => {
+  const previousMode = discordPresenceBotState.mode
+  discordPresenceBotState.mode = 'gateway'
+
+  try {
+    const rows = buildPlayIntentNotificationComponents(
+      'notification-1',
+      'creator-1',
+      'Weeda',
+      NotificationResponseChoice.JOIN,
+      NotificationType.FRIEND_PLAYING,
+      {
+        playIntentId: '11111111-1111-4111-8111-111111111111',
+        forceInteractive: true,
+        discordSpace: {
+          status: 'active',
+          recipientInServer: true,
+          textChannelName: 'chat',
+          textChannelUrl: 'https://discord.com/channels/1/2',
+          voiceChannelName: 'voice',
+          voiceChannelUrl: 'https://discord.com/channels/1/3',
+          inviteUrl: null,
+        },
+        reminder: {
+          minutesBefore: 60,
+          choices: [0, 15, 30, 60],
+          lastTimeMinutes: 60,
+        },
+        missingGames: [
+          { gameId: 'g2', title: 'Deep Rock Galactic', canStopInvites: true },
+        ],
+        series: { seriesId: 's1', stoppedInvites: false, isRepeat: true },
+      },
+    ).map((row) => row.toJSON().components)
+    const reminder = rows[2]?.[0] as {
+      custom_id?: string
+      options?: { value: string; default?: boolean; label?: string }[]
+    }
+
+    assert.equal(rows.length, 5)
+    // No row to spare, so it sits beside the answers.
+    assert.equal(
+      (rows[0] as { label?: string }[]).at(-1)?.label,
+      'Stop repeat invites',
+    )
+    assert.equal(
+      reminder.custom_id,
+      'ctp-reminder:11111111-1111-4111-8111-111111111111',
+    )
+    assert.deepEqual(
+      reminder.options
+        ?.filter((option) => option.default)
+        .map((option) => option.value),
+      ['60'],
+    )
+    assert.deepEqual(
+      reminder.options?.map((option) => option.label),
+      [
+        "Don't remind me",
+        'Remind me 15 minutes before',
+        'Remind me 30 minutes before',
+        'Same as last time: remind me 1 hour before',
+      ],
+    )
+    assert.match(JSON.stringify(rows[3]), /game-invite-opt-out:/)
+    assert.deepEqual(
+      (rows[4] as { label?: string }[]).map((component) => component.label),
+      ['Add Deep Rock Galactic to library', 'Open in App'],
+    )
+  } finally {
+    discordPresenceBotState.mode = previousMode
+  }
+})

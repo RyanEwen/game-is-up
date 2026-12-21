@@ -28,8 +28,8 @@ import type {
   DashboardLibraryQuickAddGame,
   FriendTarget,
 } from '../components/dashboard/types'
-import { HeaderFilterSelect } from '../components/dashboard/HeaderFilterSelect'
-import { headerFilterSelectSx } from '../components/dashboard/headerFilterLabel'
+import { LabelledSelect } from '../components/dashboard/LabelledSelect'
+import { labelledSelectSx } from '../components/dashboard/selectLabel'
 
 const showsDemoDiscoveryCopy = import.meta.env.DEV
 
@@ -187,7 +187,7 @@ function DiscoveryViewContent({
 
   const gameSortControl = (
     <Box sx={headerFilterControlSx}>
-      <HeaderFilterSelect
+      <LabelledSelect
         label="Sort by"
         value={gameSort}
         onChange={(_e, val) => {
@@ -196,13 +196,13 @@ function DiscoveryViewContent({
       >
         <Option value="players">Number of players</Option>
         <Option value="name">Name</Option>
-      </HeaderFilterSelect>
+      </LabelledSelect>
     </Box>
   )
 
   const memberSortControl = (
     <Box sx={headerFilterControlSx}>
-      <HeaderFilterSelect
+      <LabelledSelect
         label="Sort by"
         value={memberSort}
         onChange={(_e, val) => {
@@ -211,14 +211,14 @@ function DiscoveryViewContent({
       >
         <Option value="games">Number of games</Option>
         <Option value="name">Name</Option>
-      </HeaderFilterSelect>
+      </LabelledSelect>
     </Box>
   )
 
   const memberFilterControl =
     selectedDiscoveryServers.length > 1 ? (
       <Box sx={headerFilterControlSx}>
-        <Box sx={headerFilterSelectSx}>
+        <Box sx={labelledSelectSx}>
           <DiscordServerPicker
             label="Filter"
             options={selectedDiscoveryServers}

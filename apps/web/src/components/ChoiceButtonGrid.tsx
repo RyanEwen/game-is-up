@@ -21,6 +21,7 @@ export function ChoiceButtonGrid<TValue extends string>({
   isSelected,
   onSelect,
   minColumnWidth = 200,
+  compact = false,
   ariaLabel,
 }: {
   options: ReadonlyArray<ChoiceButtonGridOption<TValue>>
@@ -28,9 +29,13 @@ export function ChoiceButtonGrid<TValue extends string>({
   onSelect: (value: TValue) => void
   /** The narrowest a cell may get on wider screens, in pixels; short labels can pass less. */
   minColumnWidth?: number
+  /** Keep the grid on phones too, for many very short labels such as weekdays or dates. */
+  compact?: boolean
   /** Names the group for assistive tech. */
   ariaLabel?: string
 }) {
+  const columns = `repeat(auto-fill, minmax(${minColumnWidth}px, 1fr))`
+
   return (
     <Box
       role="group"
@@ -39,8 +44,8 @@ export function ChoiceButtonGrid<TValue extends string>({
         display: 'grid',
         gap: 1,
         gridTemplateColumns: {
-          xs: '1fr',
-          sm: `repeat(auto-fill, minmax(${minColumnWidth}px, 1fr))`,
+          xs: compact ? columns : '1fr',
+          sm: columns,
         },
       }}
     >
@@ -61,6 +66,7 @@ export function ChoiceButtonGrid<TValue extends string>({
               minHeight: 40,
               whiteSpace: 'normal',
               lineHeight: 1.3,
+              ...(compact ? { px: 0.5 } : {}),
               // A picture (avatar or cover) leads a left-aligned row, so
               // pictures and names line up down the grid; plain labels centre.
               ...(option.startDecorator

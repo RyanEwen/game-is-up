@@ -120,6 +120,14 @@ import {
   buildComposerPlayIntentRequest,
   isAutoPlayComposerPromptAvailable,
 } from './discord-ctp-composer-policy.js'
+import {
+  buildDraftScheduleLines,
+  buildDraftScheduleSelects,
+  buildRepeatModal,
+  customRepeatValue,
+  parseDraftSchedulePick,
+  parseRepeatForm,
+} from './discord-ctp-composer-schedule.js'
 import { logger } from './logger.js'
 import { requireBotServer } from './discord-server-command-guard.js'
 import {
@@ -222,7 +230,10 @@ export function ctpComposerInteractionOpensModal(
     ) ||
     (interaction.isStringSelectMenu() &&
       action === 'select:duration' &&
-      ['custom-length', 'end-time'].includes(interaction.values[0] ?? ''))
+      ['custom-length', 'end-time'].includes(interaction.values[0] ?? '')) ||
+    (interaction.isStringSelectMenu() &&
+      action === 'select:repeat' &&
+      interaction.values[0] === customRepeatValue)
   )
 }
 
@@ -633,6 +644,7 @@ async function buildDraftSummaryLines(
 
   return [
     `**When:** ${formatWhenSummary(draft, user.timezoneId)}`,
+    ...buildDraftScheduleLines(draft, user.timezoneId, new Date()),
     `**Title:** ${draft.title.trim().length > 0 ? draft.title.trim() : '(default)'}`,
     `**Note:** ${noteSummary.length > 0 ? noteSummary : '(none)'}`,
     `**Games:** ${gameTitles.length > 0 ? gameTitles.join(', ') : 'none chosen yet'}`,
@@ -1211,6 +1223,21 @@ export async function renderComposerView(
           durationSelect,
         ),
       )
+      if (!draft.autoPlayPromptId) {
+        components.push(
+          ...buildDraftScheduleSelects(
+            draft,
+            composerCustomIdPrefix,
+            user.timezoneId,
+            new Date(),
+          ).map((select) =>
+            new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+              select,
+            ),
+          ),
+        )
+      }
+
       extraGuidance = `Times are read in your Game's Up! timezone (${user.timezoneId}).`
       stepActions.push(
         composerButton(
@@ -1284,7 +1311,11 @@ export async function renderComposerView(
         ),
       )
       if (reviewIssues.length === 0) {
-        extraGuidance = 'Everything looks ready.'
+        // The picture leaves these two out, so the last step spells them out.
+        extraGuidance = [
+          'Everything looks ready.',
+          ...buildDraftScheduleLines(draft, user.timezoneId, new Date()),
+        ].join('\n')
       }
       break
     }
@@ -2092,6 +2123,20 @@ export async function handleCtpComposerSelectInteraction(
       if ([60, 120, 240].includes(minutes)) {
         updatedDraft = await updateDraft(draft.id, { durationMinutes: minutes })
       }
+    } else if (
+      action === 'select:repeat' &&
+      interaction.values[0] === customRepeatValue
+    ) {
+      await interaction.showModal(
+        buildRepeatModal(draft, composerModalId(draft.id, 'repeat')),
+      )
+      return
+    } else if (action === 'select:reminder' || action === 'select:repeat') {
+      const change = parseDraftSchedulePick(action, interaction.values[0])
+
+      if (change) {
+        updatedDraft = await updateDraft(draft.id, change)
+      }
     } else if (action === 'select:voice') {
       const choice = interaction.values[0]
 
@@ -2258,6 +2303,20 @@ export async function handleCtpComposerModalSubmit(
           durationMinutes: parsed.minutes,
         })
       }
+    } else if (action === 'modal:repeat') {
+      const parsed = parseRepeatForm({
+        kind: interaction.fields.getStringSelectValues('kind')[0],
+        every: interaction.fields.getTextInputValue('every'),
+        weekdays: interaction.fields.getStringSelectValues('weekdays'),
+        monthDays: interaction.fields.getTextInputValue('month-days'),
+        daysBefore: interaction.fields.getStringSelectValues('days-before')[0],
+      })
+
+      if ('error' in parsed) {
+        notice = { severity: 'error', message: parsed.error }
+      } else {
+        updatedDraft = await updateDraft(draft.id, parsed.change)
+      }
     } else if (action === 'modal:end-time') {
       const now = new Date()
       const parsed = parseComposerStartInput(
@@ -2397,7 +2456,11 @@ async function postDraft(
     }
   }
 
-  const payload = buildComposerPlayIntentRequest(draft, autoPrompt?.gameId)
+  const payload = buildComposerPlayIntentRequest(
+    draft,
+    user.timezoneId,
+    autoPrompt?.gameId,
+  )
 
   try {
     const response = await upsertCurrentPlayIntent(user.id, payload, {

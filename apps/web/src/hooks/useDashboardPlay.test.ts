@@ -297,6 +297,8 @@ test('adding someone to a live call saves without touching its times', async () 
       voiceChannelId: null,
       voiceChannelName: null,
       discordSpace: null,
+      reminderMinutesBefore: null,
+      series: null,
       windowStartsAt: startedAt.toISOString(),
       windowEndsAt: new Date(
         startedAt.getTime() + 4 * 60 * 60 * 1000,

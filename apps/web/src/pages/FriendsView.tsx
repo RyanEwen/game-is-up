@@ -45,8 +45,8 @@ import type {
   DashboardLibraryQuickAddGame,
   FriendTarget,
 } from '../components/dashboard/types'
-import { HeaderFilterSelect } from '../components/dashboard/HeaderFilterSelect'
-import { headerFilterSelectSx } from '../components/dashboard/headerFilterLabel'
+import { LabelledSelect } from '../components/dashboard/LabelledSelect'
+import { labelledSelectSx } from '../components/dashboard/selectLabel'
 
 type FriendSort = 'matching-games' | 'games' | 'name'
 
@@ -253,7 +253,7 @@ function FriendsViewContent({
   const friendSortControl =
     friends.length > 0 || addableFriends.length > 0 ? (
       <Box sx={headerFilterControlMatchActionWidthSx}>
-        <HeaderFilterSelect
+        <LabelledSelect
           label="Sort by"
           value={friendSort}
           onChange={(_event, nextValue) => {
@@ -265,7 +265,7 @@ function FriendsViewContent({
           <Option value="matching-games">Number of matching games</Option>
           <Option value="games">Number of games</Option>
           <Option value="name">Name</Option>
-        </HeaderFilterSelect>
+        </LabelledSelect>
       </Box>
     ) : null
 
@@ -566,7 +566,7 @@ function FriendsViewContent({
                   }}
                 >
                   <Box sx={headerFilterControlSx}>
-                    <Box sx={headerFilterSelectSx}>
+                    <Box sx={labelledSelectSx}>
                       <DiscordServerPicker
                         label="Filter"
                         options={selectedDiscoveryServers}

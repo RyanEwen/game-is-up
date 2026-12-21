@@ -312,6 +312,7 @@ export function useDashboardData() {
                   discordAutoPromptPlayIntent:
                     profile.discordAutoPromptPlayIntent,
                   invitesWithoutGame: profile.invitesWithoutGame,
+                  callReminderMinutesBefore: profile.callReminderMinutesBefore,
                 },
               }
             : current,

@@ -68,7 +68,7 @@ const composerSteps: React.ComponentProps<typeof ComposerStepMock>[] = [
     controls: [
       {
         buttons: [
-          { label: 'Start now', style: 'primary' },
+          { label: 'Start now', style: 'secondary' },
           { label: 'In 30m', style: 'secondary' },
           { label: 'In 1h', style: 'secondary' },
           { label: 'In 2h', style: 'secondary' },
@@ -76,6 +76,8 @@ const composerSteps: React.ComponentProps<typeof ComposerStepMock>[] = [
         ],
       },
       { select: 'How long should this stay live?' },
+      { select: 'Remind people 1 hour before' },
+      { select: 'Every Friday' },
       {
         buttons: [
           { label: 'Add title or note', style: 'secondary' },
@@ -477,7 +479,7 @@ export function GettingStartedGuide({
               {
                 label: 'Buttons',
                 detail:
-                  "Answer with I'm interested or Can't make it. Once you're in, you can also say you'll be late, and invite a friend if the creator allows it. Open in App takes you to the call in the app.",
+                  "Answer with I'm interested or Can't make it. Once you're in, you can also say you'll be late, invite a friend if the creator allows it, and pick when you're reminded. Open in App takes you to the call in the app.",
               },
             ]}
           />
@@ -501,6 +503,19 @@ export function GettingStartedGuide({
             new update, never a repeat of the earlier ones. The app&apos;s Play
             tab always has the latest too.
           </Typography>
+          <GuideTip>
+            In on a call that starts later? The <strong>Remind me</strong>{' '}
+            dropdown on your invite, or on the call&apos;s page in the app,
+            picks how long before the start you hear about it. It starts at the
+            host&apos;s choice; set your usual time in the app&apos;s Play
+            settings.
+          </GuideTip>
+          <GuideTip>
+            On a call that repeats? You get a new invite and answer for that one
+            each time, and your reminder starts at the time you picked last.
+            Can&apos;t make it? The next one still asks you, and{' '}
+            <strong>Stop repeat invites</strong> on the invite ends them.
+          </GuideTip>
           <GuideTip>
             Invited to a game that isn&apos;t in your library? It&apos;s marked
             on the cover. Once you say you&apos;re interested, an{' '}
@@ -562,6 +577,22 @@ export function GettingStartedGuide({
             each step. Picking from a step&apos;s list moves you on to the next
             step; <strong>Next</strong> keeps a choice as it is.
           </Typography>
+          <Typography level="body-md">
+            Planning ahead? Once you pick a start time you can have the bot{' '}
+            <strong>remind people</strong> before it starts: it asks anyone who
+            hasn&apos;t answered again, and reminds whoever is in, at your time
+            unless they picked their own. If new people have come to fit the
+            call by then, your summary offers to invite them.
+          </Typography>
+          <GuideTip>
+            Have a regular game night? Set it to <strong>repeat</strong>: every
+            Friday, every 2 weeks, the last day of the month, whatever suits.
+            Everyone is invited again and answers each time, so you always know
+            who is coming. Ending a call only ends that one;{' '}
+            <strong>Stop repeating</strong> ends the lot. It also stops by
+            itself if you leave &quot;Still on?&quot; unanswered twice in a row,
+            or for a full week when it repeats more often than weekly.
+          </GuideTip>
           <GuideTip>
             Want someone who isn&apos;t on Game&apos;s Up! yet? Choose{' '}
             <strong>Specific people</strong> and pick them under{' '}

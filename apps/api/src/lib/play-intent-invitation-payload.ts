@@ -1,5 +1,8 @@
 /** Builds current audience invitation payloads for both organizer and participant delivery. */
-import { NotificationType } from '../generated/prisma/client.js'
+import {
+  NotificationResponseChoice,
+  NotificationType,
+} from '../generated/prisma/client.js'
 import {
   buildPlayIntentUpdatesBoxValue,
   loadPlayIntentUpdatesLogEntries,
@@ -17,6 +20,8 @@ import {
   loadPlayIntentPlayersByPlayIntentId,
   loadRecipientMissingGames,
 } from './play-intent-players.js'
+import { loadRecipientSeriesContexts } from './play-intent-series-members.js'
+import { loadRecipientReminderContexts } from './play-intent-personal-reminders.js'
 import type { DeliverableInvitationNotification } from './play-intent-invitation-delivery.js'
 import {
   loadPlayIntentCallCards,
@@ -57,6 +62,9 @@ export async function buildCurrentPlayIntentInvitationPayload(
       ),
       loadPlayIntentCallCards([{ playIntentId, viewerUserId: friendUserId }]),
     ])
+  const series = (
+    await loadRecipientSeriesContexts([{ playIntentId, userId: friendUserId }])
+  ).get(`${playIntentId}:${friendUserId}`)
   const interestedUserLabels = (interested.get(playIntentId) ?? []).map(
     (user) => user.displayName,
   )
@@ -113,6 +121,15 @@ export async function buildCurrentPlayIntentInvitationPayload(
         playIntentId,
         allowParticipantInvites: intent.allowParticipantInvites,
         runningLate: notification.runningLateAt != null,
+        series,
+        reminder:
+          notification.responseChoice === NotificationResponseChoice.JOIN
+            ? (
+                await loadRecipientReminderContexts([
+                  { playIntentId, userId: friendUserId },
+                ])
+              ).get(`${playIntentId}:${friendUserId}`)
+            : null,
         missingGames: recipientMissingGames,
         voiceChannel,
       },
