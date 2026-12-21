@@ -1,37 +1,4 @@
-/**
- * Wording for invites to people not on Game's Up! yet, shared by the composer's save message and
- * its picker.
- */
-import {
-  describePendingCallInviteSkipReason,
-  type PendingCallInviteResult,
-} from '@game-is-up/shared'
-
-/**
- * The sentence added to the save message: how many invites went out to people not on the app,
- * and who was skipped and why. Empty when nobody new was picked.
- */
-export function describePendingInviteResult(
-  result: PendingCallInviteResult,
-): string {
-  const parts: string[] = []
-
-  if (result.sentCount > 0) {
-    parts.push(
-      result.sentCount === 1
-        ? "1 person not on Game's Up! yet was invited by Discord DM."
-        : `${result.sentCount} people not on Game's Up! yet were invited by Discord DM.`,
-    )
-  }
-
-  for (const skip of result.skipped) {
-    parts.push(
-      `${skip.displayName} ${describePendingCallInviteSkipReason(skip.reason)}.`,
-    )
-  }
-
-  return parts.length > 0 ? ` ${parts.join(' ')}` : ''
-}
+/** Helpers for the composer's picker of people who could join a call. */
 
 /** A game name reduced for comparing: lower case, letters and digits only, so marks and spacing do not matter. */
 function normalizeGameName(name: string) {

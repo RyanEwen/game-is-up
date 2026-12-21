@@ -15,7 +15,7 @@ import type { Request } from 'express'
 import { prisma } from './prisma.js'
 import { buildCallLinkHeadTags } from './play-intent-public-card.js'
 import { assertDisposableDatabase } from '../test-utils/disposable-database.js'
-import { upsertCurrentPlayIntent } from './play-intents.js'
+import { savePlayIntentAndDeliver } from '../test-utils/save-play-intent.js'
 import {
   joinCallThroughLink,
   loadCallLinkPreview,
@@ -59,7 +59,7 @@ test('share links: preview, join, refusals, cap and turning off', async () => {
 
     /** Save the host's call to their friend, with the link setting given (or left out). */
     const saveCall = (shareLinkEnabled: boolean | undefined, note = '') =>
-      upsertCurrentPlayIntent(
+      savePlayIntentAndDeliver(
         host.id,
         upsertPlayIntentRequestSchema.parse({
           playIntentId: callId ?? undefined,

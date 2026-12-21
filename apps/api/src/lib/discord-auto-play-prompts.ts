@@ -530,8 +530,8 @@ function buildAcceptedEmbeds(
             name: formatPromptEmbedFieldName('Reach'),
             value:
               deliveredCount > 0
-                ? `${deliveredCount} Discord DM${deliveredCount === 1 ? ' was' : 's were'} delivered right away.`
-                : "No Discord DMs were delivered right away, but the call is live in Game's Up!",
+                ? `${deliveredCount} ${deliveredCount === 1 ? 'person is' : 'people are'} being notified by Discord DM.`
+                : "Nobody is being notified on Discord, but the call is live in Game's Up!",
             inline: false,
           },
         ]),

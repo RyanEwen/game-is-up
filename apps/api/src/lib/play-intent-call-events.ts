@@ -1,7 +1,9 @@
 /**
- * Call events that used to be their own Discord replies (go time, the call
- * changing, the join-the-server step, the host's start-time check-in) and
- * are now lines in each person's update log, shown in the "Updates" list on their live call message.
+ * Call events (go time, the call changing, the join-the-server step and the
+ * host's start-time check-in, which used to be their own Discord replies, and
+ * the host's report on invites to people not on Game's Up! yet). They are
+ * lines in each person's update log, shown in the "Updates" list on their live
+ * call message.
  *
  * Invariants:
  * - An event is a SYSTEM notification row per person, like every other log
@@ -14,6 +16,10 @@
  *   re-sent message's text is what the notification shows.
  */
 
+import {
+  describePendingCallInviteSkipReason,
+  type PendingCallInviteResult,
+} from '@game-is-up/shared'
 import { NotificationType } from '../generated/prisma/client.js'
 import { announcePlayIntentUpdate } from './play-intent-notification-responses.js'
 import { prisma } from './prisma.js'
@@ -29,6 +35,7 @@ export const callChangedCallEventTitle = '✏️ Call changed'
 export const joinServerCallEventTitle = '🎟 Join the server'
 export const checkInCallEventTitle = '⏰ Start time'
 export const checkInConfirmedCallEventTitle = '✅ Still on'
+export const pendingInvitesSentCallEventTitle = '📨 Invites'
 
 /** Titles only these events use (see the module invariants). */
 export const callEventTitles = [
@@ -37,7 +44,36 @@ export const callEventTitles = [
   joinServerCallEventTitle,
   checkInCallEventTitle,
   checkInConfirmedCallEventTitle,
+  pendingInvitesSentCallEventTitle,
 ]
+
+/**
+ * The host's line about invites to people not on Game's Up! yet, sent after the save answered:
+ * how many went out and who was skipped and why.
+ *
+ * @returns The line, or null when the save invited nobody new.
+ */
+export function buildPendingInvitesSentCallEventBody(
+  result: PendingCallInviteResult,
+): string | null {
+  const parts: string[] = []
+
+  if (result.sentCount > 0) {
+    parts.push(
+      result.sentCount === 1
+        ? "Invited 1 person not on Game's Up! yet by Discord DM."
+        : `Invited ${result.sentCount} people not on Game's Up! yet by Discord DM.`,
+    )
+  }
+
+  for (const skip of result.skipped) {
+    parts.push(
+      `${skip.displayName} ${describePendingCallInviteSkipReason(skip.reason)}.`,
+    )
+  }
+
+  return parts.length > 0 ? parts.join(' ') : null
+}
 
 /** The host's start-time check-in, asked by their summary's buttons. */
 export const checkInCallEventBody = "It's start time. Is your call still on?"

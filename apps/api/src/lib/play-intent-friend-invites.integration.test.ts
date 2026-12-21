@@ -11,6 +11,7 @@ import { NotificationType } from '../generated/prisma/client.js'
 import { upsertPlayIntentRequestSchema } from '@game-is-up/shared'
 import { prisma } from './prisma.js'
 import { assertDisposableDatabase } from '../test-utils/disposable-database.js'
+import { savePlayIntentAndDeliver } from '../test-utils/save-play-intent.js'
 import {
   getPlayIntentInvitableFriends,
   inviteFriendToPlayIntent,
@@ -28,7 +29,6 @@ import {
 import { buildCurrentPlayIntentInvitationPayload } from './play-intent-invitation-payload.js'
 import { setTimeout as delay } from 'node:timers/promises'
 import { withPlayIntentInvitationDelivery } from './play-intent-invitation-delivery.js'
-import { upsertCurrentPlayIntent } from './play-intents.js'
 
 test('participant invitation authorization, concurrency, access, and edit persistence', async () => {
   assertDisposableDatabase()
@@ -104,7 +104,7 @@ test('participant invitation authorization, concurrency, access, and edit persis
     await prisma.block.create({
       data: { userId: blocked.id, blockedUserId: participant.id },
     })
-    const created = await upsertCurrentPlayIntent(
+    const created = await savePlayIntentAndDeliver(
       owner.id,
       upsertPlayIntentRequestSchema.parse({
         title: 'Test call',
@@ -449,7 +449,7 @@ test('participant invitation authorization, concurrency, access, and edit persis
       gameIds: [game.id],
       durationMinutes: 60,
     })
-    const editing = upsertCurrentPlayIntent(owner.id, editRequest, {
+    const editing = savePlayIntentAndDeliver(owner.id, editRequest, {
       skipCreatorSummarySync: true,
     })
     // Attach the rejection assertion before releasing the editor.
@@ -493,7 +493,7 @@ test('participant invitation authorization, concurrency, access, and edit persis
       (await buildPlayIntentDetail(friend.id, call.id))?.appliesToViewer,
       true,
     )
-    await upsertCurrentPlayIntent(
+    await savePlayIntentAndDeliver(
       owner.id,
       upsertPlayIntentRequestSchema.parse({
         playIntentId: call.id,
@@ -516,7 +516,7 @@ test('participant invitation authorization, concurrency, access, and edit persis
         ?.allowParticipantInvites,
       false,
     )
-    await upsertCurrentPlayIntent(
+    await savePlayIntentAndDeliver(
       owner.id,
       upsertPlayIntentRequestSchema.parse({
         playIntentId: call.id,

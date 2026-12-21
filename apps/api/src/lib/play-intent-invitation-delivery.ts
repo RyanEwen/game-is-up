@@ -9,11 +9,18 @@ import {
 import { refreshTrackedPlayIntentNotificationDirectMessages } from './play-intent-notification-responses.js'
 import { logger } from './logger.js'
 
+/**
+ * How many invitations the whole API delivers at once. Each holds one lock connection for as long
+ * as its Discord calls take, and a save sends this many of its DMs side by side
+ * (`play-intent-save-delivery.ts`). Kept small for Discord's DM rate limits.
+ */
+export const maximumConcurrentInvitationDeliveries = 3
+
 // Lock ownership uses a separate, bounded session pool. Waiters never occupy the
 // application query pool, and ownership cannot expire while Discord is still working.
 const deliveryLockPool = new Pool({
   connectionString: env.DATABASE_URL,
-  max: 1,
+  max: maximumConcurrentInvitationDeliveries,
   allowExitOnIdle: true,
   application_name: 'game-is-up-invitation-delivery',
 })

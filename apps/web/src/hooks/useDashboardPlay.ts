@@ -67,7 +67,6 @@ import type {
 import { useNow } from './useNow'
 import { usePendingCallInviteSelection } from './usePendingCallInviteSelection'
 import type { ServerMemberPickerState } from '../components/dashboard/PlayIntentServerMemberPicker'
-import { describePendingInviteResult } from '../lib/pendingCallInvites'
 import {
   buildPlayIntentTimingPayload,
   getLiveCallStart,
@@ -1023,31 +1022,30 @@ export function useDashboardPlay({
       const isScheduledIntent =
         new Date(parsedResponse.activeIntent.windowStartsAt).getTime() >
         Date.now() + 60 * 1000
-      const successMessage = isScheduledIntent
-        ? parsedResponse.notifiedFriendCount > 0
-          ? `${isEditingIntent ? 'Your call to play was updated and is scheduled.' : 'Your call to play is scheduled.'} ${parsedResponse.notifiedFriendCount} ${parsedResponse.notifiedFriendCount === 1 ? 'person with a matching game was' : 'people with matching games were'} notified.`
-          : isEditingIntent
-            ? 'Your call to play was updated and is scheduled. No Discord DMs were delivered yet.'
-            : 'Your call to play is scheduled. No Discord DMs were delivered yet.'
-        : parsedResponse.notifiedFriendCount > 0
-          ? `${isEditingIntent ? 'Your call to play was updated and is live.' : 'Your call to play is live.'} ${parsedResponse.notifiedFriendCount} ${parsedResponse.notifiedFriendCount === 1 ? 'person with a matching game was' : 'people with matching games were'} notified.`
-          : isEditingIntent
-            ? 'Your call to play was updated and is live. No Discord DMs were delivered yet.'
-            : 'Your call to play is live. No Discord DMs were delivered yet.'
+      // DMs go out after the save answers, so this counts the people being notified. How invites
+      // to people not on Game's Up! yet went reaches the host as a line in the call's updates.
+      const statusMessage = isScheduledIntent
+        ? isEditingIntent
+          ? 'Your call to play was updated and is scheduled.'
+          : 'Your call to play is scheduled.'
+        : isEditingIntent
+          ? 'Your call to play was updated and is live.'
+          : 'Your call to play is live.'
+      const notifiedCount = parsedResponse.notifiedFriendCount
+      const notifiedMessage =
+        notifiedCount === 0
+          ? 'Nobody is being notified on Discord.'
+          : notifiedCount === 1
+            ? '1 person with a matching game is being notified.'
+            : `${notifiedCount} people with matching games are being notified.`
       const discordSpaceMessage = parsedResponse.activeIntent.discordSpace
         ? ' A temporary Discord channel request was saved for this call to play.'
         : ''
-      const pendingInviteMessage = describePendingInviteResult(
-        parsedResponse.pendingInvites,
-      )
       setComposerPlayIntent(null)
       setIsPlayIntentComposerOpen(false)
       setPlayIntentNotice({
-        tone:
-          parsedResponse.pendingInvites.skipped.length > 0
-            ? 'warning'
-            : 'success',
-        message: `${successMessage}${discordSpaceMessage}${pendingInviteMessage}`,
+        tone: 'success',
+        message: `${statusMessage} ${notifiedMessage}${discordSpaceMessage}`,
       })
       void refreshAfterChange()
     } catch (error) {

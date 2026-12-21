@@ -55,7 +55,7 @@ export const pendingCallInviteSkipSchema = z.object({
 
 export type PendingCallInviteSkip = z.infer<typeof pendingCallInviteSkipSchema>
 
-/** What happened to the picked people who are not on Game's Up! yet when a call was saved. */
+/** What happened to the picked people who are not on Game's Up! yet once a saved call's invites went out. */
 export const pendingCallInviteResultSchema = z.object({
   sentCount: z.number().int().nonnegative(),
   skipped: z.array(pendingCallInviteSkipSchema),

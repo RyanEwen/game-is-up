@@ -53,12 +53,10 @@ import {
   type DiscordCtpComposerDraft,
 } from '../generated/prisma/client.js'
 import {
-  describePendingCallInviteSkipReason,
   maximumPendingCallInviteCount,
   maximumPlayIntentGameSelectionCount,
   maximumPlayIntentNoteLength,
   normalizePlayIntentNote,
-  type PendingCallInviteResult,
   type PlayIntentNotifyScope,
 } from '@game-is-up/shared'
 import { getDiscordBotRest } from './discord-bot-runtime.js'
@@ -1412,27 +1410,11 @@ function buildClosedView(
  * answers, in the creator's timezone) when it renders, otherwise the text
  * summary with cover art.
  */
-/** Lines for the sender about invites to people not on Game's Up! yet. */
-function describePendingInvitesForSender(result: PendingCallInviteResult) {
-  return [
-    ...(result.sentCount > 0
-      ? [
-          `${result.sentCount} ${result.sentCount === 1 ? 'person' : 'people'} not on Game's Up! yet got a DM invite.`,
-        ]
-      : []),
-    ...result.skipped.map(
-      (skip) =>
-        `${skip.displayName} ${describePendingCallInviteSkipReason(skip.reason)}.`,
-    ),
-  ]
-}
-
 async function buildPostedView(
   draft: DiscordCtpComposerDraft,
   user: ComposerUser,
   notifiedFriendCount: number,
   playIntentId: string | null,
-  pendingInvites: PendingCallInviteResult = { sentCount: 0, skipped: [] },
 ): Promise<ComposerView> {
   // The call is already posted: a failed card load must not turn the
   // confirmation into an error, so it falls back to the text summary.
@@ -1468,10 +1450,9 @@ async function buildPostedView(
         blocks: [
           {
             kind: 'text',
-            text: [
-              `${notifiedFriendCount} ${notifiedFriendCount === 1 ? 'person was' : 'people were'} notified. Responses show up in the app and in your Game's Up! DMs.`,
-              ...describePendingInvitesForSender(pendingInvites),
-            ].join('\n'),
+            // DMs go out after posting; how invites to people not on Game's Up! yet went
+            // arrives as a line in the call's updates.
+            text: `${notifiedFriendCount} ${notifiedFriendCount === 1 ? 'person is' : 'people are'} being notified. Responses show up in the app and in your Game's Up! DMs.`,
           },
           { kind: 'divider' },
           ...summaryBlocks,
@@ -2432,7 +2413,8 @@ async function postDraft(
           durationMinutes: draft.durationMinutes,
           notifyScope: draft.notifyScope,
           createdPlayIntentId: response.activeIntent.id,
-          statusDetail: `${response.notifiedFriendCount} Discord DMs delivered from this Discord-created call to play.`,
+          // Starts with "<count> Discord DM", which `parseDeliveredPromptCount` reads back.
+          statusDetail: `${response.notifiedFriendCount} Discord DMs going out from this Discord-created call to play.`,
         },
       })
       if (autoPrompt.discordDmChannelId && autoPrompt.discordDmMessageId) {
@@ -2464,7 +2446,6 @@ async function postDraft(
         user,
         response.notifiedFriendCount,
         response.activeIntent?.id ?? null,
-        response.pendingInvites,
       ),
     )
   } catch (error) {

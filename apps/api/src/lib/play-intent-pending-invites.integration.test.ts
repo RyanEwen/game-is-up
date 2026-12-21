@@ -11,10 +11,14 @@ import test from 'node:test'
 import { upsertPlayIntentRequestSchema } from '@game-is-up/shared'
 import { prisma } from './prisma.js'
 import { assertDisposableDatabase } from '../test-utils/disposable-database.js'
+import { savePlayIntentAndDeliver } from '../test-utils/save-play-intent.js'
 import { upsertCurrentPlayIntent } from './play-intents.js'
 import { respondToPlayIntentFromWeb } from './play-intent-notification-responses.js'
 import { buildPlayIntentDetail } from './play-intent-detail.js'
-import { callChangedCallEventTitle } from './play-intent-call-events.js'
+import {
+  callChangedCallEventTitle,
+  pendingInvitesSentCallEventTitle,
+} from './play-intent-call-events.js'
 import {
   convertPendingCallInvitesForUser,
   senderDailyLimit,
@@ -37,6 +41,7 @@ test('pending invites: screening, limits, conversion, opt-outs and cleanup', asy
   const dee = discordId(5) // already on Game's Up!
   const eve = discordId(6) // not on any shared server
   const fay = discordId(7)
+  const gus = discordId(8) // added and removed by two quick saves
 
   const [host, appMember] = await Promise.all(
     ['host', 'app-member'].map((name) =>
@@ -71,9 +76,10 @@ test('pending invites: screening, limits, conversion, opt-outs and cleanup', asy
     })
     await prisma.discordInviteOptOut.create({ data: { discordUserId: cy } })
     setNetworkServerMembersForTests(
-      [ana, ben, cy, dee, fay].map((id, index) => ({
+      [ana, ben, cy, dee, fay, gus].map((id, index) => ({
         discordUserId: id,
-        displayName: ['Ana', 'Ben', 'Cy', 'Dee', 'Fay'][index] ?? 'Someone',
+        displayName:
+          ['Ana', 'Ben', 'Cy', 'Dee', 'Fay', 'Gus'][index] ?? 'Someone',
         username: `user${index}`,
         avatarUrl: null,
       })),
@@ -89,7 +95,7 @@ test('pending invites: screening, limits, conversion, opt-outs and cleanup', asy
       note?: string
       startInMinutes?: number
     }) =>
-      upsertCurrentPlayIntent(
+      savePlayIntentAndDeliver(
         host.id,
         upsertPlayIntentRequestSchema.parse({
           playIntentId: options.playIntentId,
@@ -127,11 +133,28 @@ test('pending invites: screening, limits, conversion, opt-outs and cleanup', asy
         [eve]: 'not-on-shared-server',
       },
     )
+    // The save answers before they are invited, so its answer lists nobody yet; the call does once
+    // the delivery has run.
+    assert.deepEqual(created.activeIntent.pendingInvitees, [])
     assert.deepEqual(
-      created.activeIntent.pendingInvitees.map(
+      (await buildPlayIntentDetail(host.id, callId))?.pendingInvitees.map(
         (invitee) => invitee.discordUserId,
       ),
       [ana, ben],
+    )
+    // The host hears how it went as one line in the call's updates.
+    const hostReports = await prisma.notification.findMany({
+      where: {
+        playIntentId: callId,
+        userId: host.id,
+        title: pendingInvitesSentCallEventTitle,
+      },
+      select: { body: true },
+    })
+    assert.equal(hostReports.length, 1)
+    assert.match(
+      hostReports[0]?.body ?? '',
+      /^Invited 2 people not on Game's Up! yet by Discord DM\. .+ is not accepting invites\./,
     )
     assert.equal(
       await prisma.discordCallInviteSend.count({
@@ -159,6 +182,39 @@ test('pending invites: screening, limits, conversion, opt-outs and cleanup', asy
         })
       ).map((event) => event.title),
       [callChangedCallEventTitle, callChangedCallEventTitle],
+    )
+
+    // Two quick saves: the second takes Gus off before the first's delivery has run. Deliveries of
+    // one call run in order, so the first never invites him after the second withdrew him.
+    const addsGus = await upsertCurrentPlayIntent(
+      host.id,
+      upsertPlayIntentRequestSchema.parse({
+        playIntentId: callId,
+        title: 'Pending invite test',
+        selectionMode: 'subset',
+        notifyScope: 'specific-friends',
+        targetDiscordUserIds: [ana, ben, gus],
+        gameIds: [game.id],
+        note: 'Changed plans',
+        startAt: new Date(baseTime + 10 * 60000).toISOString(),
+        durationMinutes: 60,
+      }),
+      { skipCreatorSummarySync: true },
+    )
+    await saveCall({
+      playIntentId: callId,
+      targetDiscordUserIds: [ana, ben],
+      note: 'Changed plans',
+    })
+    await addsGus.delivery
+    assert.deepEqual(
+      (
+        await prisma.playIntentPendingInvite.findMany({
+          where: { playIntentId: callId },
+          orderBy: { discordUserId: 'asc' },
+        })
+      ).map((invite) => invite.discordUserId),
+      [ana, ben],
     )
 
     // The host takes Ben off; Ana stays and nothing new is sent.
@@ -238,7 +294,7 @@ test('pending invites: screening, limits, conversion, opt-outs and cleanup', asy
       anaDetail?.targetedFriends.map((person) => person.id),
       [anaUser.id],
     )
-    await upsertCurrentPlayIntent(
+    await savePlayIntentAndDeliver(
       host.id,
       upsertPlayIntentRequestSchema.parse({
         playIntentId: callId,

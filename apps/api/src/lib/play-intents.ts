@@ -7,19 +7,19 @@
  * rule for a single creator, validates the audience scope rules that
  * `upsertPlayIntentRequestSchema` cannot express alone, and decides which
  * downstream notifications must replace versus edit-in-place based on the
- * shared `resolvePlayIntentUpdatedFields` helper.
+ * shared `resolvePlayIntentUpdatedFields` helper. A save answers once the
+ * call is stored; its Discord delivery runs behind it
+ * (`play-intent-save-delivery.ts`).
  */
-import { buildCurrentPlayIntentInvitationPayload } from './play-intent-invitation-payload.js'
+import {
+  countReachableInvitees,
+  startPlayIntentSaveDelivery,
+  type PlayIntentSaveDeliveryOutcome,
+} from './play-intent-save-delivery.js'
 import {
   loadPlayIntentCallCards,
   playIntentCallCardKey,
 } from './play-intent-call-card.js'
-import { withPlayIntentInvitationDelivery } from './play-intent-invitation-delivery.js'
-import {
-  buildCallChangedCallEventBody,
-  callChangedCallEventTitle,
-  recordCallEvent,
-} from './play-intent-call-events.js'
 import type {
   ActivePlayIntent,
   PlayIntentNotifyScope,
@@ -58,10 +58,7 @@ import {
   FriendsListValidationError,
   getFriendsListAudienceUserIds,
 } from './friends-lists.js'
-import {
-  editDiscordDirectMessage,
-  sendDiscordDirectMessages,
-} from './discord-bot-runtime.js'
+import { sendDiscordDirectMessages } from './discord-bot-runtime.js'
 import { deletePlayIntentDirectMessages } from './discord-dm-cleanup.js'
 import { toClientGameCoverUrl, toClientAvatarUrl } from './game-media.js'
 import {
@@ -75,7 +72,6 @@ import {
 } from './play-intent-serializers.js'
 import {
   buildPlayIntentNotificationPromptPreview,
-  formatPlayIntentUpdatedFieldChange,
   deleteCreatorResponseSystemNotifications,
   buildGoTimeReminderCopy,
   expirePendingPlayIntentNotifications,
@@ -96,11 +92,7 @@ import { prisma } from './prisma.js'
 import { buildPlayIntentVoiceChannelContext } from './play-intent-voice-channel.js'
 import { createShareToken } from './play-intent-share-links.js'
 import { buildClientCallLinkUrl } from './play-intent-urls.js'
-import {
-  loadPendingInviteesByPlayIntentId,
-  recordPendingInviteCallEvent,
-  syncPlayIntentPendingInvites,
-} from './play-intent-pending-invites.js'
+import { loadPendingInviteesByPlayIntentId } from './play-intent-pending-invites.js'
 import {
   formatPlayIntentDurationLabel,
   formatPlayIntentTimeLabel,
@@ -1805,13 +1797,31 @@ export async function deletePlayIntentWithAdminCleanup(playIntentId: string) {
   publishPlayIntentInvalidation()
 }
 
+/**
+ * A saved call as the save answers, plus its Discord delivery, which is still running. Routes send
+ * the response part only (the shared schema drops `delivery`); tests await `delivery` to see what
+ * went out.
+ */
+export type SavedPlayIntent = UpsertPlayIntentResponse & {
+  delivery: Promise<PlayIntentSaveDeliveryOutcome>
+}
+
+/**
+ * Create or edit the host's call to play and answer as soon as it is stored. The DMs to everyone
+ * it reaches, the invites to people not on Game's Up! yet and the host's summary are sent in the
+ * background (`startPlayIntentSaveDelivery`), so `notifiedFriendCount` is the people being
+ * messaged. How the invites to people not on Game's Up! yet went reaches the host as a line in the
+ * call's updates (and `delivery` resolves to it).
+ *
+ * @throws PlayIntentValidationError when the request breaks a rule the schema cannot check.
+ */
 export async function upsertCurrentPlayIntent(
   userId: string,
   payload: UpsertPlayIntentRequest,
   options: {
     skipCreatorSummarySync?: boolean
   } = {},
-): Promise<UpsertPlayIntentResponse> {
+): Promise<SavedPlayIntent> {
   const [sender, outgoingFriends, libraryEntries] = await Promise.all([
     prisma.user.findUnique({
       where: {
@@ -2706,12 +2716,6 @@ export async function upsertCurrentPlayIntent(
     })
   }
 
-  const outboundRecipientUserIds = [
-    ...new Set(
-      outboundNotifications.map((notification) => notification.userId),
-    ),
-  ]
-
   if (payload.createDiscordSpace && activeIntentId) {
     await provisionPlayIntentDiscordSpaceByPlayIntentId(activeIntentId)
 
@@ -2762,199 +2766,46 @@ export async function upsertCurrentPlayIntent(
     })
   }
 
-  let deliveredNotificationCount = 0
-
-  if (outboundNotifications.length > 0) {
-    const recipientIdentities = await prisma.userIdentity.findMany({
-      where: {
-        provider: AuthProvider.DISCORD,
-        userId: { in: outboundRecipientUserIds },
-      },
-      select: { userId: true, providerUserId: true },
-    })
-    const discordUserIdByUserId = new Map(
-      recipientIdentities.map((identity) => [
-        identity.userId,
-        identity.providerUserId,
-      ]),
-    )
-    const directMessageTargets = outboundNotifications.map((notification) => ({
-      ...notification,
-      notificationId: notification.id,
-      discordUserId: discordUserIdByUserId.get(notification.userId) ?? null,
-    }))
-
-    const callChangedEvents: Array<{
-      userId: string
-      discordUserId: string | null
-      body: string
-    }> = []
-
-    for (const preparedTarget of directMessageTargets) {
-      await withPlayIntentInvitationDelivery(
-        preparedTarget.notificationId,
-        async (notification, signal) => {
-          const currentPayload =
-            await buildCurrentPlayIntentInvitationPayload(notification)
-          const target = {
-            ...preparedTarget,
-            ...currentPayload,
-            discordDmChannelId: notification.discordDmChannelId,
-            discordDmMessageId: notification.discordDmMessageId,
-          }
-          const callUnchanged =
-            notification.playIntent?.windowStartsAt.getTime() ===
-              startsAt.getTime() &&
-            notification.playIntent.windowEndsAt.getTime() ===
-              endsAt.getTime() &&
-            notification.playIntent.note === note
-          const shouldSendUpdateReply =
-            target.sendUpdateReply &&
-            callUnchanged &&
-            (!target.requiresFreshResponse ||
-              notification.responseChoice == null)
-          // The change becomes a line in their update log (announced after
-          // this loop), not a reply under the invite.
-          const changeEventBody = shouldSendUpdateReply
-            ? buildCallChangedCallEventBody(
-                notification.playIntent?.user.displayName ?? 'The host',
-                updatedFields.map(formatPlayIntentUpdatedFieldChange),
-                Boolean(target.requiresFreshResponse),
-              )
-            : null
-
-          signal.throwIfAborted()
-          if (target.discordDmChannelId && target.discordDmMessageId) {
-            const editResult = await editDiscordDirectMessage({
-              channelId: target.discordDmChannelId,
-              messageId: target.discordDmMessageId,
-              content: target.content,
-              embeds: target.embeds,
-              components: target.components,
-              callCard: target.callCard,
-            })
-
-            if (editResult.status === 'edited') {
-              deliveredNotificationCount += 1
-
-              if (changeEventBody && !signal.aborted) {
-                callChangedEvents.push({
-                  userId: target.userId,
-                  discordUserId: target.discordUserId,
-                  body: changeEventBody,
-                })
-              }
-
-              return
-            }
-          }
-
-          if (!target.discordUserId) {
-            return
-          }
-
-          signal.throwIfAborted()
-          const [dmResult] = await sendDiscordDirectMessages([
-            {
-              discordUserId: target.discordUserId,
-              content: target.content,
-              embeds: target.embeds,
-              components: target.components,
-              callCard: target.callCard,
-            },
-          ])
-
-          if (!dmResult || dmResult.status !== 'sent') {
-            return
-          }
-
-          if (!dmResult.emulated) {
-            deliveredNotificationCount += 1
-
-            await prisma.notification.update({
-              where: {
-                id: target.notificationId,
-              },
-              data: {
-                deliveredAt: new Date(),
-                discordDmChannelId: dmResult.channelId,
-                discordDmMessageId: dmResult.messageId,
-              },
-            })
-
-            // A freshly sent invite is its own push, and its picture says
-            // what changed, so no separate change line is announced.
-          }
-        },
-      )
-    }
-
-    if (activeIntentId && callChangedEvents.length > 0) {
-      const bodyByUserId = new Map(
-        callChangedEvents.map((event) => [event.userId, event.body]),
-      )
-
-      await recordCallEvent({
-        playIntentId: activeIntentId,
-        triggeredByUserId: userId,
-        recipients: callChangedEvents,
-        title: callChangedCallEventTitle,
-        bodyFor: (recipient) => bodyByUserId.get(recipient.userId) ?? '',
-      })
-    }
-  }
-
-  // People already invited who are not on Game's Up! yet get the change as an Updates line, like
-  // members. Recorded before the sync below, so only people invited before this edit get it.
-  if (activeIntentId && existingIntent && updatedFields.length > 0) {
-    await recordPendingInviteCallEvent({
-      playIntentId: activeIntentId,
-      title: callChangedCallEventTitle,
-      body: buildCallChangedCallEventBody(
-        sender.displayName,
-        updatedFields.map(formatPlayIntentUpdatedFieldChange),
-        false,
-      ),
-    })
-  }
-
-  // People not on Game's Up! yet: invite the new ones, withdraw the removed ones and refresh the
-  // rest. After the ordinary invites, so the cards they get already list everyone.
-  const pendingInvites = activeIntentId
-    ? await syncPlayIntentPendingInvites({
-        playIntentId: activeIntentId,
-        senderUserId: userId,
-        targetDiscordUserIds: payload.targetDiscordUserIds,
-        isSpecificPeopleCall: payload.notifyScope === 'specific-friends',
-      })
-    : { sentCount: 0, skipped: [] }
-
-  if (activeIntentId && !options.skipCreatorSummarySync) {
-    await syncCreatorPlayIntentSummaryMessages([activeIntentId])
-  }
-
-  if (!activeIntent) {
+  if (!activeIntent || !activeIntentId) {
     throw new PlayIntentValidationError(
       'Unable to save your call to play right now.',
     )
   }
 
-  if (activeIntentId) {
-    const pendingInvitees = await loadPendingInviteesByPlayIntentId([
-      activeIntentId,
-    ])
-    activeIntent = {
-      ...activeIntent,
-      pendingInvitees: pendingInvitees.get(activeIntentId) ?? [],
-    }
+  // The DMs, the invites to people not on Game's Up! yet and the host's summary go out after the
+  // save answers (`play-intent-save-delivery.ts`), so the host reports the people being messaged
+  // rather than the DMs that arrived.
+  const notifiedFriendCount = await countReachableInvitees(
+    outboundNotifications,
+  )
+  const delivery = startPlayIntentSaveDelivery({
+    playIntentId: activeIntentId,
+    hostUserId: userId,
+    hostDisplayName: sender.displayName,
+    invites: outboundNotifications,
+    saved: { startsAt, endsAt, note },
+    updatedFields,
+    isEdit: Boolean(existingIntent),
+    targetDiscordUserIds: payload.targetDiscordUserIds,
+    isSpecificPeopleCall: payload.notifyScope === 'specific-friends',
+    syncCreatorSummary: !options.skipCreatorSummarySync,
+  })
+
+  // Newly picked people not on Game's Up! yet join this list once the delivery has invited them.
+  const pendingInvitees = await loadPendingInviteesByPlayIntentId([
+    activeIntentId,
+  ])
+  activeIntent = {
+    ...activeIntent,
+    pendingInvitees: pendingInvitees.get(activeIntentId) ?? [],
   }
 
   publishPlayIntentInvalidation()
 
   return {
     activeIntent,
-    notifiedFriendCount: deliveredNotificationCount,
-    pendingInvites,
+    notifiedFriendCount,
+    delivery,
   }
 }
 

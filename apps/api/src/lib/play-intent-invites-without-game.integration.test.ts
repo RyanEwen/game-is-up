@@ -17,10 +17,8 @@ import {
 import { upsertPlayIntentRequestSchema } from '@game-is-up/shared'
 import { prisma } from './prisma.js'
 import { assertDisposableDatabase } from '../test-utils/disposable-database.js'
-import {
-  getEligiblePlayIntentRecipientUserIds,
-  upsertCurrentPlayIntent,
-} from './play-intents.js'
+import { savePlayIntentAndDeliver } from '../test-utils/save-play-intent.js'
+import { getEligiblePlayIntentRecipientUserIds } from './play-intents.js'
 import { handleGameInviteAddSubmit } from './discord-game-invite-adds.js'
 import { addGameInviteOptOut } from './game-invite-opt-outs.js'
 import { buildPlayIntentFeed } from './play-intent-feed.js'
@@ -175,7 +173,7 @@ test('a call to a picked friend without the game invites them, applies to them, 
     })
     assert.equal(await addGameInviteOptOut(optedOut.id, game.id), true)
 
-    const created = await upsertCurrentPlayIntent(
+    const created = await savePlayIntentAndDeliver(
       creator.id,
       upsertPlayIntentRequestSchema.parse({
         title: 'No-game call',

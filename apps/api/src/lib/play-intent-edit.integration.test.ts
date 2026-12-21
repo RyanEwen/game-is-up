@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { upsertPlayIntentRequestSchema } from '@game-is-up/shared'
 import { assertDisposableDatabase } from '../test-utils/disposable-database.js'
-import { upsertCurrentPlayIntent } from './play-intents.js'
+import { savePlayIntentAndDeliver } from '../test-utils/save-play-intent.js'
 import { prisma } from './prisma.js'
 
 const minuteMs = 60 * 1000
@@ -54,7 +54,7 @@ test('adding people to a live call keeps its times and answers', async () => {
       timing: { durationMinutes?: number },
       playIntentId?: string,
     ) =>
-      upsertCurrentPlayIntent(
+      savePlayIntentAndDeliver(
         host.id,
         upsertPlayIntentRequestSchema.parse({
           playIntentId,

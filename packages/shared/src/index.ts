@@ -22,7 +22,6 @@ import {
   discordUserIdSchema,
   maximumPendingCallInviteCount,
   pendingCallInviteeSchema,
-  pendingCallInviteResultSchema,
 } from './pending-call-invites.js'
 import { runningLateMinutesSchema } from './running-late.js'
 import { maximumPlayIntentNoteLength } from './play-intent-note.js'
@@ -740,12 +739,12 @@ export const upsertPlayIntentRequestSchema = z
 
 export const upsertPlayIntentResponseSchema = z.object({
   activeIntent: activePlayIntentSchema,
+  /**
+   * People the call reaches who have Discord linked. Their DMs go out after the save answers, so
+   * this counts the people being notified, not DMs that arrived. How invites to people not on
+   * Game's Up! yet went reaches the host later, as a line in the call's updates.
+   */
   notifiedFriendCount: z.number().int().nonnegative(),
-  /** Invites to people not on Game's Up! yet: how many went out and who was skipped, and why. */
-  pendingInvites: pendingCallInviteResultSchema.default({
-    sentCount: 0,
-    skipped: [],
-  }),
 })
 
 // ---------------------------------------------------------------------------
