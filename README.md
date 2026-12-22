@@ -16,8 +16,8 @@ Game's Up! is for groups of friends who play together and organise it on Discord
 
 <p align="center">
   <img src="store-assets/readme/00-discover-dark.png" alt="Discover tab in the dark theme: the trending row and matching game cards for Deep Rock Galactic, Sea of Thieves, Helldivers 2 and Monster Hunter Wilds, each with the sample players who share it." width="720">
-  <img src="store-assets/readme/01-play-dark.png" alt="Play tab in the dark theme: two scheduled calls to play from sample players, with their audience and how many people are interested." width="720">
-  <img src="store-assets/readme/02-library-dark.png" alt="Library tab in the dark theme: suggestions from activity and game cards for Deep Rock Galactic, Destiny 2, Helldivers 2 and Monster Hunter Wilds with interest and platform labels." width="720">
+  <img src="store-assets/readme/01-play-dark.png" alt="Play tab in the dark theme: scheduled calls to play from sample players, one of them weekly, each with its start time, audience and how many people are interested." width="720">
+  <img src="store-assets/readme/02-library-dark.png" alt="Library tab in the dark theme: suggestions from activity and game cards for Deep Rock Galactic, Destiny 2, Helldivers 2, Monster Hunter Wilds and Sea of Thieves with interest and platform labels." width="720">
 </p>
 
 ## Features
