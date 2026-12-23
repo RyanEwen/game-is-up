@@ -754,8 +754,8 @@ export function PlayIntentDetailView() {
           ) : (
             <Typography level="body-sm">
               Turn on &quot;Anyone with the link can join&quot; by editing the
-              call to get a link, or post it in a Discord channel, which turns
-              the link on.
+              call to get a link, or share it in a server, which turns the link
+              on.
             </Typography>
           )}
           <Button
@@ -764,7 +764,7 @@ export function PlayIntentDetailView() {
             onClick={() => setIsChannelPostOpen(true)}
             sx={{ alignSelf: { xs: 'stretch', sm: 'flex-start' } }}
           >
-            Post in a Discord channel
+            Share in a server
           </Button>
           <PostCallToChannelDialog
             playIntentId={intent.id}

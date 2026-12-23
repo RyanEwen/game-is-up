@@ -91,8 +91,13 @@ test("the host's summary offers newcomers, and stops the series apart from the c
     newcomerCount: 2,
   })
   assert.ok(repeating.includes('Invite 2 new people'))
-  assert.ok(repeating.includes('End just this call'))
-  assert.ok(repeating.includes('Stop repeating'))
+  // Stopping the series sits beside ending the call, ahead of the sharing buttons.
+  assert.deepEqual(repeating.slice(repeating.indexOf('End just this call')), [
+    'End just this call',
+    'Stop repeating',
+    'Share in a server',
+    'Open in App',
+  ])
 
   const once = buildLabels({
     series: { id: 'series-1', stoppedAt: currentTime },

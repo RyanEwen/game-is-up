@@ -1,5 +1,5 @@
 /**
- * "Post in a channel" for a call's host: pick one of their network servers, then a channel where
+ * "Share in a server" for a call's host: pick one of their network servers, then a channel where
  * both they and the bot can post, and the bot posts the call there with answer buttons that join
  * through its share link. The dialog says plainly that the post is public and that posting turns the link on.
  * Options are loaded each time it opens, since channel permissions change.
@@ -110,7 +110,7 @@ export function PostCallToChannelDialog({
       width="460px"
     >
       <Stack spacing={2}>
-        <DialogTitle>Post in a channel</DialogTitle>
+        <DialogTitle>Share in a server</DialogTitle>
         <Typography level="body-sm">
           The bot posts this call with I&apos;m in, I&apos;ll be late and
           Can&apos;t make it buttons. It&apos;s public: everyone who can see the

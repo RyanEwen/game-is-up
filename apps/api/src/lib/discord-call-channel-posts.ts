@@ -1,5 +1,5 @@
 /**
- * The Discord side of "Post in a channel", from the host's summary DM. The button opens a private
+ * The Discord side of "Share in a server", from the host's summary DM. The button opens a private
  * dropdown of the channels the host can post the call into (the same list the app shows,
  * `listChannelPostOptions`); picking one posts it. Discord's own channel picker cannot list
  * server channels inside a DM, so the bot builds the list, at most 25 entries (a dropdown's
@@ -35,7 +35,7 @@ import { prisma } from './prisma.js'
 /** A dropdown holds at most 25 options. */
 const maximumChannelOptions = 25
 
-/** Whether this interaction belongs to "Post in a channel". */
+/** Whether this interaction belongs to "Share in a server". */
 export function isCallChannelPostCustomId(customId: string) {
   return customId.startsWith(callChannelPostPrefix)
 }
@@ -163,7 +163,7 @@ export async function handleCallChannelPostInteraction(
       buildCardMessage([
         {
           accentColor: cardAccentColors.brand,
-          title: 'Post in a channel',
+          title: 'Share in a server',
           blocks: [
             {
               kind: 'text',

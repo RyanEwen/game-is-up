@@ -1,5 +1,5 @@
 /**
- * "Post in a channel": a host posts their call into a Discord channel, from the call's page or
+ * "Share in a server": a host posts their call into a Discord channel, from the call's page or
  * from their summary DM. The post shows the call's card without player names
  * (`play-intent-public-card.ts`) and answer buttons (I'm in, I'll be late, Can't make it) that
  * join the presser through the call's share link, or answer their invite if they already have

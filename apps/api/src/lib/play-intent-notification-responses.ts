@@ -651,29 +651,36 @@ async function deliverScheduledGoTimeAudienceNotifications(options: {
   })
 }
 
-/** Ends the call. On a repeating call it says that only this one ends, not the series. */
-function buildCreatorSummaryEndButton(
+/**
+ * The buttons that end things, kept side by side: "End call to play", or on a repeating call
+ * "End just this call" followed by "Stop repeating", which ends the series.
+ *
+ * @param seriesId The call's series while it repeats, otherwise null.
+ */
+function buildCreatorSummaryEndButtons(
   playIntentId: string,
-  isRepeating: boolean,
+  seriesId: string | null,
 ) {
-  return new ButtonBuilder()
+  const endButton = new ButtonBuilder()
     .setCustomId(`${creatorPlayIntentSummaryPrefix}:${playIntentId}:end`)
-    .setLabel(isRepeating ? 'End just this call' : 'End call to play')
+    .setLabel(seriesId ? 'End just this call' : 'End call to play')
     .setStyle(ButtonStyle.Danger)
+
+  return seriesId ? [endButton, buildStopSeriesButton(seriesId)] : [endButton]
 }
 
 function buildCreatorSummaryActionRow(
   playIntentId: string,
-  isRepeating: boolean,
+  seriesId: string | null,
 ) {
   return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
-    buildCreatorSummaryEndButton(playIntentId, isRepeating),
+    ...buildCreatorSummaryEndButtons(playIntentId, seriesId),
   )
 }
 
 function buildCreatorSummaryScheduledActionRow(
   playIntentId: string,
-  isRepeating: boolean,
+  seriesId: string | null,
 ) {
   return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new ButtonBuilder()
@@ -682,7 +689,7 @@ function buildCreatorSummaryScheduledActionRow(
       )
       .setLabel('Start now')
       .setStyle(ButtonStyle.Primary),
-    buildCreatorSummaryEndButton(playIntentId, isRepeating),
+    ...buildCreatorSummaryEndButtons(playIntentId, seriesId),
   )
 }
 
@@ -2100,7 +2107,7 @@ function buildCreatorPlayIntentSummaryComponents(
     options.discordSpace,
     isActive ? (options.voiceChannelId ?? null) : null,
   )
-  const isRepeating = Boolean(options.seriesId)
+  const seriesId = options.seriesId ?? null
 
   if (isActive && options.pendingCheckInId) {
     return appendOpenInAppButton(
@@ -2120,8 +2127,8 @@ function buildCreatorPlayIntentSummaryComponents(
         : []),
       isActive
         ? isScheduled
-          ? buildCreatorSummaryScheduledActionRow(playIntentId, isRepeating)
-          : buildCreatorSummaryActionRow(playIntentId, isRepeating)
+          ? buildCreatorSummaryScheduledActionRow(playIntentId, seriesId)
+          : buildCreatorSummaryActionRow(playIntentId, seriesId)
         : (() => {
             const row = buildCreatorSummaryCleanupRow(playIntentId)
 
@@ -2136,13 +2143,7 @@ function buildCreatorPlayIntentSummaryComponents(
       ...channelRows,
       // Sharing: post the call in a channel, and the share link while it is on.
       ...(isActive
-        ? [
-            buildCallSharingRow(
-              playIntentId,
-              options.shareToken ?? null,
-              options.seriesId ?? null,
-            ),
-          ]
+        ? [buildCallSharingRow(playIntentId, options.shareToken ?? null)]
         : []),
     ],
     buildPlayAppUrl(playIntentId),
@@ -2160,20 +2161,16 @@ function getRepeatingSeriesId(
 }
 
 /**
- * The host summary's sharing row: "Post in a channel" (which opens a private channel dropdown,
+ * The host summary's sharing row: "Share in a server" (which opens a private channel dropdown,
  * `discord-call-channel-posts.ts`) and, while the call's link is on, a "Share link" button that
- * opens it, so the host can copy it from Discord. A repeating call's "Stop repeating" sits at its end.
+ * opens it, so the host can copy it from Discord.
  */
-function buildCallSharingRow(
-  playIntentId: string,
-  shareToken: string | null,
-  seriesId: string | null,
-) {
+function buildCallSharingRow(playIntentId: string, shareToken: string | null) {
   const row =
     new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`${callChannelPostPrefix}${playIntentId}:open`)
-        .setLabel('Post in a channel')
+        .setLabel('Share in a server')
         .setStyle(ButtonStyle.Secondary),
     )
 
@@ -2184,10 +2181,6 @@ function buildCallSharingRow(
         .setStyle(ButtonStyle.Link)
         .setURL(buildClientCallLinkUrl(shareToken)),
     )
-  }
-
-  if (seriesId) {
-    row.addComponents(buildStopSeriesButton(seriesId))
   }
 
   return row

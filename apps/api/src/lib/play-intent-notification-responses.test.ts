@@ -246,7 +246,7 @@ test("beside the image, the host's summary gives the temporary channels buttons 
   assert.deepEqual(rows, [
     ['End call to play'],
     ['Text channel', 'Voice channel'],
-    ['Post in a channel', 'Open in App'],
+    ['Share in a server', 'Open in App'],
   ])
 })
 

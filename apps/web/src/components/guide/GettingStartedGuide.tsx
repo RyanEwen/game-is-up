@@ -607,9 +607,8 @@ export function GettingStartedGuide({
             from the call&apos;s page into your group chat. Anyone who opens it
             signs in with Discord and picks an answer, up to 50 people. The link
             shows the call&apos;s card when pasted, and{' '}
-            <strong>Post in a Discord channel</strong> on the call&apos;s page
-            (or <strong>Post in a channel</strong> on your summary DM) has the
-            bot post it for you.
+            <strong>Share in a server</strong> on the call&apos;s page or your
+            summary DM has the bot post it for you.
           </GuideTip>
         </GuideStep>
 

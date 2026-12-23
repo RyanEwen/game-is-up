@@ -74,7 +74,7 @@ export const postableChannelSchema = z.object({
   posted: z.boolean(),
 })
 
-/** The servers and channels a host can post a call into, for the "Post in a channel" dialog. */
+/** The servers and channels a host can post a call into, for the "Share in a server" dialog. */
 export const channelPostOptionsResponseSchema = z.object({
   servers: z.array(
     z.object({

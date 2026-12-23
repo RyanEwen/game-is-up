@@ -976,7 +976,7 @@ model PlayIntentPendingInviteEvent {
   @@index([pendingInviteId, createdAt])
 }
 
-/// A call its host posted into a Discord channel ("Post in a channel"). The post shows the call's
+/// A call its host posted into a Discord channel ("Share in a server"). The post shows the call's
 /// card without player names and a Join button to the call's share link; it is edited when the
 /// call changes, shows the call as closed while the link is off, and is closed for good (and the
 /// row deleted) when the call ends. One per call and channel.
