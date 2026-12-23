@@ -79,6 +79,12 @@
     "github:Dynamic-Solutions-Canada/web-app-kit": true
   },
   "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.6"
+    },
+    "prisma": {
+      "mysql2": "3.27.0"
+    },
     "eslint-plugin-jsx-a11y": {
       "eslint": "$eslint"
     }
