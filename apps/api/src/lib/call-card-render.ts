@@ -12,6 +12,10 @@
  *   person's handle by `toDrawableName` before they reach a model.
  * - Results are cached in memory by model, so re-rendering an unchanged step
  *   (a paging click, a failed save) costs nothing.
+ * - A render that outlasts the timeout keeps going and is cached when it
+ *   finishes, and a second request for the same model joins it, so trying
+ *   again waits only for what is left (the first card after a restart is
+ *   slow: fonts, covers and avatars all load then).
  */
 import { createHash } from 'node:crypto'
 import { maximumPlayIntentGameSelectionCount } from '@game-is-up/shared'
@@ -96,6 +100,8 @@ async function loadImages(model: CallCardModel) {
 // ---------------------------------------------------------------------------
 
 const renderedCards = new Map<string, CallCardImage>()
+/** Renders still running, by model, so the same card is never drawn twice at once. */
+const rendersInFlight = new Map<string, Promise<CallCardImage>>()
 
 function cacheKey(model: CallCardModel) {
   return createHash('sha256').update(JSON.stringify(model)).digest('hex')
@@ -145,6 +151,25 @@ async function renderUncached(model: CallCardModel): Promise<CallCardImage> {
   return { png, description: describeCallCard(model) }
 }
 
+/** Draw a card and cache it, or join the render of the same card already running. */
+function startOrJoinRender(key: string, model: CallCardModel) {
+  const running = rendersInFlight.get(key)
+
+  if (running) {
+    return running
+  }
+
+  const work = renderUncached(model)
+    .then((image) => {
+      remember(key, image)
+      return image
+    })
+    .finally(() => rendersInFlight.delete(key))
+
+  rendersInFlight.set(key, work)
+  return work
+}
+
 /**
  * Render a call card to PNG.
  *
@@ -162,14 +187,16 @@ export async function renderCallCardImage(
   }
 
   try {
-    const image = await withTimeout(renderUncached(model), renderTimeoutMs)
+    const image = await withTimeout(
+      startOrJoinRender(key, model),
+      renderTimeoutMs,
+    )
 
     if (!image) {
       logger.warn('Call card render timed out', { timeoutMs: renderTimeoutMs })
       return null
     }
 
-    remember(key, image)
     return image
   } catch (error) {
     logger.error('Call card render failed', { error })

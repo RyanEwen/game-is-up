@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { EmbedBuilder, type ButtonInteraction } from 'discord.js'
-import { resolveCallCardEmbeds } from './discord-call-card-attachment.js'
+import { renderCallCardImage } from './call-card-render.js'
+import {
+  resolveCallCardEdit,
+  resolveCallCardEmbeds,
+} from './discord-call-card-attachment.js'
 import { updateDiscordActionMessage } from './discord-action-lifecycle.js'
 import type { CallCardModel } from './call-card-model.js'
 
@@ -48,6 +52,85 @@ test('a compact embed with nothing left to say is dropped, leaving just the imag
 
   assert.ok(result.image)
   assert.deepEqual(result.embeds, [])
+})
+
+/** A renderer that fails the given number of times, then draws, counting its calls. */
+function flakyRender(failures: number) {
+  const calls = { count: 0 }
+  const render = async () => {
+    calls.count += 1
+    return calls.count > failures
+      ? { png: Buffer.from('png'), description: 'Card' }
+      : null
+  }
+  return { calls, render }
+}
+
+test('a refresh tries a slow picture again, then uploads it', async () => {
+  const { calls, render } = flakyRender(1)
+  const edit = await resolveCallCardEdit(
+    {
+      embeds: full,
+      callCard: { model, compactEmbeds: compact },
+      keepPictureOnFailure: true,
+    },
+    render,
+  )
+
+  assert.equal(calls.count, 2)
+  assert.equal(edit.files.length, 1)
+  assert.equal(edit.body.attachments?.length, 1)
+  assert.equal(edit.body.embeds?.[0]?.description, 'Compact')
+})
+
+test('a refresh that cannot draw the picture leaves the one it has', async () => {
+  const { calls, render } = flakyRender(Infinity)
+  const edit = await resolveCallCardEdit(
+    {
+      embeds: full,
+      callCard: { model, compactEmbeds: compact },
+      keepPictureOnFailure: true,
+    },
+    render,
+  )
+
+  assert.equal(calls.count, 2)
+  // Neither field is sent: an empty attachments list would strip the picture.
+  assert.deepEqual(edit, { body: {}, files: [] })
+})
+
+test('any other edit falls back to its text and clears the old picture', async () => {
+  const { calls, render } = flakyRender(Infinity)
+  const edit = await resolveCallCardEdit(
+    { embeds: full, callCard: { model, compactEmbeds: compact } },
+    render,
+  )
+
+  assert.equal(calls.count, 1)
+  assert.deepEqual(edit.body.attachments, [])
+  assert.equal(edit.body.embeds?.[0]?.description, 'Full')
+})
+
+test('a refresh of a message that has no card still clears old pictures', async () => {
+  const edit = await resolveCallCardEdit({
+    embeds: full,
+    callCard: null,
+    keepPictureOnFailure: true,
+  })
+
+  assert.deepEqual(edit.body.attachments, [])
+  assert.equal(edit.body.embeds?.[0]?.description, 'Full')
+})
+
+test('asking for a card that is already being drawn joins that render', async () => {
+  const joined = { ...model, title: 'Drawn once' }
+  const [first, second] = await Promise.all([
+    renderCallCardImage(joined),
+    renderCallCardImage(joined),
+  ])
+
+  assert.ok(first)
+  assert.equal(first, second)
 })
 
 /** Records what an interaction update sent. */

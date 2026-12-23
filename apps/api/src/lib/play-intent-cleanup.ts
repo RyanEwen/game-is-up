@@ -118,9 +118,14 @@ async function runCleanupSweep() {
     if (!trackedDiscordDmRefreshCompleted) {
       // First, so the refreshed messages show the right channel buttons.
       await resyncActivePlayIntentDiscordSpaceAccess()
-      await refreshTrackedPlayIntentNotificationDirectMessages()
+      // Drawing is slowest right after a restart, so a picture that misses its time limit is kept.
+      await refreshTrackedPlayIntentNotificationDirectMessages({
+        keepPictureOnFailure: true,
+      })
       await refreshTrackedDiscordAutoPlayPromptDirectMessages()
-      await refreshTrackedCreatorPlayIntentSummaryMessages()
+      await refreshTrackedCreatorPlayIntentSummaryMessages({
+        keepPictureOnFailure: true,
+      })
       trackedDiscordDmRefreshCompleted = true
     }
 

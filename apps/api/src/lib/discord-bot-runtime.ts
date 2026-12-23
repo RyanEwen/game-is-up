@@ -11,6 +11,7 @@
 
 import { buildPendingDiscordDmPreview } from '@game-is-up/shared'
 import {
+  resolveCallCardEdit,
   resolveCallCardEmbeds,
   toCallCardRestUpload,
   type CallCardEmbedSource,
@@ -76,6 +77,11 @@ export type DiscordDirectMessageEditPayload = {
    * clears any image the message had (see `discord-call-card-attachment.ts`).
    */
   callCard?: CallCardEmbedSource | null
+  /**
+   * Keep the message's picture and embeds when the card cannot be drawn. Only
+   * for a refresh that reports no change (see `resolveCallCardEdit`).
+   */
+  keepPictureOnFailure?: boolean
 }
 
 export type DiscordDirectMessageEditResult = {
@@ -513,8 +519,7 @@ export async function editDiscordDirectMessage(
   }
 
   try {
-    const card = await resolveCallCardEmbeds(message.embeds, message.callCard)
-    const upload = card.image ? toCallCardRestUpload(card.image) : null
+    const card = await resolveCallCardEdit(message)
     await discordBotRest.patch(
       Routes.channelMessage(message.channelId, message.messageId),
       {
@@ -524,11 +529,9 @@ export async function editDiscordDirectMessage(
             message.embeds,
           ),
           components,
-          embeds: card.embeds,
-          // Upload the new image, or clear the old one so it cannot linger as a loose file.
-          attachments: upload ? [upload.attachment] : [],
+          ...card.body,
         },
-        ...(upload ? { files: [upload.file] } : {}),
+        ...(card.files.length > 0 ? { files: card.files } : {}),
       },
     )
 

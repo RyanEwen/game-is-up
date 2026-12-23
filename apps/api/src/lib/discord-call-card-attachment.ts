@@ -9,7 +9,9 @@
  * copyable there. Without links the message has no embed at all.
  *
  * Invariant: every full edit either uploads a fresh image or clears
- * attachments, so an ended or rebuilt message never keeps a stale picture.
+ * attachments, so an ended or rebuilt message never keeps a stale picture. The
+ * one exception is an edit that asks to keep the picture when the new one
+ * cannot be drawn (`resolveCallCardEdit`), for refreshes that report no change.
  */
 import {
   AttachmentBuilder,
@@ -64,14 +66,16 @@ export function hasEmbedContent(embed: APIEmbed) {
  * @param embeds The message's full embeds, used when there is no card or it
  *   could not be rendered.
  * @param callCard The card to draw, if the message has one.
+ * @param render Draws the card; replaced in tests.
  * @returns The compact embeds (those with any content) plus the image to
  *   upload beside them, or the full embeds with no image.
  */
 export async function resolveCallCardEmbeds(
   embeds: Embeds,
   callCard: CallCardEmbedSource | null | undefined,
+  render: typeof renderCallCardImage = renderCallCardImage,
 ): Promise<{ embeds: APIEmbed[]; image: CallCardImage | null }> {
-  const image = callCard ? await renderCallCardImage(callCard.model) : null
+  const image = callCard ? await render(callCard.model) : null
 
   if (!callCard || !image) {
     return { embeds: toApiEmbeds(embeds), image: null }
@@ -80,6 +84,52 @@ export async function resolveCallCardEmbeds(
   return {
     embeds: toApiEmbeds(callCard.compactEmbeds).filter(hasEmbedContent),
     image,
+  }
+}
+
+/**
+ * The picture-related parts of a raw REST edit: its embeds, `attachments` and
+ * upload.
+ *
+ * @param keepPictureOnFailure For a refresh that reports no change to the
+ *   call: a card that cannot be drawn is tried once more, and if that fails
+ *   too the message keeps the picture and embeds it has (neither field is
+ *   sent, which Discord reads as "leave alone"). Without it, the edit falls
+ *   back to the full embeds and clears the picture, because an old picture
+ *   would contradict what the edit says.
+ * @param render Draws the card; replaced in tests.
+ */
+export async function resolveCallCardEdit(
+  {
+    embeds,
+    callCard,
+    keepPictureOnFailure = false,
+  }: {
+    embeds?: Embeds
+    callCard?: CallCardEmbedSource | null
+    keepPictureOnFailure?: boolean
+  },
+  render: typeof renderCallCardImage = renderCallCardImage,
+) {
+  let card = await resolveCallCardEmbeds(embeds, callCard, render)
+
+  if (callCard && !card.image && keepPictureOnFailure) {
+    card = await resolveCallCardEmbeds(embeds, callCard, render)
+
+    if (!card.image) {
+      return { body: {}, files: [] }
+    }
+  }
+
+  const upload = card.image ? toCallCardRestUpload(card.image) : null
+
+  return {
+    body: {
+      embeds: card.embeds,
+      // Upload the new image, or clear the old one so it cannot linger as a loose file.
+      attachments: upload ? [upload.attachment] : [],
+    },
+    files: upload ? [upload.file] : [],
   }
 }
 

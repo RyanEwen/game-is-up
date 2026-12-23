@@ -3268,7 +3268,15 @@ export async function syncCreatorPlayIntentSummaryMessages(
   scheduleChannelPostRefresh(uniquePlayIntentIds)
 }
 
-export async function refreshTrackedCreatorPlayIntentSummaryMessages() {
+/**
+ * Rebuild every live call's host summary in place, without a notification.
+ *
+ * @param options.keepPictureOnFailure As for
+ *   `refreshTrackedPlayIntentNotificationDirectMessages`.
+ */
+export async function refreshTrackedCreatorPlayIntentSummaryMessages(
+  options: { keepPictureOnFailure?: boolean } = {},
+) {
   const trackedPlayIntentIds = (
     await prisma.playIntent.findMany({
       where: {
@@ -3323,6 +3331,7 @@ export async function refreshTrackedCreatorPlayIntentSummaryMessages() {
         currentTime,
         updatesBox,
       ),
+      keepPictureOnFailure: options.keepPictureOnFailure,
       components: buildCreatorPlayIntentSummaryComponents(
         snapshot.id,
         snapshot.expiresAt > currentTime,
@@ -3487,6 +3496,11 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
      * is swapped back to the invite's heading a moment later.
      */
     announce?: { playIntentId: string; userId: string; eventLine: string }
+    /**
+     * Set by the refresh after a restart, which reports no change: a message
+     * whose picture cannot be drawn in time keeps the one it has.
+     */
+    keepPictureOnFailure?: boolean
   } = {},
 ) {
   const targetPlayIntentIds =
@@ -4181,6 +4195,7 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
           embeds: preview.embeds,
           components: preview.components,
           callCard: preview.callCard,
+          keepPictureOnFailure: options.keepPictureOnFailure,
         })
 
         if (
