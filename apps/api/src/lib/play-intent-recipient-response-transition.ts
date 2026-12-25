@@ -7,7 +7,8 @@
  * is worth the extra pings.
  *
  * Repeat answers of the same choice stay silent so re-tapping a button is
- * idempotent.
+ * idempotent. The exception is "I'm in" from someone who said they'd be late:
+ * it takes the delay back, which the others hear about.
  */
 
 import { NotificationResponseChoice } from '../generated/prisma/client.js'
@@ -15,7 +16,7 @@ import { NotificationResponseChoice } from '../generated/prisma/client.js'
 export type PlayIntentRecipientResponse = 'JOIN' | 'DECLINE'
 
 export type RecipientResponseAcknowledgementKind =
-  'interested' | 'pass-initial' | 'pass-repeat' | 'pass-from-join'
+  'interested' | 'on-time' | 'pass-initial' | 'pass-repeat' | 'pass-from-join'
 
 export type RecipientResponseTransition = {
   nextChoice: NotificationResponseChoice
@@ -30,6 +31,8 @@ export type RecipientResponseTransition = {
 export function resolveRecipientResponseTransition(options: {
   previousChoice: NotificationResponseChoice | null
   response: PlayIntentRecipientResponse
+  /** Whether this answer takes back an earlier "I'll be late". */
+  clearsDelay?: boolean
 }): RecipientResponseTransition {
   if (options.response === NotificationResponseChoice.DECLINE) {
     return {
@@ -45,10 +48,15 @@ export function resolveRecipientResponseTransition(options: {
     }
   }
 
+  const isOnTimeAgain =
+    options.previousChoice === NotificationResponseChoice.JOIN &&
+    Boolean(options.clearsDelay)
+
   return {
     nextChoice: NotificationResponseChoice.JOIN,
     shouldNotifyResponseChange:
+      isOnTimeAgain ||
       options.previousChoice !== NotificationResponseChoice.JOIN,
-    acknowledgementKind: 'interested',
+    acknowledgementKind: isOnTimeAgain ? 'on-time' : 'interested',
   }
 }

@@ -116,6 +116,20 @@ export const audienceRunningLateSystemNotification =
     'none',
   )
 
+export const creatorOnTimeSystemNotification =
+  createPlayIntentSystemNotificationDefinition(
+    'creator-on-time',
+    '✅ Someone will be on time',
+    'none',
+  )
+
+export const audienceOnTimeSystemNotification =
+  createPlayIntentSystemNotificationDefinition(
+    'audience-on-time',
+    '✅ Another player will be on time',
+    'none',
+  )
+
 const playIntentSystemNotificationDefinitions = [
   callToPlayEndedSystemNotification,
   voiceChannelJoinedSystemNotification,
@@ -128,6 +142,8 @@ const playIntentSystemNotificationDefinitions = [
   audienceInterestWithdrawnSystemNotification,
   creatorRunningLateSystemNotification,
   audienceRunningLateSystemNotification,
+  creatorOnTimeSystemNotification,
+  audienceOnTimeSystemNotification,
 ]
 
 const playIntentSystemNotificationByTitle = new Map(
@@ -251,6 +267,26 @@ export function formatAudienceRunningLateSystemNotification(options: {
   return {
     title: audienceRunningLateSystemNotification.title,
     body: `${options.recipientDisplayName} is interested but ${formatRunningLateLabel(options.runningLateMinutes).toLowerCase()} for this call to play.`,
+  }
+}
+
+/** What the host hears when a player takes back "I'll be late". */
+export function formatCreatorOnTimeSystemNotification(options: {
+  recipientDisplayName: string
+}): SystemNotificationCopy {
+  return {
+    title: creatorOnTimeSystemNotification.title,
+    body: `${options.recipientDisplayName} will be on time after all for your call to play.`,
+  }
+}
+
+/** What the other players hear when a player takes back "I'll be late". */
+export function formatAudienceOnTimeSystemNotification(options: {
+  recipientDisplayName: string
+}): SystemNotificationCopy {
+  return {
+    title: audienceOnTimeSystemNotification.title,
+    body: `${options.recipientDisplayName} will be on time after all for this call to play.`,
   }
 }
 

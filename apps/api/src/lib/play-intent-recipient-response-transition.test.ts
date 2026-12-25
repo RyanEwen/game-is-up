@@ -82,3 +82,18 @@ test('repeat join does not notify again', () => {
     acknowledgementKind: 'interested',
   })
 })
+
+test('join from someone running late takes the delay back and notifies', () => {
+  assert.deepEqual(
+    resolveRecipientResponseTransition({
+      previousChoice: NotificationResponseChoice.JOIN,
+      response: 'JOIN',
+      clearsDelay: true,
+    }),
+    {
+      nextChoice: NotificationResponseChoice.JOIN,
+      shouldNotifyResponseChange: true,
+      acknowledgementKind: 'on-time',
+    },
+  )
+})

@@ -359,6 +359,15 @@ test('go time asks anyone who has not answered, and tells the rest it is startin
     buildGoTimeCallEventBody('Ryan', false),
     "Ryan says it's still on. Are you in?",
   )
+  // A host who said beforehand they'd be late is not announced as starting now.
+  assert.equal(
+    buildGoTimeCallEventBody('Ryan', true, { minutes: 15 }),
+    "Ryan says it's still on, but is about 15 minutes late.",
+  )
+  assert.equal(
+    buildGoTimeCallEventBody('Ryan', false, { minutes: null }),
+    "Ryan says it's still on, but is running late. Are you in?",
+  )
 })
 
 test('a call change lists what changed, and says when an answer was cleared', () => {
@@ -460,7 +469,7 @@ test('at start time the summary itself asks whether the call is still on', () =>
 
   assert.deepEqual(
     buttons.map((button) => button.label),
-    ['Still on', 'End call to play', 'Open in App'],
+    ['Still on', "I'll be late", 'End call to play', 'Open in App'],
   )
   assert.ok(buttons[0]?.custom_id?.includes('check-in-1'))
 })

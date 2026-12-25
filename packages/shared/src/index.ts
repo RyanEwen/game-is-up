@@ -149,6 +149,7 @@ export * from './discord-formatting.js'
 export * from './play-intent-note.js'
 export * from './play-intent-players.js'
 export * from './pending-call-invites.js'
+export * from './call-host.js'
 export * from './call-share-links.js'
 export * from './play-intent-schedule.js'
 export * from './repeat-schedule.js'
@@ -433,6 +434,9 @@ export const playIntentExpandedGameScopeSchema = z.object({
 })
 
 export const playIntentDetailSchema = playIntentPreviewSchema.extend({
+  /** The host said they'll be late, and by how many minutes when they gave an estimate. */
+  hostRunningLate: z.boolean().default(false),
+  hostRunningLateMinutes: runningLateMinutesSchema.optional(),
   createdAt: z.iso.datetime(),
   audienceSummary: z.string().min(1),
   passedUsers: z.array(playIntentPreviewUserSchema).default([]),
@@ -568,6 +572,17 @@ export const playIntentRecipientResponseRequestSchema = z
       })
     }
   })
+
+/** The host saying they'll be late for their own call (or, with `late: false`, on time after all). */
+export const hostRunningLateRequestSchema = z.object({
+  late: z.boolean(),
+  /** Their estimate; null or absent when unsure. Ignored when they'll be on time. */
+  runningLateMinutes: runningLateMinutesSchema.optional(),
+})
+
+export const hostRunningLateResultSchema = z.object({
+  message: z.string().min(1),
+})
 
 export const playIntentRecipientResponseResultSchema = z.object({
   responseChoice: playIntentRecipientActionSchema,

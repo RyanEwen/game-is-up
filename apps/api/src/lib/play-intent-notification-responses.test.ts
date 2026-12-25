@@ -244,7 +244,7 @@ test("beside the image, the host's summary gives the temporary channels buttons 
   assert.ok(!names.includes('Voice channel'))
   // The channels follow the host's action, then sharing, with Open in App last.
   assert.deepEqual(rows, [
-    ['End call to play'],
+    ["I'll be late", 'End call to play'],
     ['Text channel', 'Voice channel'],
     ['Share in a server', 'Open in App'],
   ])
@@ -548,6 +548,7 @@ test('late recipients can update their delay estimate', () => {
   const labels = collectButtonLabels(preview.components)
   assert.ok(!labels.includes("I'll be late"))
   assert.ok(labels.includes('Update delay'))
+  assert.ok(labels.includes("I'll be on time"))
   assert.ok(labels.includes("Can't make it"))
 })
 
@@ -1053,4 +1054,77 @@ test('an accepted invite with every control still fits five rows, with the remin
   } finally {
     discordPresenceBotState.mode = previousMode
   }
+})
+
+test("the host's summary offers I'll be late, then the ways to change or undo it", () => {
+  /** The labels of the summary's first row of buttons. */
+  const firstRow = (options: {
+    hostLate: boolean
+    started?: boolean
+    checkInPending?: boolean
+  }) => {
+    const startsAt = new Date('2026-04-25T20:00:00.000Z')
+    const preview = buildCreatorPlayIntentSummaryPreview({
+      id: 'play-intent-1',
+      headline: 'Friday Night Helldivers',
+      note: '',
+      selectionMode: 'SELECTED_GAMES',
+      scope: 'FRIENDS_ONLY',
+      windowStartsAt: startsAt,
+      windowEndsAt: new Date('2026-04-25T22:00:00.000Z'),
+      expiresAt: new Date('2026-04-25T22:00:00.000Z'),
+      voiceChannelName: null,
+      user: { displayName: 'Ryan', timezoneId: 'UTC' },
+      targetDiscordServers: [],
+      targetFriends: [],
+      games: [],
+      notifications: options.checkInPending
+        ? [
+            {
+              id: 'check-in-1',
+              userId: 'host-1',
+              type: NotificationType.SCHEDULED_PLAY_INTENT_CHECK_IN,
+              respondedAt: null,
+              responseChoice: null,
+              deliveredAt: null,
+              createdAt: startsAt,
+            },
+          ]
+        : [],
+      series: { id: 'series-1', stoppedAt: null },
+      hostRunningLateAt: options.hostLate ? startsAt : null,
+      currentTime: options.started
+        ? new Date('2026-04-25T20:05:00.000Z')
+        : new Date('2026-04-25T19:00:00.000Z'),
+    })
+    const [row] = preview.components as {
+      toJSON(): { components: { label?: string }[] }
+    }[]
+
+    return row?.toJSON().components.map((button) => button.label)
+  }
+
+  assert.deepEqual(firstRow({ hostLate: false }), [
+    'Start now',
+    "I'll be late",
+    'End just this call',
+    'Stop repeating',
+  ])
+  // Five is as many as Discord allows in a row.
+  assert.deepEqual(firstRow({ hostLate: true }), [
+    'Start now',
+    'Update delay',
+    "I'll be on time",
+    'End just this call',
+    'Stop repeating',
+  ])
+  assert.deepEqual(firstRow({ hostLate: false, started: true }), [
+    "I'll be late",
+    'End just this call',
+    'Stop repeating',
+  ])
+  assert.deepEqual(
+    firstRow({ hostLate: false, started: true, checkInPending: true }),
+    ['Still on', "I'll be late", 'End call to play', 'Open in App'],
+  )
 })

@@ -3,7 +3,9 @@
  *
  * Every SYSTEM update on a play intent (interest confirmed, pass, running
  * late, voice-channel join, game launch) is one entry in a per-(call,
- * person) log. The log is normally shown as the "Updates" list in the box
+ * person) log. Those lines are the same for everyone on the call, the person
+ * who caused them included, while lines meant for one person are only in
+ * theirs (`play-intent-shared-updates.ts`). The log is normally shown as the "Updates" list in the box
  * on that person's live call message (their invite, or the host's summary):
  * `loadPlayIntentUpdatesLogEntries` and `buildPlayIntentUpdatesBoxValue`
  * feed that box, and `buildPlayIntentUpdateEventLine` is the text a re-send
@@ -47,6 +49,7 @@ import {
 import { isMissingDiscordMessageError } from './discord-tracked-direct-message.js'
 import { buildDiscordMessageHeading } from './discord-dm-formatting.js'
 import { callToPlayEndedSystemNotification } from './play-intent-system-notifications.js'
+import { selectUpdatesLogRows } from './play-intent-shared-updates.js'
 import { prisma } from './prisma.js'
 
 export type PlayIntentUpdatesLogEntry = {
@@ -385,12 +388,8 @@ export function buildPlayIntentUpdatesLogContent(options: {
 
 type UpdatesLogNotificationRow = {
   id: string
-  title: string
-  body: string
-  createdAt: Date
   discordDmChannelId: string | null
   discordDmMessageId: string | null
-  triggeredByUserId: string | null
 }
 
 /**
@@ -493,115 +492,175 @@ export async function getPendingResponsePlayIntentPairKeys(
   return pendingPairKeys
 }
 
+/** One person on one call, whose log is wanted. */
+export type UpdatesLogPair = { playIntentId: string; userId: string }
+
+/** The key a pair's log is stored under in `loadPlayIntentUpdatesLogs`. */
+export function updatesLogPairKey(pair: UpdatesLogPair) {
+  return `${pair.playIntentId}:${pair.userId}`
+}
+
+/**
+ * The logs of several people at once, by `updatesLogPairKey`: each call's shared lines and that
+ * person's own (`selectUpdatesLogRows`), newest first, stamped in their timezone. Everyone but the
+ * host also gets the "posted this call" line last (oldest). A pair whose call is gone is left out.
+ */
+export async function loadPlayIntentUpdatesLogs(pairs: UpdatesLogPair[]) {
+  const logs = new Map<string, PlayIntentUpdatesLogEntry[]>()
+
+  if (pairs.length === 0) {
+    return logs
+  }
+
+  const playIntentIds = [...new Set(pairs.map((pair) => pair.playIntentId))]
+  const userIds = [...new Set(pairs.map((pair) => pair.userId))]
+  const [calls, readers, rows] = await Promise.all([
+    prisma.playIntent.findMany({
+      where: { id: { in: playIntentIds } },
+      select: {
+        id: true,
+        userId: true,
+        createdAt: true,
+        user: {
+          select: {
+            displayName: true,
+            identities: {
+              where: { provider: AuthProvider.DISCORD },
+              select: { providerUserId: true },
+              take: 1,
+            },
+          },
+        },
+      },
+    }),
+    prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, timezoneId: true },
+    }),
+    prisma.notification.findMany({
+      where: {
+        playIntentId: { in: playIntentIds },
+        type: NotificationType.SYSTEM,
+        title: { not: callToPlayEndedSystemNotification.title },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        playIntentId: true,
+        userId: true,
+        triggeredByUserId: true,
+        gameId: true,
+        title: true,
+        body: true,
+        createdAt: true,
+      },
+    }),
+  ])
+  const actors = await loadUpdateActors(
+    rows.map((row) => row.triggeredByUserId),
+  )
+  const callById = new Map(calls.map((call) => [call.id, call]))
+  const timezoneIdByUserId = new Map(
+    readers.map((reader) => [reader.id, reader.timezoneId]),
+  )
+  const rowsByCallId = new Map<string | null, typeof rows>()
+
+  for (const row of rows) {
+    const callRows = rowsByCallId.get(row.playIntentId) ?? []
+    callRows.push(row)
+    rowsByCallId.set(row.playIntentId, callRows)
+  }
+
+  for (const pair of pairs) {
+    const call = callById.get(pair.playIntentId)
+
+    if (!call) {
+      continue
+    }
+
+    const timezoneId = timezoneIdByUserId.get(pair.userId)
+    const entries = selectUpdatesLogRows(
+      rowsByCallId.get(call.id) ?? [],
+      pair.userId,
+      call.userId,
+    ).map((row) =>
+      buildPlayIntentUpdatesLogEntry(
+        row,
+        timezoneId,
+        row.triggeredByUserId ? actors.get(row.triggeredByUserId) : null,
+      ),
+    )
+
+    if (call.userId !== pair.userId) {
+      entries.push(
+        buildCallPostedUpdateEntry(
+          {
+            displayName: call.user.displayName,
+            discordUserId: call.user.identities[0]?.providerUserId ?? null,
+          },
+          call.createdAt,
+          timezoneId,
+        ),
+      )
+    }
+
+    logs.set(updatesLogPairKey(pair), entries)
+  }
+
+  return logs
+}
+
+/**
+ * Everything the fallback log message needs: the log itself, and the reader's own stored rows,
+ * which are what track that message.
+ */
 async function getUpdatesLogState(
   playIntentId: string,
   recipientUserId: string,
 ) {
-  const [playIntent, recipient, rows, pendingResponsePairKeys] =
-    await Promise.all([
-      prisma.playIntent.findUnique({
-        where: {
-          id: playIntentId,
-        },
-        select: {
-          userId: true,
-          headline: true,
-          createdAt: true,
-          user: {
-            select: {
-              displayName: true,
-              identities: {
-                where: { provider: AuthProvider.DISCORD },
-                select: { providerUserId: true },
-                take: 1,
-              },
-            },
-          },
-        },
-      }),
-      prisma.user.findUnique({
-        where: {
-          id: recipientUserId,
-        },
-        select: {
-          timezoneId: true,
-        },
-      }),
-      prisma.notification.findMany({
-        where: {
-          playIntentId,
-          userId: recipientUserId,
-          type: NotificationType.SYSTEM,
-          title: {
-            not: callToPlayEndedSystemNotification.title,
-          },
-        },
-        orderBy: [
-          {
-            createdAt: 'desc',
-          },
-          {
-            id: 'desc',
-          },
-        ],
-        select: {
-          id: true,
-          title: true,
-          body: true,
-          createdAt: true,
-          discordDmChannelId: true,
-          discordDmMessageId: true,
-          triggeredByUserId: true,
-        },
-      }),
-      getPendingResponsePlayIntentPairKeys([playIntentId], [recipientUserId]),
-    ])
-  const actors = await loadUpdateActors(
-    (rows as UpdatesLogNotificationRow[]).map((row) => row.triggeredByUserId),
-  )
-
-  const entries = (rows as UpdatesLogNotificationRow[]).map((row) =>
-    buildPlayIntentUpdatesLogEntry(
-      row,
-      recipient?.timezoneId,
-      row.triggeredByUserId ? actors.get(row.triggeredByUserId) : null,
-    ),
-  )
-
-  // Everyone but the host gets the "posted this call" line last (oldest).
-  if (playIntent && playIntent.userId !== recipientUserId) {
-    entries.push(
-      buildCallPostedUpdateEntry(
-        {
-          displayName: playIntent.user.displayName,
-          discordUserId: playIntent.user.identities[0]?.providerUserId ?? null,
-        },
-        playIntent.createdAt,
-        recipient?.timezoneId,
-      ),
-    )
-  }
+  const pair = { playIntentId, userId: recipientUserId }
+  const [playIntent, rows, logs, pendingResponsePairKeys] = await Promise.all([
+    prisma.playIntent.findUnique({
+      where: { id: playIntentId },
+      select: { userId: true, headline: true },
+    }),
+    prisma.notification.findMany({
+      where: {
+        playIntentId,
+        userId: recipientUserId,
+        type: NotificationType.SYSTEM,
+        title: { not: callToPlayEndedSystemNotification.title },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, discordDmChannelId: true, discordDmMessageId: true },
+    }),
+    loadPlayIntentUpdatesLogs([pair]),
+    getPendingResponsePlayIntentPairKeys([playIntentId], [recipientUserId]),
+  ])
 
   return {
     playIntent,
-    rows: rows as UpdatesLogNotificationRow[],
-    entries,
+    rows,
+    entries: logs.get(updatesLogPairKey(pair)) ?? [],
     showRespondCallToAction: pendingResponsePairKeys.has(
-      `${playIntentId}:${recipientUserId}`,
+      updatesLogPairKey(pair),
     ),
   }
 }
 
 /**
- * Everyone's update log for one call as seen by one person: their SYSTEM
- * entries newest first, stamped in their timezone. Feeds the "Updates" list
+ * Everyone's update log for one call as seen by one person: the shared
+ * lines and their own, newest first, stamped in their timezone. Feeds the "Updates" list
  * in the box on their live call message.
  */
 export async function loadPlayIntentUpdatesLogEntries(
   playIntentId: string,
   recipientUserId: string,
 ) {
-  return (await getUpdatesLogState(playIntentId, recipientUserId)).entries
+  const pair = { playIntentId, userId: recipientUserId }
+
+  return (
+    (await loadPlayIntentUpdatesLogs([pair])).get(updatesLogPairKey(pair)) ?? []
+  )
 }
 
 function collectTrackedMessages(rows: UpdatesLogNotificationRow[]) {

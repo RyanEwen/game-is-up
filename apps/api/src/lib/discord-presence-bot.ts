@@ -1631,8 +1631,10 @@ export async function startDiscordPresenceBot() {
     if (isCreatorPlayIntentSummaryCustomId(interaction.customId)) {
       runInBackground(
         'Failed to run a Discord button or form action',
-        runDiscordMessageAction(interaction, () =>
-          handleCreatorPlayIntentSummaryInteraction(interaction),
+        runDiscordMessageAction(
+          interaction,
+          () => handleCreatorPlayIntentSummaryInteraction(interaction),
+          { opensModal: interaction.customId.endsWith(':late') },
         ),
       )
       return

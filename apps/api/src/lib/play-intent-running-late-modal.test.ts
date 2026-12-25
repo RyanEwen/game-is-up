@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ComponentType } from 'discord.js'
-import { buildRunningLateModal } from './play-intent-running-late-modal.js'
+import {
+  buildHostRunningLateModal,
+  buildRunningLateModal,
+} from './play-intent-running-late-modal.js'
 
 test('Discord delay forms allow an unknown estimate and prefill an existing estimate', () => {
   const blank = buildRunningLateModal('notification-1').toJSON()
@@ -18,4 +21,13 @@ test('Discord delay forms allow an unknown estimate and prefill an existing esti
   assert.equal(blankInput.required, false)
   assert.equal(blankInput.value, undefined)
   assert.equal(populatedInput.value, '15')
+})
+
+test('the host gets the same form, under an id that names their call', () => {
+  const player = buildRunningLateModal('id-1', 15).toJSON()
+  const host = buildHostRunningLateModal('id-1', 15).toJSON()
+
+  assert.equal(host.custom_id, 'play-intent-host-late:id-1')
+  assert.deepEqual(host.components, player.components)
+  assert.equal(host.title, player.title)
 })

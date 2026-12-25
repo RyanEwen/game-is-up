@@ -84,7 +84,7 @@ export function PlayIntentAnswerControl({
     : current === 'interested'
       ? `You're in. ${hostName} and the others can see that.`
       : current === 'late'
-        ? `You're in, ${formatRunningLateLabel(runningLateMinutes ?? null).toLowerCase()}.`
+        ? `You're in, ${formatRunningLateLabel(runningLateMinutes ?? null).toLowerCase()}. Press I'm in if you'll be on time after all.`
         : current === 'pass'
           ? "You said you can't make it. You can still change your mind."
           : `Let ${hostName} know if you can make it.`

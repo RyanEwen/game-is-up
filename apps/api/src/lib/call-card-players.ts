@@ -9,6 +9,8 @@
  *   counted, and the message text lists everyone once more would be named.
  * - Rows are full size unless the list would then be taller than the column
  *   beside it; past that they are compact, so a big call grows the card less.
+ * - The host is listed like everyone else, first in their group and marked with
+ *   a crown, since they are playing too.
  * - A group's count comes from `audience.counts` when the model has it,
  *   because broad calls leave people who have not answered off the list.
  */
@@ -95,6 +97,8 @@ export type CallCardChipSize = {
   mark: number
   markIcon: number
   lateSize: number
+  /** The crown before the host's name. */
+  hostIcon: number
 }
 
 export const fullChipSize: CallCardChipSize = {
@@ -105,6 +109,7 @@ export const fullChipSize: CallCardChipSize = {
   mark: 48,
   markIcon: 32,
   lateSize: 28,
+  hostIcon: 36,
 }
 
 const compactChipSize: CallCardChipSize = {
@@ -115,6 +120,7 @@ const compactChipSize: CallCardChipSize = {
   mark: 42,
   markIcon: 28,
   lateSize: 26,
+  hostIcon: 32,
 }
 
 /** A round avatar, or the name's first letter on a tinted disc when there is no image. */
@@ -144,6 +150,7 @@ export function avatar(src: string | null, name: string, size: number) {
  * One player: avatar, name and the answer mark, on a chip tinted for the
  * answer so who is coming stands out at a glance. A late player's minutes,
  * when given, sit beside the mark ("15m"), since the clock alone loses them.
+ * The host has a crown before their name.
  */
 export function playerChip(
   player: CallCardPlayer,
@@ -175,6 +182,12 @@ export function playerChip(
       { opacity: isOut ? 0.6 : 1, flexShrink: 0 },
       avatar(images(player.avatarUrl), player.name, size.avatar),
     ),
+    player.isHost
+      ? box(
+          { flexShrink: 0, marginRight: -6 },
+          icon(iconPaths.crown, colors.accent, size.hostIcon),
+        )
+      : null,
     box(
       {
         flexGrow: 1,
@@ -217,12 +230,13 @@ export function playerChip(
   )
 }
 
-/** People sorted as every Players list sorts them: by answer, then by name. */
+/** People sorted as every Players list sorts them: by answer, then the host first, then by name. */
 export function sortCallCardPlayers(players: CallCardPlayer[]) {
   return [...players].sort(
     (left, right) =>
       callCardStatusOrder.indexOf(left.status) -
         callCardStatusOrder.indexOf(right.status) ||
+      Number(right.isHost ?? false) - Number(left.isHost ?? false) ||
       left.name.localeCompare(right.name),
   )
 }

@@ -3,12 +3,14 @@
  * for their answer and ending in a round mark (a tick for interested, a clock
  * for late, a cross for can't make it, an hourglass on a dashed pill for
  * waiting), answered people first, so who is coming stands out at a glance.
+ * The host is one of them, with a crown beside their answer's mark.
  * The mark's shape tells the answers apart without colour, and it carries the
  * answer as its accessible name. A person the viewer can befriend opens the
  * usual friend menu from their name.
  */
 import { Avatar, Box, Sheet, Typography } from '@mui/joy'
 import type { DiscoveryPerson } from '@game-is-up/shared'
+import { HostCrownIcon } from './HostCrownIcon'
 import { FriendActionPopover } from './FriendActionPopover'
 import type { FriendTarget } from './types'
 import {
@@ -37,7 +39,8 @@ export function PlayIntentPlayerGrid({
 }) {
   const sorted = [...players].sort(
     (left, right) =>
-      statusOrder.indexOf(left.status) - statusOrder.indexOf(right.status),
+      statusOrder.indexOf(left.status) - statusOrder.indexOf(right.status) ||
+      Number(right.isHost ?? false) - Number(left.isHost ?? false),
   )
 
   return (
@@ -142,6 +145,22 @@ export function PlayIntentPlayerGrid({
                 </Box>
               )}
             </Box>
+            {player.isHost ? (
+              <Box
+                component="span"
+                role="img"
+                aria-label="Host"
+                title="Host"
+                sx={{
+                  display: 'grid',
+                  flexShrink: 0,
+                  // Joy colours icons through this variable, not `color`.
+                  '--Icon-color': 'var(--joy-palette-primary-300)',
+                }}
+              >
+                <HostCrownIcon fontSize="small" />
+              </Box>
+            ) : null}
             {lateMinutes ? (
               <Typography
                 level="body-xs"

@@ -222,6 +222,18 @@ function buildPlayers(intent: PlayIntentDetail, showPassed: boolean) {
   return players
 }
 
+/** The host as one of the players: in, unless they said they'll be late. */
+function buildHostPlayer(intent: PlayIntentDetail): PlayIntentPlayer {
+  return {
+    id: intent.user.id,
+    displayName: intent.user.displayName,
+    avatarUrl: intent.user.avatarUrl,
+    status: intent.hostRunningLate ? 'late' : 'interested',
+    runningLateMinutes: intent.hostRunningLateMinutes ?? null,
+    isHost: true,
+  }
+}
+
 /** Where the call's voice chat is, for the time box, or null when it has none. */
 function describeVoice(intent: PlayIntentDetail): PlayIntentVoicePlace | null {
   // Worded as the call card words it.
@@ -418,6 +430,8 @@ export function PlayIntentDetailView() {
     intent.appliesToViewer
   const responsePending =
     playViewProps.playIntentResponsePendingIntentId === intent.id
+  const hostLatePending =
+    playViewProps.playIntentHostLatePendingIntentId === intent.id
   const isMuted = playViewProps.mutedPlayIntentUserIds.has(intent.user.id)
   const isEditingCurrentIntent = isOwnIntent && intent.status === 'active'
   const isScheduledIntent =
@@ -638,7 +652,12 @@ export function PlayIntentDetailView() {
         ) : null}
 
         {isEditingCurrentIntent ? (
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1}
+            useFlexGap
+            sx={{ flexWrap: 'wrap' }}
+          >
             <Button
               color="primary"
               onClick={() => {
@@ -648,6 +667,26 @@ export function PlayIntentDetailView() {
             >
               Edit call to play
             </Button>
+            <Button
+              variant="outlined"
+              color="neutral"
+              disabled={hostLatePending}
+              onClick={() => setRunningLateDialogOpen(true)}
+            >
+              {intent.hostRunningLate ? 'Update delay' : "I'll be late"}
+            </Button>
+            {intent.hostRunningLate ? (
+              <Button
+                variant="outlined"
+                color="neutral"
+                disabled={hostLatePending}
+                onClick={() =>
+                  void playViewProps.onSetHostRunningLate(intent.id, false)
+                }
+              >
+                I&apos;ll be on time
+              </Button>
+            ) : null}
             <Button
               variant="outlined"
               color="danger"
@@ -733,15 +772,14 @@ export function PlayIntentDetailView() {
         title="Players"
         subtitle={`${summarizePlayIntentPlayers(players)} · ${intent.audienceSummary}`}
       >
-        {players.length > 0 ? (
-          <PlayIntentPlayerGrid
-            players={players}
-            discoveryPeopleById={discoveryPeopleById}
-            canManage={playViewProps.isSignedIn}
-            friendPendingId={playViewProps.friendPendingId}
-            onToggleFriend={playViewProps.onToggleFriend}
-          />
-        ) : null}
+        {/* The host is playing too. The line above counts answers, so it leaves them out. */}
+        <PlayIntentPlayerGrid
+          players={[buildHostPlayer(intent), ...players]}
+          discoveryPeopleById={discoveryPeopleById}
+          canManage={playViewProps.isSignedIn}
+          friendPendingId={playViewProps.friendPendingId}
+          onToggleFriend={playViewProps.onToggleFriend}
+        />
       </DetailSection>
 
       {isEditingCurrentIntent ? (
@@ -932,11 +970,17 @@ export function PlayIntentDetailView() {
       />
       <RunningLateDialog
         open={runningLateDialogOpen}
-        minutes={intent.viewerRunningLateMinutes}
-        pending={responsePending}
+        minutes={
+          isOwnIntent
+            ? intent.hostRunningLateMinutes
+            : intent.viewerRunningLateMinutes
+        }
+        pending={isOwnIntent ? hostLatePending : responsePending}
         onClose={() => setRunningLateDialogOpen(false)}
         onSave={(minutes) =>
-          playViewProps.onRespondToPlayIntent(intent.id, 'late', minutes)
+          isOwnIntent
+            ? playViewProps.onSetHostRunningLate(intent.id, true, minutes)
+            : playViewProps.onRespondToPlayIntent(intent.id, 'late', minutes)
         }
       />
       <LibraryEditorDialog />

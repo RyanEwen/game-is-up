@@ -8,7 +8,11 @@ The dashboard uses route-backed tabs, so the main views live at `/` for Home, `/
 
 The Play tab keeps both active and recently ended calls to play visible across the viewer's network, including targeted friend-only, friends-list, or selected-server calls that explicitly include that viewer. By default, the Play page filters those lists to calls that apply to the viewer's current library, but each section can be switched to show all visible calls.
 
-Interested players can choose "I'll be late" on the call's detail page or Discord invite and enter an optional delay in minutes. Leave it blank when unsure, or use "Update delay" to revise it later. Estimates appear alongside the player's response and in updates to the creator and other invited players who have not declined. Saving the same estimate again does not send another notification.
+Interested players can choose "I'll be late" on the call's detail page or Discord invite and enter an optional delay in minutes. Leave it blank when unsure, or use "Update delay" to revise it later. Estimates appear alongside the player's response and in updates to the creator and other invited players who have not declined. Saving the same estimate again does not send another notification. Choosing "I'm in" again ("I'll be on time" on the Discord invite) takes the delay back, and the same people are told.
+
+The host can do the same with "I'll be late" beside the edit and end buttons on the call's page, or on their Discord summary (also while it asks whether the call is still on). Everyone invited who has not declined or muted the host gets a notification, and people not on Game's Up! yet see it as a quiet edit. "Update delay" changes the estimate and "I'll be on time" takes it back, which is announced as well. The call's start does not move and nobody has to answer again; editing the start is the way to do that. Saying it while the start-time "still on?" question is waiting also answers that question with yes: the call is confirmed and people get the late notice instead of the "starting now" one, not both. A host who said it before the start is still asked, and "Still on" then tells people the call is on but the host is late, not that it is starting now; "I'll be on time" does not answer the question. Moving the start, or starting the call now, clears the delay. On a repeating call it applies to that date only, and a call the host said they'd be late for does not count as one they left "still on?" unanswered.
+
+The host is one of the players on the call card and on the call's page, marked with a crown and listed first among those coming or running late. The totals of answers ("2 interested") and the "in so far" count that people outside the call see leave the host out.
 
 Organizers can allow accepted participants to invite their own friends, one at a time. This is enabled by default and can be turned off in the web composer or the bot composer's review step. Participants use "Invite a friend" on the call's web detail page or their Discord invitation. Friends do not need the game (see below) but must respect existing blocks, mutes, and schedule eligibility. Turning invitations off prevents new additions; it does not remove friends already invited, and organizer edits retain those additions. Some existing calls may ask participants to accept again after upgrading, before they can invite friends.
 
@@ -52,6 +56,11 @@ In the web composer, choosing "Schedule later" suggests the next quarter hour at
 The Play view keeps recently ended calls to play visible for a short closed-history window and marks whether each visible call currently applies to the signed-in viewer's library.
 
 Automatic detected-game prompts open the same Discord call-to-play wizard, with the detected game and immediate start preset. Title, audience, duration, note, and voice setup remain available. Automatic drafts are saved separately from manual drafts for 24 hours. While bot message actions are processing, the selected control shows "Working..." and action controls remain disabled until processing finishes.
+
+### Updates list
+
+- Everyone on a call sees the same answers, running-late notices, voice joins and game launches in the Updates list on their Discord message, including their own and any from before they were invited. Only the others are notified: whoever did it, and anyone who can't make it, just finds the line in the list.
+- Lines meant for one person stay in theirs: reminders, go time, what changed on the call, joining the call's server, and the host's "Still on?" question and invite report.
 
 ### Reminders
 

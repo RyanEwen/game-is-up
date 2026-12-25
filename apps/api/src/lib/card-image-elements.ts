@@ -4,6 +4,7 @@
  * no fonts, network or database, so templates built from these stay cheap
  * to test. `card-image-render.ts` turns a finished tree into a PNG.
  */
+import { hostCrownIconPath } from '@game-is-up/shared'
 import { callCardHeadingFont } from './call-card-fonts.js'
 
 /** A Satori element: plain objects shaped like React elements. */
@@ -43,6 +44,7 @@ export const cardImageIconPaths = {
   stop: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4 14H8V8h8z',
   refresh:
     'M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z',
+  crown: hostCrownIconPath,
   people:
     'M16 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0c-.3 0-.6 0-1 .1 1.2.8 2 2 2 3.4V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z',
 }

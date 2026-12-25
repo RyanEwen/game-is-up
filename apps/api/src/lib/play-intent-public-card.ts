@@ -37,7 +37,9 @@ function describeInCount(count: number) {
 export function withoutPlayerNames(model: CallCardModel): CallCardModel {
   const inCount = (model.audience?.players ?? []).filter(
     (player) =>
-      player.status === 'interested' || player.status === 'running-late',
+      // The host is named on the card already, so this counts who joined them.
+      !player.isHost &&
+      (player.status === 'interested' || player.status === 'running-late'),
   ).length
 
   // The voice channel (and its server) is left out too: outsiders get host, title, time, games,

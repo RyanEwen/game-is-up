@@ -16,6 +16,14 @@ const model = {
   audience: {
     summary: '2 interested, 1 waiting',
     players: [
+      // On the card already, so never part of the count.
+      {
+        name: 'Avery',
+        avatarUrl: null,
+        status: 'interested',
+        runningLateMinutes: null,
+        isHost: true,
+      },
       {
         name: 'Robin',
         avatarUrl: null,

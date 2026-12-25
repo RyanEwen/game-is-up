@@ -26,6 +26,8 @@ import {
   channelPostOptionsResponseSchema,
   channelPostRequestSchema,
   channelPostResponseSchema,
+  hostRunningLateRequestSchema,
+  hostRunningLateResultSchema,
   invitableServerMembersResponseSchema,
   playIntentDiscordSpaceDeleteResponseSchema,
   playIntentDiscordSpaceRetryResponseSchema,
@@ -63,6 +65,7 @@ import {
   respondToPlayIntentFromWeb,
   startScheduledPlayIntentNow,
 } from '../lib/play-intent-notification-responses.js'
+import { setHostRunningLate } from '../lib/play-intent-host-late.js'
 import { playIntentFriendInviteRouter } from './play-intent-friend-invites.js'
 import { playIntentSeriesRouter } from './play-intent-series.js'
 import { prisma } from '../lib/prisma.js'
@@ -556,6 +559,44 @@ playIntentRouter.post(
             })
 
       response.json(playIntentRecipientResponseResultSchema.parse(result))
+    } catch (error) {
+      if (error instanceof PlayIntentNotificationResponseError) {
+        sendError(response, error.statusCode, error.message)
+        return
+      }
+
+      next(error)
+    }
+  },
+)
+
+playIntentRouter.put(
+  '/:playIntentId/host-late',
+  notificationLimit,
+  async (request, response, next) => {
+    const userId = requireSignedInUserId(request, response)
+
+    if (!userId) {
+      return
+    }
+
+    const paramsParse = playIntentParamSchema.safeParse(request.params)
+
+    if (!paramsParse.success) {
+      sendError(response, 400, 'Invalid play intent ID.')
+      return
+    }
+
+    try {
+      const payload = hostRunningLateRequestSchema.parse(request.body)
+      const result = await setHostRunningLate({
+        userId,
+        playIntentId: paramsParse.data.playIntentId,
+        late: payload.late,
+        runningLateMinutes: payload.runningLateMinutes,
+      })
+
+      response.json(hostRunningLateResultSchema.parse(result))
     } catch (error) {
       if (error instanceof PlayIntentNotificationResponseError) {
         sendError(response, error.statusCode, error.message)

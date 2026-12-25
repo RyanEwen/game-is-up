@@ -424,6 +424,10 @@ model PlayIntent {
   /// How many people had come to fit the audience without being invited when the reminder went
   /// out. The host's summary offers to invite them while it is above zero.
   newcomerCount             Int                             @default(0)
+  /// When the host said they'll be late, and by about how many minutes (null when unsure). Cleared
+  /// when they'll be on time after all, start the call, or move its start.
+  hostRunningLateAt         DateTime?
+  hostRunningLateMinutes    Int?
   /// The repeating series this call belongs to, and which of its dates it is. The date stays as
   /// planned when the host moves this one call, so a day is never posted twice.
   seriesId                  String?

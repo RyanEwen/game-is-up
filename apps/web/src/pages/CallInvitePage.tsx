@@ -33,7 +33,7 @@ import {
 import { PublicDocumentPage } from '../components/PublicDocumentPage'
 import { PageLoadingPlaceholder } from '../components/PageLoadingPlaceholder'
 import { DiscordSignInCard } from '../components/dashboard/DiscordSignInCard'
-import { apiRequest } from '../lib/apiQuery'
+import { ApiError, apiRequest } from '../lib/apiQuery'
 import { CallAnsweredPanel } from '../components/CallAnsweredPanel'
 import { callAnswerLabels, stripSignInMarkers } from '../lib/callAnswers'
 import { queryKeys } from '../lib/queryKeys'
@@ -139,6 +139,18 @@ export function CallInvitePage() {
   const answerMutation = useMutation({
     mutationFn: async (answer: PendingCallInviteAnswer) => {
       if (answer === 'late') {
+        // Someone already in only needs the "late" part. Saving "I'm in" first would take back a
+        // delay they gave earlier and tell everyone they're on time.
+        try {
+          return await postAnswer(playIntentId, 'late')
+        } catch (error) {
+          // 409 is "not in yet", the usual case here: save that first. After any other failure the
+          // delay may have been saved, and "I'm in" would take it back.
+          if (!(error instanceof ApiError && error.status === 409)) {
+            throw error
+          }
+        }
+
         // Running late is a kind of "I'm in", so it is saved on top of that answer. If only the
         // "late" part fails, they are still in, and the call page lets them say they're late.
         const interested = await postAnswer(playIntentId, 'interested')

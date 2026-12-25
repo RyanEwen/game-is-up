@@ -58,6 +58,7 @@ const friends = {
 }
 
 const answeredPlayers: CallCardPlayer[] = [
+  { ...host, status: 'interested', isHost: true },
   { ...friends.morgan, status: 'interested' },
   { ...friends.sam, status: 'interested' },
   { ...friends.alex, status: 'running-late', runningLateMinutes: 15 },

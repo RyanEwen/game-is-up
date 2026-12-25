@@ -107,12 +107,11 @@ import {
   callToPlayEndedSystemNotification,
   formatAudienceInterestUpdateSystemNotification,
   formatAudienceInterestWithdrawnSystemNotification,
+  formatAudienceOnTimeSystemNotification,
   formatAudienceRunningLateSystemNotification,
-  creatorInterestUpdateSystemNotification,
-  creatorInterestWithdrawnSystemNotification,
-  creatorRunningLateSystemNotification,
   formatCreatorInterestUpdateSystemNotification,
   formatCreatorInterestWithdrawnSystemNotification,
+  formatCreatorOnTimeSystemNotification,
   formatCreatorRunningLateSystemNotification,
   getPlayIntentSystemNotificationDefinitionByTitle,
   type SystemNotificationCopy,
@@ -148,12 +147,16 @@ import {
   buildPlayIntentUpdatesBoxValue,
   buildPlayIntentUpdatesLogContent,
   loadPlayIntentUpdatesLogEntries,
-  buildPlayIntentUpdatesLogEntry,
+  loadPlayIntentUpdatesLogs,
   getPendingResponsePlayIntentPairKeys,
   refreshPlayIntentUpdatesLogDirectMessage,
   syncPlayIntentUpdatesLogDirectMessage,
   type PlayIntentUpdatesLogEntry,
 } from './play-intent-updates-log.js'
+import {
+  activityUpdateTitles,
+  hostAnswerUpdateTitles,
+} from './play-intent-shared-updates.js'
 import {
   buildPlayIntentPlayersFieldValue,
   formatRunningLateLabel,
@@ -161,7 +164,11 @@ import {
   type PlayIntentPlayer,
   type ViewerPlayIntentReminder,
 } from '@game-is-up/shared'
-import { buildRunningLateModal } from './play-intent-running-late-modal.js'
+import { setHostRunningLate } from './play-intent-host-late.js'
+import {
+  buildHostRunningLateModal,
+  buildRunningLateModal,
+} from './play-intent-running-late-modal.js'
 import { prisma } from './prisma.js'
 import { buildDiscordUserLabel } from './discord-user-label.js'
 import {
@@ -228,7 +235,7 @@ type ScheduledPlayIntentCheckInAction = {
 
 type CreatorPlayIntentSummaryAction = {
   playIntentId: string
-  action: 'start-now' | 'end' | 'cleanup' | 'delete-space'
+  action: 'start-now' | 'late' | 'on-time' | 'end' | 'cleanup' | 'delete-space'
 }
 
 type PlayIntentRecipientResponse = 'JOIN' | 'DECLINE'
@@ -335,6 +342,8 @@ type CreatorPlayIntentSummarySnapshot = {
   series?: { id: string; stoppedAt: Date | null } | null
   /** People who now fit the call but were not invited (absent in previews built without it). */
   newcomerCount?: number
+  /** When the host said they'll be late (absent in previews built without it). */
+  hostRunningLateAt?: Date | null
   headline: string
   note: string
   selectionMode: 'ENTIRE_LIBRARY' | 'SELECTED_GAMES'
@@ -575,6 +584,15 @@ async function deliverScheduledGoTimeAudienceNotifications(options: {
 }) {
   const { playIntent, result } = options
 
+  // Read now, not from the snapshot: "Start now" clears the delay just before this.
+  const call = await prisma.playIntent.findUnique({
+    where: { id: playIntent.id },
+    select: { hostRunningLateAt: true, hostRunningLateMinutes: true },
+  })
+  const hostDelay = call?.hostRunningLateAt
+    ? { minutes: call.hostRunningLateMinutes }
+    : null
+
   // People not on Game's Up! yet hear it too, as people who have not answered, even on a call
   // with no members yet. Lazy import: that module builds on this one.
   const { recordPendingInviteCallEvent } =
@@ -582,7 +600,11 @@ async function deliverScheduledGoTimeAudienceNotifications(options: {
   await recordPendingInviteCallEvent({
     playIntentId: playIntent.id,
     title: goTimeCallEventTitle,
-    body: buildGoTimeCallEventBody(playIntent.user.displayName, false),
+    body: buildGoTimeCallEventBody(
+      playIntent.user.displayName,
+      false,
+      hostDelay,
+    ),
   })
 
   if (result.createdNotifications.length === 0) {
@@ -647,6 +669,7 @@ async function deliverScheduledGoTimeAudienceNotifications(options: {
       buildGoTimeCallEventBody(
         playIntent.user.displayName,
         answeredUserIds.has(recipient.userId),
+        hostDelay,
       ),
   })
 }
@@ -669,18 +692,44 @@ function buildCreatorSummaryEndButtons(
   return seriesId ? [endButton, buildStopSeriesButton(seriesId)] : [endButton]
 }
 
+/**
+ * The host's "I'll be late", or once they said so "Update delay" and the way to take it back.
+ */
+function buildHostLateButtons(playIntentId: string, hostLate: boolean) {
+  const lateButton = new ButtonBuilder()
+    .setCustomId(`${creatorPlayIntentSummaryPrefix}:${playIntentId}:late`)
+    .setLabel(hostLate ? 'Update delay' : "I'll be late")
+    .setStyle(ButtonStyle.Secondary)
+
+  return hostLate
+    ? [
+        lateButton,
+        new ButtonBuilder()
+          .setCustomId(
+            `${creatorPlayIntentSummaryPrefix}:${playIntentId}:on-time`,
+          )
+          .setLabel("I'll be on time")
+          .setStyle(ButtonStyle.Secondary),
+      ]
+    : [lateButton]
+}
+
 function buildCreatorSummaryActionRow(
   playIntentId: string,
   seriesId: string | null,
+  hostLate: boolean,
 ) {
   return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+    ...buildHostLateButtons(playIntentId, hostLate),
     ...buildCreatorSummaryEndButtons(playIntentId, seriesId),
   )
 }
 
+/** At most five buttons, Discord's limit: starting, two about being late, and two that end things. */
 function buildCreatorSummaryScheduledActionRow(
   playIntentId: string,
   seriesId: string | null,
+  hostLate: boolean,
 ) {
   return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new ButtonBuilder()
@@ -689,6 +738,7 @@ function buildCreatorSummaryScheduledActionRow(
       )
       .setLabel('Start now')
       .setStyle(ButtonStyle.Primary),
+    ...buildHostLateButtons(playIntentId, hostLate),
     ...buildCreatorSummaryEndButtons(playIntentId, seriesId),
   )
 }
@@ -750,6 +800,19 @@ function buildResponseRow(
         .setLabel(runningLate ? 'Update delay' : "I'll be late")
         .setStyle(ButtonStyle.Secondary),
     )
+
+    // Saying they're in again is what takes the delay back, so this is that answer.
+    if (runningLate) {
+      buttons.push(
+        new ButtonBuilder()
+          .setCustomId(
+            responseCustomIdBuilder?.('interested') ??
+              `${playIntentNotificationPrefix}:${notificationId}:interested`,
+          )
+          .setLabel("I'll be on time")
+          .setStyle(ButtonStyle.Secondary),
+      )
+    }
   }
 
   if (responseChoice !== NotificationResponseChoice.DECLINE) {
@@ -784,13 +847,14 @@ function delay(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))
 }
 
-type ResponseConfirmationKind = 'interested' | 'pass' | 'late'
+type ResponseConfirmationKind = 'interested' | 'on-time' | 'pass' | 'late'
 
 const responseConfirmationCopy: Record<
   ResponseConfirmationKind,
   { label: string; style: ButtonStyle }
 > = {
   interested: { label: "✅ You're in!", style: ButtonStyle.Success },
+  'on-time': { label: '✅ Got it, on time', style: ButtonStyle.Success },
   pass: { label: '❌ Got it', style: ButtonStyle.Secondary },
   late: { label: '⏰ Got it — running late', style: ButtonStyle.Secondary },
 }
@@ -848,7 +912,15 @@ function buildMuteRow(creatorUserId: string, creatorDisplayName: string) {
   )
 }
 
-function buildScheduledCheckInResponseRow(notificationId: string) {
+/**
+ * "Still on" and "End call to play".
+ *
+ * @param extraButtons Drawn between the two: the host's late buttons, on their summary.
+ */
+function buildScheduledCheckInResponseRow(
+  notificationId: string,
+  extraButtons: ButtonBuilder[] = [],
+) {
   return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(
@@ -856,6 +928,7 @@ function buildScheduledCheckInResponseRow(notificationId: string) {
       )
       .setLabel('Still on')
       .setStyle(ButtonStyle.Success),
+    ...extraButtons,
     new ButtonBuilder()
       .setCustomId(`${scheduledPlayIntentCheckInPrefix}:${notificationId}:end`)
       .setLabel('End call to play')
@@ -1269,9 +1342,11 @@ function buildCompactPlayersValue(
   listsEveryone: boolean,
   audienceLabel: string | null,
 ) {
-  const listedCount = players.filter(
-    (player) => listsEveryone || player.status !== 'waiting',
-  ).length
+  // The picture lists the host as well, so they take one of its places.
+  const listedCount =
+    1 +
+    players.filter((player) => listsEveryone || player.status !== 'waiting')
+      .length
 
   if (listedCount > callCardMaximumListedPlayers) {
     return buildPlayIntentPlayersFieldValue(players, {
@@ -2097,6 +2172,8 @@ function buildCreatorPlayIntentSummaryComponents(
     seriesId?: string | null
     /** People who now fit the call but were not invited; adds the button that invites them. */
     newcomerCount?: number
+    /** Whether the host said they'll be late, which swaps "I'll be late" for "Update delay". */
+    hostLate?: boolean
   } = {},
 ) {
   if (!(options.forceInteractive ?? supportsDiscordInteractiveMessages())) {
@@ -2108,11 +2185,15 @@ function buildCreatorPlayIntentSummaryComponents(
     isActive ? (options.voiceChannelId ?? null) : null,
   )
   const seriesId = options.seriesId ?? null
+  const hostLate = options.hostLate ?? false
 
   if (isActive && options.pendingCheckInId) {
     return appendOpenInAppButton(
       [
-        buildScheduledCheckInResponseRow(options.pendingCheckInId),
+        buildScheduledCheckInResponseRow(
+          options.pendingCheckInId,
+          buildHostLateButtons(playIntentId, hostLate),
+        ),
         ...channelRows,
       ],
       buildPlayAppUrl(playIntentId),
@@ -2127,8 +2208,12 @@ function buildCreatorPlayIntentSummaryComponents(
         : []),
       isActive
         ? isScheduled
-          ? buildCreatorSummaryScheduledActionRow(playIntentId, seriesId)
-          : buildCreatorSummaryActionRow(playIntentId, seriesId)
+          ? buildCreatorSummaryScheduledActionRow(
+              playIntentId,
+              seriesId,
+              hostLate,
+            )
+          : buildCreatorSummaryActionRow(playIntentId, seriesId, hostLate)
         : (() => {
             const row = buildCreatorSummaryCleanupRow(playIntentId)
 
@@ -2831,6 +2916,7 @@ export function buildCreatorPlayIntentSummaryPreview(snapshot: {
   discordSpace?: CreatorPlayIntentSummarySnapshot['discordSpace']
   series?: CreatorPlayIntentSummarySnapshot['series']
   newcomerCount?: number
+  hostRunningLateAt?: Date | null
   currentTime?: Date
   /**
    * For admin previews: show the compact embed with the call card at this
@@ -2876,6 +2962,7 @@ export function buildCreatorPlayIntentSummaryPreview(snapshot: {
         shareToken: typedSnapshot.shareToken,
         seriesId: getRepeatingSeriesId(typedSnapshot),
         newcomerCount: typedSnapshot.newcomerCount,
+        hostLate: typedSnapshot.hostRunningLateAt != null,
         voiceChannelId: typedSnapshot.voiceChannelId,
       },
     ),
@@ -2901,6 +2988,7 @@ async function getCreatorPlayIntentSummarySnapshot(playIntentId: string) {
       shareToken: true,
       series: { select: { id: true, stoppedAt: true } },
       newcomerCount: true,
+      hostRunningLateAt: true,
       creatorDiscordDmChannelId: true,
       creatorDiscordDmMessageId: true,
       discordSpace: {
@@ -3130,6 +3218,7 @@ async function sendOrEditCreatorPlayIntentSummary(
       shareToken: snapshot.shareToken,
       seriesId: getRepeatingSeriesId(snapshot),
       newcomerCount: snapshot.newcomerCount,
+      hostLate: snapshot.hostRunningLateAt != null,
       voiceChannelId: snapshot.voiceChannelId,
     },
   )
@@ -3343,6 +3432,7 @@ export async function refreshTrackedCreatorPlayIntentSummaryMessages(
           shareToken: snapshot.shareToken,
           seriesId: getRepeatingSeriesId(snapshot),
           newcomerCount: snapshot.newcomerCount,
+          hostLate: snapshot.hostRunningLateAt != null,
           voiceChannelId: snapshot.voiceChannelId,
         },
       ),
@@ -3745,94 +3835,30 @@ export async function refreshTrackedPlayIntentNotificationDirectMessages(
     ...new Set(notifications.map((notification) => notification.userId)),
   ]
 
-  // Tracked SYSTEM DMs render the recipient's full updates log, so collect the
-  // sibling SYSTEM entries (which mostly carry no DM refs of their own) for
+  // Tracked SYSTEM DMs render the recipient's full updates log, so load it for
   // every (playIntent, recipient) pair being refreshed.
   // Invites carry the same log in their box, so include their pairs too.
-  const systemLogPairKeys = new Set(
-    notifications
-      .filter(
-        (notification) =>
-          notification.playIntentId &&
-          (notification.type === NotificationType.FRIEND_PLAYING ||
-            (notification.type === NotificationType.SYSTEM &&
-              notification.title !== callToPlayEndedSystemNotification.title)),
-      )
-      .map(
-        (notification) => `${notification.playIntentId}:${notification.userId}`,
-      ),
+  const systemLogPairs = notifications.flatMap((notification) =>
+    notification.playIntentId &&
+    (notification.type === NotificationType.FRIEND_PLAYING ||
+      (notification.type === NotificationType.SYSTEM &&
+        notification.title !== callToPlayEndedSystemNotification.title))
+      ? [
+          {
+            playIntentId: notification.playIntentId,
+            userId: notification.userId,
+          },
+        ]
+      : [],
   )
-  const systemLogEntriesByPairKey = new Map<
-    string,
-    PlayIntentUpdatesLogEntry[]
-  >()
-  let pendingResponsePairKeys = new Set<string>()
-
-  if (systemLogPairKeys.size > 0) {
-    const [systemLogRows, recipientTimezoneRows, pendingPairKeys] =
-      await Promise.all([
-        prisma.notification.findMany({
-          where: {
-            type: NotificationType.SYSTEM,
-            title: {
-              not: callToPlayEndedSystemNotification.title,
-            },
-            playIntentId: {
-              in: playIntentIds,
-            },
-            userId: {
-              in: recipientUserIds,
-            },
-          },
-          orderBy: [
-            {
-              createdAt: 'desc',
-            },
-            {
-              id: 'desc',
-            },
-          ],
-          select: {
-            playIntentId: true,
-            userId: true,
-            title: true,
-            body: true,
-            createdAt: true,
-          },
-        }),
-        prisma.user.findMany({
-          where: {
-            id: {
-              in: recipientUserIds,
-            },
-          },
-          select: {
-            id: true,
-            timezoneId: true,
-          },
-        }),
-        getPendingResponsePlayIntentPairKeys(playIntentIds, recipientUserIds),
-      ])
-
-    pendingResponsePairKeys = pendingPairKeys
-    const timezoneIdByUserId = new Map(
-      recipientTimezoneRows.map((row) => [row.id, row.timezoneId]),
-    )
-
-    for (const row of systemLogRows) {
-      const pairKey = `${row.playIntentId}:${row.userId}`
-
-      if (!systemLogPairKeys.has(pairKey)) {
-        continue
-      }
-
-      const entries = systemLogEntriesByPairKey.get(pairKey) ?? []
-      entries.push(
-        buildPlayIntentUpdatesLogEntry(row, timezoneIdByUserId.get(row.userId)),
-      )
-      systemLogEntriesByPairKey.set(pairKey, entries)
-    }
-  }
+  const [systemLogEntriesByPairKey, pendingResponsePairKeys] =
+    await Promise.all([
+      loadPlayIntentUpdatesLogs(systemLogPairs),
+      getPendingResponsePlayIntentPairKeys(
+        systemLogPairs.map((pair) => pair.playIntentId),
+        systemLogPairs.map((pair) => pair.userId),
+      ),
+    ])
 
   for (const playIntentId of playIntentIds) {
     complementarySpaceRecipientContextByPlayIntentId.set(
@@ -4331,6 +4357,13 @@ function buildExpiredMessage(reason: string) {
   )
 }
 
+/** The reply to "I'm in" from someone who had said they'd be late. */
+function buildOnTimeAcceptedMessage(creatorLabel: string) {
+  return buildDiscordPlainMessage("✅ You're On Time", [
+    `You are no longer marked as running late. ${creatorLabel} has been notified.`,
+  ])
+}
+
 function buildInterestedAcceptedMessage(
   creatorLabel: string,
   discordSpace?: PlayIntentDiscordSpaceRecipientContext | null,
@@ -4556,8 +4589,9 @@ async function upsertCreatorResponseSystemNotification(
       userId: options.recipientUserId,
       triggeredByUserId: options.triggeredByUserId,
       type: NotificationType.SYSTEM,
-      // Call events (go time, changes) are their own log lines.
-      title: { notIn: callEventTitles },
+      // Call events (go time, changes) and what they were seen doing (voice
+      // joins, launches) are their own log lines.
+      title: { notIn: [...callEventTitles, ...activityUpdateTitles] },
     },
     orderBy: {
       createdAt: 'desc',
@@ -4625,11 +4659,7 @@ export async function deleteCreatorResponseSystemNotifications(options: {
       },
       type: NotificationType.SYSTEM,
       title: {
-        in: [
-          creatorInterestUpdateSystemNotification.title,
-          creatorInterestWithdrawnSystemNotification.title,
-          creatorRunningLateSystemNotification.title,
-        ],
+        in: hostAnswerUpdateTitles,
       },
     },
     select: {
@@ -4797,6 +4827,8 @@ function parseCreatorPlayIntentSummaryAction(
 
   if (
     parts[2] !== 'start-now' &&
+    parts[2] !== 'late' &&
+    parts[2] !== 'on-time' &&
     parts[2] !== 'end' &&
     parts[2] !== 'cleanup' &&
     parts[2] !== 'delete-space'
@@ -4902,6 +4934,8 @@ async function applyRecipientResponseToPlayIntentNotification(options: {
   response: PlayIntentRecipientResponse
   /** Where they answered: a tap in Discord means they're looking at the invite. */
   source: 'app' | 'discord'
+  /** Leave an earlier "I'll be late" alone, for a caller about to save a new one. */
+  keepDelay?: boolean
 }) {
   const { notification, response } = options
 
@@ -4923,6 +4957,7 @@ async function applyRecipientResponseToPlayIntentNotification(options: {
   const responseTransition = resolveRecipientResponseTransition({
     previousChoice,
     response,
+    clearsDelay: notification.runningLateAt != null && !options.keepDelay,
   })
   const discordSpace =
     (
@@ -5039,12 +5074,18 @@ async function applyRecipientResponseToPlayIntentNotification(options: {
     }
   }
 
-  const creatorNotificationCopy = buildCreatorInterestedNotification({
-    recipientDisplayName: notification.user.displayName,
-  })
-  const audienceNotificationCopy = buildAudienceInterestedNotification({
-    recipientDisplayName: notification.user.displayName,
-  })
+  const isOnTimeAgain = responseTransition.acknowledgementKind === 'on-time'
+  const copyOptions = { recipientDisplayName: notification.user.displayName }
+  const creatorNotificationCopy = isOnTimeAgain
+    ? formatCreatorOnTimeSystemNotification(copyOptions)
+    : buildCreatorInterestedNotification(copyOptions)
+  const audienceNotificationCopy = isOnTimeAgain
+    ? formatAudienceOnTimeSystemNotification(copyOptions)
+    : buildAudienceInterestedNotification(copyOptions)
+  // "I'm in" means on time, so it takes back an earlier "I'll be late".
+  const clearedDelay = options.keepDelay
+    ? {}
+    : { runningLateAt: null, runningLateMinutes: null }
 
   if (responseTransition.shouldNotifyResponseChange) {
     await prisma.$transaction(async (transaction) => {
@@ -5055,6 +5096,7 @@ async function applyRecipientResponseToPlayIntentNotification(options: {
         data: {
           respondedAt: new Date(),
           responseChoice: NotificationResponseChoice.JOIN,
+          ...clearedDelay,
         },
       })
 
@@ -5075,6 +5117,7 @@ async function applyRecipientResponseToPlayIntentNotification(options: {
       data: {
         respondedAt: new Date(),
         responseChoice: NotificationResponseChoice.JOIN,
+        ...clearedDelay,
       },
       select: {
         id: true,
@@ -5125,6 +5168,15 @@ async function applyRecipientResponseToPlayIntentNotification(options: {
   }
 
   publishPlayIntentInvalidation()
+
+  if (isOnTimeAgain) {
+    return {
+      content: buildOnTimeAcceptedMessage(playIntent.user.displayName),
+      discordContent: buildOnTimeAcceptedMessage(creatorDiscordLabel),
+      discordComponents:
+        [] as ActionRowBuilder<MessageActionRowComponentBuilder>[],
+    }
+  }
 
   return {
     content: buildInterestedAcceptedMessage(
@@ -5268,6 +5320,8 @@ export async function respondToPlayIntentFromWeb(options: {
   userId: string
   playIntentId: string
   response: PlayIntentRecipientResponse
+  /** Leave an earlier "I'll be late" alone, for a caller about to save a new one. */
+  keepDelay?: boolean
 }) {
   const responseId = await findPlayIntentAudienceResponseId(
     prisma,
@@ -5281,6 +5335,7 @@ export async function respondToPlayIntentFromWeb(options: {
       userId: true,
       gameId: true,
       responseChoice: true,
+      runningLateAt: true,
       discordDmChannelId: true,
       discordDmMessageId: true,
       user: {
@@ -5350,6 +5405,7 @@ export async function respondToPlayIntentFromWeb(options: {
     notification,
     response: options.response,
     source: 'app',
+    keepDelay: options.keepDelay,
   })
 
   await refreshTrackedPlayIntentNotificationDirectMessages({
@@ -5602,6 +5658,9 @@ export async function startScheduledPlayIntentNow(
         windowStartsAt: now,
         // Go time follows right away, so a reminder still waiting must not go out.
         remindAt: null,
+        // Starting it now means the host is here.
+        hostRunningLateAt: null,
+        hostRunningLateMinutes: null,
       },
     })
 
@@ -6554,8 +6613,13 @@ export async function handlePlayIntentNotificationInteraction(
   })
 
   const steadyEmbeds = preservedPrompt.embeds
+  // Read before the answer was applied, so this is the delay it just took back.
+  const tookBackDelay = responseNotification.runningLateAt != null
+  const joinedConfirmationKind = tookBackDelay ? 'on-time' : 'interested'
   const confirmationKind: ResponseConfirmationKind =
-    action.response === NotificationResponseChoice.JOIN ? 'interested' : 'pass'
+    action.response === NotificationResponseChoice.JOIN
+      ? joinedConfirmationKind
+      : 'pass'
 
   // Acknowledge the click by flashing a short confirmation on the pressed button
   // instead of sending a separate "You're In" follow-up DM. The pressed message is
@@ -6705,6 +6769,7 @@ export async function handleCreatorPlayIntentSummaryInteraction(
         id: true,
         userId: true,
         expiresAt: true,
+        hostRunningLateMinutes: true,
         creatorDiscordDmChannelId: true,
         creatorDiscordDmMessageId: true,
       },
@@ -6728,6 +6793,31 @@ export async function handleCreatorPlayIntentSummaryInteraction(
         'This call-to-play summary is not available for your account anymore.',
       components: [buildLinkRow()],
     })
+    return
+  }
+
+  // First, as Discord only opens a form in answer to a press nothing has acknowledged yet. The
+  // form checks the call again when it is sent.
+  if (action.action === 'late') {
+    await interaction.showModal(
+      buildHostRunningLateModal(
+        playIntent.id,
+        playIntent.hostRunningLateMinutes,
+      ),
+    )
+    return
+  }
+
+  if (action.action === 'on-time') {
+    await acknowledgeDiscordAction(interaction)
+    // An ended call's summary belongs to the archive flow, so there is nothing to change.
+    if (playIntent.expiresAt > new Date()) {
+      await setHostRunningLate({
+        userId: identity.userId,
+        playIntentId: playIntent.id,
+        late: false,
+      })
+    }
     return
   }
 
@@ -6893,6 +6983,7 @@ export async function handleCreatorPlayIntentSummaryInteraction(
             shareToken: refreshedSnapshot.shareToken,
             seriesId: getRepeatingSeriesId(refreshedSnapshot),
             newcomerCount: refreshedSnapshot.newcomerCount,
+            hostLate: refreshedSnapshot.hostRunningLateAt != null,
             voiceChannelId: refreshedSnapshot.voiceChannelId,
           },
         )

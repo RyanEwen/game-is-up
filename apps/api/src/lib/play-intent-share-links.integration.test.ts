@@ -20,6 +20,7 @@ import {
   joinCallThroughLink,
   loadCallLinkPreview,
 } from './play-intent-share-links.js'
+import { creatorRunningLateSystemNotification } from './play-intent-system-notifications.js'
 
 test('share links: preview, join, refusals, cap and turning off', async () => {
   assertDisposableDatabase()
@@ -127,6 +128,20 @@ test('share links: preview, join, refusals, cap and turning off', async () => {
     })
     assert.equal(joined.responseChoice, 'JOIN')
     assert.ok(joined.runningLateAt)
+    // Late again keeps them late, without telling the host they're on time in between.
+    await joinCallThroughLink(token, joiner.id, 'late')
+    assert.deepEqual(
+      await prisma.notification.findMany({
+        where: {
+          playIntentId: callId,
+          userId: host.id,
+          triggeredByUserId: joiner.id,
+          type: 'SYSTEM',
+        },
+        select: { title: true },
+      }),
+      [{ title: creatorRunningLateSystemNotification.title }],
+    )
     // Now there is someone in: counted for everyone, named only for signed-in visitors.
     assert.equal((await loadCallLinkPreview(token, null))?.playerCount, 1)
     assert.deepEqual((await loadCallLinkPreview(token, null))?.players, [])

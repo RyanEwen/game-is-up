@@ -46,12 +46,12 @@ import { loadRecipientSeriesContexts } from './play-intent-series-members.js'
 import { loadRecipientReminderContexts } from './play-intent-personal-reminders.js'
 import { callToPlayEndedSystemNotification } from './play-intent-system-notifications.js'
 import {
-  buildCallPostedUpdateEntry,
   buildPlayIntentUpdatesBoxValue,
   buildPlayIntentUpdatesLogEntry,
   getPendingResponsePlayIntentPairKeys,
-  type PlayIntentUpdatesLogEntry,
+  loadPlayIntentUpdatesLogs,
 } from './play-intent-updates-log.js'
+import { selectUpdatesLogRows } from './play-intent-shared-updates.js'
 import { buildDiscordChannelUrl } from './discord-channel-urls.js'
 import { prisma } from './prisma.js'
 import { buildPlayIntentVoiceChannelContext } from './play-intent-voice-channel.js'
@@ -231,6 +231,8 @@ function buildCreatorSummaryRevisions(
     }>
     notifications: Array<{
       id?: string
+      gameId: string | null
+      triggeredByUserId: string | null
       userId: string
       type: NotificationType
       respondedAt: Date | null
@@ -244,18 +246,24 @@ function buildCreatorSummaryRevisions(
     }>
     series: { id: string; stoppedAt: Date | null } | null
     newcomerCount: number
+    hostRunningLateAt: Date | null
   },
   now: Date,
 ) {
   // The host's own update log, newest first, as the box builder takes it.
-  const hostLogRows = intent.notifications
-    .filter(
-      (notification) =>
-        notification.type === NotificationType.SYSTEM &&
-        notification.userId === intent.userId &&
-        notification.title !== callToPlayEndedSystemNotification.title,
-    )
-    .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
+  const hostLogRows = selectUpdatesLogRows(
+    intent.notifications
+      .filter(
+        (notification) =>
+          notification.type === NotificationType.SYSTEM &&
+          notification.title !== callToPlayEndedSystemNotification.title,
+      )
+      .sort(
+        (left, right) => right.createdAt.getTime() - left.createdAt.getTime(),
+      ),
+    intent.userId,
+    intent.userId,
+  )
   const revisionTimestamps = new Set<number>([intent.createdAt.getTime()])
 
   for (const notification of intent.notifications) {
@@ -294,6 +302,10 @@ function buildCreatorSummaryRevisions(
           discordSpace: intent.discordSpace,
           series: intent.series,
           newcomerCount: intent.newcomerCount,
+          hostRunningLateAt:
+            intent.hostRunningLateAt && intent.hostRunningLateAt <= currentTime
+              ? intent.hostRunningLateAt
+              : null,
           user: intent.user,
           targetDiscordServers: intent.targetDiscordServers,
           targetFriends: intent.targetFriends,
@@ -621,6 +633,7 @@ export async function buildDebugAdminSnapshot() {
             title: true,
             body: true,
             triggeredByUserId: true,
+            gameId: true,
             game: {
               select: {
                 title: true,
@@ -1170,6 +1183,8 @@ export async function buildDebugAdminSnapshot() {
           },
           notifications: intent.notifications.map((notification) => ({
             id: notification.id,
+            gameId: notification.gameId,
+            triggeredByUserId: notification.triggeredByUserId,
             userId: notification.userId,
             type: notification.type,
             respondedAt: notification.respondedAt,
@@ -1299,96 +1314,29 @@ export async function buildDebugAdminSnapshot() {
       notification.title !== callToPlayEndedSystemNotification.title,
   )
   // Invites show the same log in their box, so their pairs need entries too.
-  const systemLogPairKeys = new Set(
-    [
-      ...systemLogNotifications,
-      ...recentNotifications.filter(
-        (notification) =>
-          notification.type === NotificationType.FRIEND_PLAYING &&
-          notification.playIntentId,
-      ),
-    ].map(
-      (notification) => `${notification.playIntentId}:${notification.user.id}`,
+  const systemLogPairs = [
+    ...systemLogNotifications,
+    ...recentNotifications.filter(
+      (notification) => notification.type === NotificationType.FRIEND_PLAYING,
     ),
+  ].flatMap((notification) =>
+    notification.playIntentId
+      ? [
+          {
+            playIntentId: notification.playIntentId,
+            userId: notification.user.id,
+          },
+        ]
+      : [],
   )
-  const systemLogEntriesByPairKey = new Map<
-    string,
-    PlayIntentUpdatesLogEntry[]
-  >()
-  let systemLogPendingResponsePairKeys = new Set<string>()
-
-  if (systemLogPairKeys.size > 0) {
-    // Pair keys are "callId:userId"; they cover log rows and invites alike.
-    const systemLogPlayIntentIds = [
-      ...new Set([...systemLogPairKeys].map((key) => key.split(':')[0]!)),
-    ]
-    const systemLogRecipientUserIds = [
-      ...new Set([...systemLogPairKeys].map((key) => key.split(':')[1]!)),
-    ]
-    const [systemLogRows, systemLogRecipientTimezoneRows, pendingPairKeys] =
-      await Promise.all([
-        prisma.notification.findMany({
-          where: {
-            type: NotificationType.SYSTEM,
-            title: {
-              not: callToPlayEndedSystemNotification.title,
-            },
-            playIntentId: {
-              in: systemLogPlayIntentIds,
-            },
-          },
-          orderBy: [
-            {
-              createdAt: 'desc',
-            },
-            {
-              id: 'desc',
-            },
-          ],
-          select: {
-            playIntentId: true,
-            userId: true,
-            title: true,
-            body: true,
-            createdAt: true,
-          },
-        }),
-        prisma.user.findMany({
-          where: {
-            id: {
-              in: systemLogRecipientUserIds,
-            },
-          },
-          select: {
-            id: true,
-            timezoneId: true,
-          },
-        }),
-        getPendingResponsePlayIntentPairKeys(
-          systemLogPlayIntentIds,
-          systemLogRecipientUserIds,
-        ),
-      ])
-
-    systemLogPendingResponsePairKeys = pendingPairKeys
-    const timezoneIdByUserId = new Map(
-      systemLogRecipientTimezoneRows.map((row) => [row.id, row.timezoneId]),
-    )
-
-    for (const row of systemLogRows) {
-      const pairKey = `${row.playIntentId}:${row.userId}`
-
-      if (!systemLogPairKeys.has(pairKey)) {
-        continue
-      }
-
-      const entries = systemLogEntriesByPairKey.get(pairKey) ?? []
-      entries.push(
-        buildPlayIntentUpdatesLogEntry(row, timezoneIdByUserId.get(row.userId)),
-      )
-      systemLogEntriesByPairKey.set(pairKey, entries)
-    }
-  }
+  const [systemLogEntriesByPairKey, systemLogPendingResponsePairKeys] =
+    await Promise.all([
+      loadPlayIntentUpdatesLogs(systemLogPairs),
+      getPendingResponsePlayIntentPairKeys(
+        systemLogPairs.map((pair) => pair.playIntentId),
+        systemLogPairs.map((pair) => pair.userId),
+      ),
+    ])
 
   // Previews show the same Players section, missing-game line and opt-out dropdown as live
   // invites: per call, which games each previewed recipient does not own.
@@ -1624,22 +1572,11 @@ export async function buildDebugAdminSnapshot() {
                         // The invite's box carries the recipient's update log.
                         updatesBox:
                           notification.type === NotificationType.FRIEND_PLAYING
-                            ? buildPlayIntentUpdatesBoxValue([
-                                ...(systemLogEntriesByPairKey.get(
+                            ? buildPlayIntentUpdatesBoxValue(
+                                systemLogEntriesByPairKey.get(
                                   `${playIntent.id}:${notification.user.id}`,
-                                ) ?? []),
-                                // As sent: the host's posted line comes last.
-                                buildCallPostedUpdateEntry(
-                                  {
-                                    displayName: playIntent.user.displayName,
-                                    discordUserId:
-                                      playIntent.user.identities[0]
-                                        ?.providerUserId ?? null,
-                                  },
-                                  playIntent.createdAt,
-                                  notification.user.timezoneId,
-                                ),
-                              ])
+                                ) ?? [],
+                              )
                             : null,
                       }
                     : undefined,

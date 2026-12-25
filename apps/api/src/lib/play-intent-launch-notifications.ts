@@ -5,7 +5,8 @@
  * planned game (or joining the associated voice channel), this module records
  * a SYSTEM notification per recipient and re-syncs each recipient's per-intent
  * updates-log DM so the activity lands as a new log entry (with a fresh push
- * notification). Audience-side nudges go to every invited recipient who has
+ * notification). Whoever did it, and anyone who can't make it, get the same
+ * line as a quiet edit instead. Audience-side nudges go to every invited recipient who has
  * not passed — including invitees who have not responded yet, so live
  * activity doubles as a nudge to answer. Advisory locks prevent duplicate
  * notifications when concurrent presence events race for the same play
@@ -25,7 +26,11 @@ import {
   formatVoiceChannelJoinedSystemNotification,
   type SystemNotificationCopy,
 } from './play-intent-system-notifications.js'
-import { announcePlayIntentUpdate } from './play-intent-notification-responses.js'
+import {
+  announcePlayIntentUpdate,
+  refreshTrackedPlayIntentNotificationDirectMessages,
+  syncCreatorPlayIntentSummaryMessages,
+} from './play-intent-notification-responses.js'
 
 const replyAnchorNotificationTypes = [
   NotificationType.FRIEND_PLAYING,
@@ -337,6 +342,43 @@ async function notifyRestOfGroupAboutActivity<
       ]),
     ),
   })
+  await refreshQuietReaders({
+    playIntents: options.playIntents.filter((playIntent) =>
+      createdNotifications.some((row) => row.playIntentId === playIntent.id),
+    ),
+    triggeredByUserId: options.triggeredByUserId,
+    passedUsersByPlayIntentId,
+  })
+}
+
+/**
+ * Redraw the call for the people who were not told: whoever did it, and anyone who can't make it.
+ * Their update list gains the line, with no notification.
+ */
+async function refreshQuietReaders(options: {
+  playIntents: Array<{ id: string; userId: string }>
+  triggeredByUserId: string
+  passedUsersByPlayIntentId: Awaited<
+    ReturnType<typeof getPassedUsersByPlayIntentId>
+  >
+}) {
+  for (const playIntent of options.playIntents) {
+    const passedUsers = options.passedUsersByPlayIntentId.get(playIntent.id)
+
+    await refreshTrackedPlayIntentNotificationDirectMessages({
+      playIntentIds: [playIntent.id],
+      userIds: [
+        options.triggeredByUserId,
+        ...(passedUsers ?? []).map((user) => user.id),
+      ],
+    })
+
+    if (playIntent.userId === options.triggeredByUserId) {
+      await syncCreatorPlayIntentSummaryMessages([playIntent.id], {
+        notifyOnActiveChange: false,
+      })
+    }
+  }
 }
 
 /**

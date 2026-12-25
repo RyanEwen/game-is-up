@@ -1,7 +1,7 @@
 /**
  * Call events (the reminder before the start, go time, the call changing, the
  * join-the-server step and the host's start-time check-in, which used to be
- * their own Discord replies, and the host's report on invites to people not on
+ * their own Discord replies, the host running late, and the host's report on invites to people not on
  * Game's Up! yet). They are lines in each person's update log, shown in the
  * "Updates" list on their live call message.
  *
@@ -18,6 +18,7 @@
 
 import {
   describePendingCallInviteSkipReason,
+  formatRunningLateLabel,
   type PendingCallInviteResult,
 } from '@game-is-up/shared'
 import { NotificationType } from '../generated/prisma/client.js'
@@ -38,6 +39,9 @@ export const checkInCallEventTitle = '⏰ Start time'
 export const checkInConfirmedCallEventTitle = '✅ Still on'
 export const pendingInvitesSentCallEventTitle = '📨 Invites'
 
+export const hostRunningLateCallEventTitle = '⏰ Host running late'
+export const hostOnTimeCallEventTitle = '✅ Host on time'
+
 /** Titles only these events use (see the module invariants). */
 export const callEventTitles = [
   reminderCallEventTitle,
@@ -47,6 +51,8 @@ export const callEventTitles = [
   checkInCallEventTitle,
   checkInConfirmedCallEventTitle,
   pendingInvitesSentCallEventTitle,
+  hostRunningLateCallEventTitle,
+  hostOnTimeCallEventTitle,
 ]
 
 /**
@@ -153,11 +159,25 @@ export function buildHostReminderCallEventBody(options: {
  * What go time says to one person.
  *
  * @param answered Whether they already said they're in; anyone else is asked.
+ * @param hostDelay Set when the host said beforehand that they'll be late, so the line does not
+ *   claim it is starting now.
  */
 export function buildGoTimeCallEventBody(
   hostDisplayName: string,
   answered: boolean,
+  hostDelay: { minutes: number | null } | null = null,
 ) {
+  if (hostDelay) {
+    const line = buildHostLateCallEventBody(
+      hostDisplayName,
+      true,
+      hostDelay.minutes,
+      true,
+    )
+
+    return answered ? line : `${line} Are you in?`
+  }
+
   return answered
     ? `${hostDisplayName} says it's starting now.`
     : `${hostDisplayName} says it's still on. Are you in?`
@@ -181,6 +201,47 @@ export function buildCallChangedCallEventBody(
   ]
     .filter((line): line is string => Boolean(line))
     .join(' ')
+}
+
+/**
+ * What everyone hears when the host says they'll be late, changes how late, or is on time after all.
+ *
+ * @param runningLateMinutes Their estimate, or null when they gave none.
+ * @param confirmedCall Whether saying it also answered "Still on?". This line then stands in for
+ *   the go-time one, so it says the call is on.
+ */
+export function buildHostLateCallEventBody(
+  hostDisplayName: string,
+  late: boolean,
+  runningLateMinutes: number | null,
+  confirmedCall = false,
+) {
+  if (!late) {
+    return `${hostDisplayName} will be on time after all.`
+  }
+
+  const label = formatRunningLateLabel(runningLateMinutes).toLowerCase()
+
+  return confirmedCall
+    ? `${hostDisplayName} says it's still on, but is ${label}.`
+    : `${hostDisplayName} is hosting but ${label}.`
+}
+
+/** The host's own quiet line for the same change (they just made it). */
+export function buildOwnLateCallEventBody(
+  late: boolean,
+  runningLateMinutes: number | null,
+  confirmedCall = false,
+) {
+  if (!late) {
+    return "You said you'll be on time after all, and let everyone know."
+  }
+
+  const label = formatRunningLateLabel(runningLateMinutes).toLowerCase()
+
+  return confirmedCall
+    ? `You confirmed it's still on, and let everyone know you're ${label}.`
+    : `You said you're ${label}, and let everyone know.`
 }
 
 /** The join-the-server step for someone not yet in the call's server. */

@@ -2528,6 +2528,10 @@ export async function upsertCurrentPlayIntent(
           windowEndsAt: endsAt,
           expiresAt: endsAt,
           ...reminder,
+          // "About 15 minutes late" was about the old start.
+          ...(existingIntent?.windowStartsAt.getTime() !== startsAt.getTime()
+            ? { hostRunningLateAt: null, hostRunningLateMinutes: null }
+            : {}),
           // The audience was just worked out again, so nobody is left to offer.
           newcomerCount: 0,
           platforms: {

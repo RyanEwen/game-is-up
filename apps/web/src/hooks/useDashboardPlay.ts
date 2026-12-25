@@ -28,6 +28,7 @@ import type {
 } from '@game-is-up/shared'
 import {
   discordVoiceChannelsResponseSchema,
+  hostRunningLateResultSchema,
   maximumPlayIntentGameSelectionCount,
   playIntentDiscordSpaceDeleteResponseSchema,
   playIntentDiscordSpaceRetryResponseSchema,
@@ -239,6 +240,17 @@ export type DashboardPlayViewProps = {
   playIntentDeletePendingIntentId: string | null
   onDeletePlayIntent: (playIntentId: string) => Promise<boolean>
   playIntentPreviews: PlayIntentPreview[]
+  /** The viewer's own call whose "running late" state is being saved, or null. */
+  playIntentHostLatePendingIntentId: string | null
+  /**
+   * Say the viewer will be late for their own call (minutes null when unsure), or with `late` false
+   * that they'll be on time after all. Resolves to whether it was saved.
+   */
+  onSetHostRunningLate: (
+    playIntentId: string,
+    late: boolean,
+    runningLateMinutes?: number | null,
+  ) => Promise<boolean>
   playIntentResponsePendingIntentId: string | null
   onRespondToPlayIntent: (
     playIntentId: string,
@@ -425,6 +437,25 @@ export function useDashboardPlay({
         },
       ),
   })
+  const hostLateMutation = useMutation({
+    mutationFn: (variables: {
+      playIntentId: string
+      late: boolean
+      runningLateMinutes: number | null
+    }) =>
+      apiRequest(
+        `/api/play-intents/${variables.playIntentId}/host-late`,
+        hostRunningLateResultSchema,
+        'Unable to update your delay right now.',
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            late: variables.late,
+            runningLateMinutes: variables.runningLateMinutes,
+          }),
+        },
+      ),
+  })
   const discordSpaceDeleteMutation = useMutation({
     mutationFn: (playIntentId: string) =>
       apiRequest(
@@ -459,6 +490,9 @@ export function useDashboardPlay({
   const playIntentStartNowPendingIntentId = pendingVariable(startNowMutation)
   const playIntentResponsePendingIntentId = respondMutation.isPending
     ? (respondMutation.variables?.playIntentId ?? null)
+    : null
+  const playIntentHostLatePendingIntentId = hostLateMutation.isPending
+    ? (hostLateMutation.variables?.playIntentId ?? null)
     : null
   const playIntentDiscordSpaceDeletePendingIntentId = pendingVariable(
     discordSpaceDeleteMutation,
@@ -1449,6 +1483,25 @@ export function useDashboardPlay({
     [respondMutation, runAction],
   )
 
+  const handleSetHostRunningLate = useCallback(
+    (
+      playIntentId: string,
+      late: boolean,
+      runningLateMinutes: number | null = null,
+    ) =>
+      runAction(
+        () =>
+          hostLateMutation.mutateAsync({
+            playIntentId,
+            late,
+            runningLateMinutes,
+          }),
+        'Unable to update your delay right now.',
+        (result) => result.message,
+      ),
+    [hostLateMutation, runAction],
+  )
+
   const handleDeletePlayIntentDiscordSpace = useCallback(
     async (playIntentId: string) => {
       await runAction(
@@ -1574,6 +1627,8 @@ export function useDashboardPlay({
     playIntentDeletePendingIntentId,
     onDeletePlayIntent: handleDeletePlayIntent,
     playIntentPreviews,
+    playIntentHostLatePendingIntentId,
+    onSetHostRunningLate: handleSetHostRunningLate,
     playIntentResponsePendingIntentId,
     onRespondToPlayIntent: handleRespondToPlayIntent,
     playIntentDiscordSpaceRetryPendingIntentId,

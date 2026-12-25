@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {
+  cardImageColors,
+  cardImageIconPaths,
+  icon,
+} from './card-image-elements.js'
 import type { RepeatSchedule } from '@game-is-up/shared'
 import {
   buildCallCardWhen,
@@ -261,6 +266,59 @@ test('a broad call counts people the list leaves out', () => {
       ['NO ANSWER YET', 23, 0],
     ],
   )
+})
+
+test('the host is first in their group with a crown, and counted with whoever else is coming', () => {
+  const host = {
+    name: 'Zed',
+    avatarUrl: null,
+    status: 'interested' as const,
+    isHost: true,
+  }
+  const audience = {
+    summary: '1 interested',
+    players: [
+      { name: 'Alex', avatarUrl: null, status: 'interested' as const },
+      host,
+    ],
+  }
+  const [coming] = planPlayerGroups(audience)
+
+  assert.deepEqual(
+    coming?.shown.map((player) => player.name),
+    ['Zed', 'Alex'],
+  )
+  assert.equal(coming?.count, 2)
+
+  const [late] = planPlayerGroups({
+    ...audience,
+    players: [{ ...host, status: 'running-late', runningLateMinutes: 15 }],
+  })
+  assert.equal(late?.label, 'RUNNING LATE')
+
+  // The crown is the one thing marking the host adds to the drawing.
+  const crownsIn = (isHost: boolean) =>
+    // Icons are drawn as base64 images.
+    JSON.stringify(
+      buildCallCardTree(
+        {
+          ...baseModel,
+          audience: { summary: '', players: [{ ...host, isHost }] },
+        },
+        noImages,
+        null,
+        5,
+      ).tree,
+    ).split(
+      icon(
+        cardImageIconPaths.crown,
+        cardImageColors.accent,
+        fullChipSize.hostIcon,
+      ).props.src as string,
+    ).length - 1
+  assert.equal(crownsIn(true), 1)
+  assert.equal(crownsIn(false), 0)
+  assert.match(describeCallCard({ ...baseModel, audience }), /Zed: host/)
 })
 
 test('rows stay full size until the list would outgrow the column beside it', () => {

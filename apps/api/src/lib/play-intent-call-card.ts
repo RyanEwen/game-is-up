@@ -5,7 +5,9 @@
  *
  * Who is listed follows the Players section in the text: everyone for calls to
  * specific people, otherwise only people who answered, with the rest counted
- * in the totals line. Answers come from the same recipient query. People
+ * in the totals line. Answers come from the same recipient query. The host is
+ * listed too, as coming or running late, but the totals line counts answers
+ * and so leaves them out. People
  * invited who are not on Game's Up! yet (pending invites) are listed as
  * invited.
  */
@@ -53,6 +55,8 @@ async function loadCalls(playIntentIds: string[]) {
       note: true,
       windowStartsAt: true,
       windowEndsAt: true,
+      hostRunningLateAt: true,
+      hostRunningLateMinutes: true,
       voiceChannelId: true,
       voiceChannelName: true,
       scope: true,
@@ -68,7 +72,13 @@ async function loadCalls(playIntentIds: string[]) {
 
 type LoadedCallRow = Awaited<ReturnType<typeof loadCalls>>[number]
 /** The call fields a card is drawn from (as loaded from the database). */
-export type PlayIntentCallCardSource = Omit<LoadedCallRow, 'series'> & {
+export type PlayIntentCallCardSource = Omit<
+  LoadedCallRow,
+  'series' | 'hostRunningLateAt' | 'hostRunningLateMinutes'
+> & {
+  /** When the host said they'll be late, and by how much; left out by samples. */
+  hostRunningLateAt?: Date | null
+  hostRunningLateMinutes?: number | null
   /** Its repeating series; left out by previews and samples drawn without one. */
   series?: LoadedCallRow['series']
 }
@@ -83,6 +93,19 @@ type Recipients = PlayIntentCallCardRecipients
 export type PlayIntentCallCardPendingInvitee = {
   displayName: string
   avatarUrl: string | null
+}
+
+/** The host as the card lists them: coming, unless they said they'll be late. */
+function buildHostPlayer(call: LoadedCall) {
+  const isLate = call.hostRunningLateAt != null
+
+  return {
+    name: toDrawableName(call.user.displayName, call.user.handle),
+    avatarUrl: call.user.avatarUrl,
+    status: isLate ? 'running-late' : 'interested',
+    runningLateMinutes: isLate ? (call.hostRunningLateMinutes ?? null) : null,
+    isHost: true,
+  } satisfies CallCardPlayer
 }
 
 /**
@@ -130,14 +153,16 @@ function buildAudience(
     })
   }
 
+  const hostPlayer = buildHostPlayer(call)
+
   if (answered.length === 0) {
-    return { summary: 'No one has been invited yet', players: [] }
+    return { summary: 'No one has been invited yet', players: [hostPlayer] }
   }
 
   // Counted from everyone, since a broad call's list leaves out people who
-  // have not answered.
+  // have not answered. The host is listed, so they are counted too.
   const counts: NonNullable<NonNullable<CallCardModel['audience']>['counts']> =
-    {}
+    { [hostPlayer.status]: 1 }
   for (const { totals } of answered) {
     counts[totals.status] = (counts[totals.status] ?? 0) + 1
   }
@@ -147,9 +172,12 @@ function buildAudience(
       answered.map((entry) => entry.totals),
     ),
     counts,
-    players: answered
-      .map((entry) => entry.card)
-      .filter((player) => listEveryone || player.status !== 'waiting'),
+    players: [
+      hostPlayer,
+      ...answered
+        .map((entry) => entry.card)
+        .filter((player) => listEveryone || player.status !== 'waiting'),
+    ],
   }
 }
 

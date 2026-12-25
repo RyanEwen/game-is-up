@@ -31,6 +31,8 @@ export type CallCardPlayer = {
   avatarUrl: string | null
   status: CallCardPlayerStatus
   runningLateMinutes?: number | null
+  /** The call's host: listed first in their group, with a crown. */
+  isHost?: boolean
 }
 
 /** One composer step in the tracker strip. */
@@ -95,7 +97,7 @@ export type CallCardModel = {
     players: CallCardPlayer[]
     /**
      * How many gave each answer, counting people `players` leaves out (broad
-     * calls list only people who answered). Absent: count `players`.
+     * calls list only people who answered) and the host. Absent: count `players`.
      */
     counts?: Partial<Record<CallCardAnswer, number>>
   } | null
@@ -226,6 +228,19 @@ export const callCardStatusOrder: CallCardPlayerStatus[] = [
   'invited',
 ]
 
+/** One listed person in the text description: "Sam: interested", or "Avery: host, running late". */
+function describePlayer(player: CallCardPlayer) {
+  if (player.isHost) {
+    return player.status === 'running-late'
+      ? `${player.name}: host, running late`
+      : `${player.name}: host`
+  }
+
+  return player.status === 'invited'
+    ? player.name
+    : `${player.name}: ${callCardStatusLabels[player.status].toLowerCase()}`
+}
+
 /** "STARTS WHEN POSTED" to "Starts when posted", for read-aloud text. */
 function sentenceCase(text: string) {
   const lower = text.toLowerCase()
@@ -263,11 +278,7 @@ export function describeCallCard(model: CallCardModel) {
       ? [
           model.audience.sentTo ? `Sent to ${model.audience.sentTo}` : null,
           model.audience.summary,
-          ...model.audience.players.map((player) =>
-            player.status === 'invited'
-              ? player.name
-              : `${player.name}: ${callCardStatusLabels[player.status].toLowerCase()}`,
-          ),
+          ...model.audience.players.map(describePlayer),
         ]
           .filter(Boolean)
           .join('. ')

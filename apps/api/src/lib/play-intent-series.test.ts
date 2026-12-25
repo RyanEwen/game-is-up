@@ -117,7 +117,11 @@ test('invites go out the chosen number of days ahead at the same clock time', ()
 
 test('a series is abandoned after two ignored calls that span a week', () => {
   /** Calls every so many days, newest first; true for each one the host ignored. */
-  const count = (daysApart: number, ignored: boolean[]) =>
+  const count = (
+    daysApart: number,
+    ignored: boolean[],
+    hostRunningLateAt: Date | null = null,
+  ) =>
     countAbandonedCalls(
       ignored.map((wasIgnored, index) => {
         const startsAt = new Date(
@@ -127,6 +131,7 @@ test('a series is abandoned after two ignored calls that span a week', () => {
         return {
           seriesStartsAt: startsAt,
           windowStartsAt: startsAt,
+          hostRunningLateAt,
           notifications: [
             {
               respondedAt: startsAt,
@@ -141,6 +146,8 @@ test('a series is abandoned after two ignored calls that span a week', () => {
 
   assert.equal(count(7, [true, true]), 2)
   assert.equal(count(30, [true, true]), 2)
+  // A host who said they'd be late was around, so the call was not ignored.
+  assert.equal(count(7, [true, true], new Date()), 0)
   assert.equal(count(30, [true]), 0)
   assert.equal(count(7, [true, false, true]), 0)
   assert.equal(count(1, [true, true]), 0)

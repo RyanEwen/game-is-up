@@ -7,7 +7,9 @@ import {
   markRunningLateFromWeb,
   PlayIntentNotificationResponseError,
 } from './play-intent-notification-responses.js'
+import { setHostRunningLate } from './play-intent-host-late.js'
 import {
+  hostRunningLateModalPrefix,
   runningLateMinutesFieldId,
   runningLateModalPrefix,
 } from './play-intent-running-late-modal.js'
@@ -16,7 +18,53 @@ import { buildDiscordNoticeMessage } from './discord-notices.js'
 
 /** Identifies this flow's modal submissions without intercepting other Discord forms. */
 export function isRunningLateModalCustomId(customId: string) {
-  return customId.startsWith(`${runningLateModalPrefix}:`)
+  return (
+    customId.startsWith(`${runningLateModalPrefix}:`) ||
+    customId.startsWith(`${hostRunningLateModalPrefix}:`)
+  )
+}
+
+/**
+ * Saves the submitted estimate for whoever the form was opened by: the call's host, or a player
+ * through their own invite.
+ *
+ * @param userId The submitter's account, or null when they have none.
+ * @returns The confirmation to show, or null when the form is not theirs.
+ */
+async function saveEstimate(
+  customId: string,
+  userId: string | null,
+  runningLateMinutes: number | null,
+) {
+  const separator = customId.indexOf(':')
+  const prefix = customId.slice(0, separator)
+  const subjectId = customId.slice(separator + 1)
+
+  if (!userId) {
+    return null
+  }
+
+  if (prefix === hostRunningLateModalPrefix) {
+    return setHostRunningLate({
+      userId,
+      playIntentId: subjectId,
+      late: true,
+      runningLateMinutes,
+    })
+  }
+
+  const notification = await prisma.notification.findFirst({
+    where: { id: subjectId, userId },
+    select: { playIntentId: true },
+  })
+
+  return notification?.playIntentId
+    ? markRunningLateFromWeb({
+        userId,
+        playIntentId: notification.playIntentId,
+        runningLateMinutes,
+      })
+    : null
 }
 
 /** Rechecks identity, ownership, interest, and expiry when the estimate is submitted. */
@@ -25,9 +73,6 @@ export async function handleRunningLateModalSubmit(
 ) {
   try {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral })
-    const notificationId = interaction.customId.slice(
-      runningLateModalPrefix.length + 1,
-    )
     const estimate = parseRunningLateMinutes(
       interaction.fields.getTextInputValue(runningLateMinutesFieldId),
     )
@@ -52,16 +97,13 @@ export async function handleRunningLateModalSubmit(
       },
       select: { userId: true },
     })
-    let notification: { playIntentId: string | null } | null = null
+    const result = await saveEstimate(
+      interaction.customId,
+      identity?.userId ?? null,
+      estimate.data,
+    )
 
-    if (identity) {
-      notification = await prisma.notification.findFirst({
-        where: { id: notificationId, userId: identity.userId },
-        select: { playIntentId: true },
-      })
-    }
-
-    if (!identity || !notification?.playIntentId) {
+    if (!result) {
       await interaction.editReply(
         buildDiscordNoticeMessage({
           severity: 'error',
@@ -71,11 +113,6 @@ export async function handleRunningLateModalSubmit(
       return
     }
 
-    const result = await markRunningLateFromWeb({
-      userId: identity.userId,
-      playIntentId: notification.playIntentId,
-      runningLateMinutes: estimate.data,
-    })
     await interaction.editReply(
       buildDiscordNoticeMessage({
         severity: 'success',

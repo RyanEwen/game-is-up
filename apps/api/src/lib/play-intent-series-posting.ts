@@ -111,12 +111,18 @@ type IdleSeries = Prisma.PlayIntentSeriesGetPayload<{
 }>
 type SeriesCall = IdleSeries['playIntents'][number]
 
-/** Whether the host was asked "Still on?" at this call's start and never answered. */
-function wasCheckInIgnored(call: Pick<SeriesCall, 'notifications'>) {
+/**
+ * Whether the host was asked "Still on?" at this call's start and never answered. A host who said
+ * they'd be late was around, so that call is not one they ignored.
+ */
+function wasCheckInIgnored(
+  call: Pick<SeriesCall, 'notifications' | 'hostRunningLateAt'>,
+) {
   const [checkIn] = call.notifications
 
   return Boolean(
     checkIn &&
+    call.hostRunningLateAt === null &&
     (checkIn.respondedAt === null ||
       checkIn.responseChoice === NotificationResponseChoice.EXPIRED),
   )
@@ -130,7 +136,13 @@ function wasCheckInIgnored(call: Pick<SeriesCall, 'notifications'>) {
  */
 export function countAbandonedCalls(
   calls: Array<
-    Pick<SeriesCall, 'notifications' | 'seriesStartsAt' | 'windowStartsAt'>
+    Pick<
+      SeriesCall,
+      | 'notifications'
+      | 'hostRunningLateAt'
+      | 'seriesStartsAt'
+      | 'windowStartsAt'
+    >
   >,
 ) {
   const firstAnswered = calls.findIndex((call) => !wasCheckInIgnored(call))

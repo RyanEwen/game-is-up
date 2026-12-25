@@ -469,7 +469,7 @@ export function GettingStartedGuide({
               {
                 label: 'Players',
                 detail:
-                  "Down the right, grouped by answer: who is coming, running late, hasn't answered yet or can't make it.",
+                  "Down the right, grouped by answer: who is coming, running late, hasn't answered yet or can't make it. The crown marks the host.",
               },
               {
                 label: 'Voice',
@@ -479,7 +479,7 @@ export function GettingStartedGuide({
               {
                 label: 'Buttons',
                 detail:
-                  "Answer with I'm interested or Can't make it. Once you're in, you can also say you'll be late, invite a friend if the creator allows it, and pick when you're reminded. Open in App takes you to the call in the app.",
+                  "Answer with I'm interested or Can't make it. Once you're in, you can also say you'll be late (or on time after all), invite a friend if the creator allows it, and pick when you're reminded. Open in App takes you to the call in the app.",
               },
             ]}
           />
@@ -583,6 +583,14 @@ export function GettingStartedGuide({
             hasn&apos;t answered again, and reminds whoever is in, at your time
             unless they picked their own. If new people have come to fit the
             call by then, your summary offers to invite them.
+          </Typography>
+          <Typography level="body-md">
+            You&apos;re on the player list too, with a crown. Running behind?
+            Press <strong>I&apos;ll be late</strong> on the call&apos;s page or
+            your summary DM, and everyone still invited hears it, with the
+            minutes if you give them. The start time stays the same. When the
+            bot asks &quot;Still on?&quot;, saying you&apos;ll be late counts as
+            a yes.
           </Typography>
           <GuideTip>
             Have a regular game night? Set it to <strong>repeat</strong>: every

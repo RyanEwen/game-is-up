@@ -660,6 +660,10 @@ export async function buildPlayIntentDetail(
       startsAt: intent.windowStartsAt.toISOString(),
       endsAt: intent.windowEndsAt.toISOString(),
     },
+    hostRunningLate: intent.hostRunningLateAt != null,
+    hostRunningLateMinutes: intent.hostRunningLateAt
+      ? intent.hostRunningLateMinutes
+      : null,
     createdAt: intent.createdAt.toISOString(),
     audienceSummary: buildAudienceSummary({
       isOwnIntent,

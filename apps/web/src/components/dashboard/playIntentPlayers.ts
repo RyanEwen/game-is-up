@@ -14,6 +14,8 @@ export type PlayIntentPlayer = {
   avatarUrl: string | null
   status: 'interested' | 'late' | 'pass' | 'waiting'
   runningLateMinutes?: number | null
+  /** The call's host: listed first in their answer's group, with a crown. */
+  isHost?: boolean
   /** A short note under the name, for example that they are not on Game's Up! yet. */
   caption?: string
 }

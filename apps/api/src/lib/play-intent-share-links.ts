@@ -324,6 +324,8 @@ export async function joinCallThroughLink(
       choice === 'pass'
         ? NotificationResponseChoice.DECLINE
         : NotificationResponseChoice.JOIN,
+    // Someone already late who presses "late" again must not be announced as on time first.
+    keepDelay: choice === 'late',
   })
 
   if (choice === 'late') {

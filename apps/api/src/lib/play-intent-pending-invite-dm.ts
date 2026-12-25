@@ -14,7 +14,7 @@
  *
  * Updates: the DM is only ever edited, never re-sent, so the person sees every change without a
  * new notification (a product decision: they have not joined yet, so they are not pinged). The
- * Updates list joins the host's lines that everyone on a call hears about (answers, running late,
+ * Updates list joins the lines everyone on a call shares (answers, running late,
  * voice joins, game launches) with the invite's own go-time and call-changed lines
  * (`PlayIntentPendingInviteEvent`), stamped in the host's zone. Edits are
  * debounced per call (`schedulePendingInviteDmRefresh`), so a burst of answers costs one edit.
@@ -57,14 +57,8 @@ import {
   buildPlayIntentUpdatesLogEntry,
   type PlayIntentUpdatesLogEntry,
 } from './play-intent-updates-log.js'
-import {
-  creatorInterestUpdateSystemNotification,
-  creatorInterestWithdrawnSystemNotification,
-  creatorRunningLateSystemNotification,
-  groupLaunchedGameSystemNotification,
-  interestedPlayerLaunchedGameSystemNotification,
-  voiceChannelJoinedSystemNotification,
-} from './play-intent-system-notifications.js'
+import { selectUpdatesLogRows } from './play-intent-shared-updates.js'
+import { callToPlayEndedSystemNotification } from './play-intent-system-notifications.js'
 import { isRepeatOfSeries } from './play-intent-series-members.js'
 import { buildClientCallInviteUrl } from './play-intent-urls.js'
 import { buildPlayIntentNotificationCopy } from './play-intents.js'
@@ -73,19 +67,6 @@ import { runInBackground } from './run-in-background.js'
 
 /** How long a call's changes are gathered before its pending-invite DMs are edited. */
 const refreshDelayMs = 3000
-
-/**
- * The host's Updates lines that a pending invitee also sees: events every player hears about.
- * Host-only lines (the start-time check-in, call-ended records) stay out.
- */
-const sharedUpdateTitles = new Set([
-  creatorInterestUpdateSystemNotification.title,
-  creatorInterestWithdrawnSystemNotification.title,
-  creatorRunningLateSystemNotification.title,
-  voiceChannelJoinedSystemNotification.title,
-  groupLaunchedGameSystemNotification.title,
-  interestedPlayerLaunchedGameSystemNotification.title,
-])
 
 /** The ways a pending invite's DM can end; each leaves a plain note with no buttons. */
 export type PendingInviteClosedState = 'removed' | 'ended' | 'stopped'
@@ -158,10 +139,9 @@ function buildPendingInviteNoteEmbed(call: PendingInviteCall) {
   )
 }
 
-/** The host's shared Updates lines, for the box on a pending invite's DM. */
 /**
- * The Updates list for one pending invite, newest first: the host's lines that every player hears
- * about, plus the invite's own call events (go time, call changes) recorded by
+ * The Updates list for one pending invite, newest first: the lines everyone on the call
+ * shares (`selectUpdatesLogRows`), plus the invite's own call events (go time, call changes) recorded by
  * `recordPendingInviteCallEvent`. Stamped in the host's zone, like the card.
  *
  * @param pendingInviteId The invite whose own events to include, or null for a brand-new invite.
@@ -170,15 +150,22 @@ async function loadPendingInviteUpdatesEntries(
   call: PendingInviteCall,
   pendingInviteId: string | null,
 ) {
-  const [hostRows, ownEvents] = await Promise.all([
+  const [callRows, ownEvents] = await Promise.all([
     prisma.notification.findMany({
       where: {
         playIntentId: call.id,
-        userId: call.userId,
         type: NotificationType.SYSTEM,
-        title: { in: [...sharedUpdateTitles] },
+        title: { not: callToPlayEndedSystemNotification.title },
       },
-      select: { title: true, body: true, createdAt: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        userId: true,
+        triggeredByUserId: true,
+        gameId: true,
+        title: true,
+        body: true,
+        createdAt: true,
+      },
     }),
     pendingInviteId
       ? prisma.playIntentPendingInviteEvent.findMany({
@@ -189,7 +176,7 @@ async function loadPendingInviteUpdatesEntries(
   ])
 
   return [
-    ...[...hostRows, ...ownEvents]
+    ...[...selectUpdatesLogRows(callRows, null, call.userId), ...ownEvents]
       .sort(
         (left, right) => right.createdAt.getTime() - left.createdAt.getTime(),
       )
