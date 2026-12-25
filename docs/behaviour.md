@@ -60,6 +60,7 @@ Automatic detected-game prompts open the same Discord call-to-play wizard, with 
 ### Updates list
 
 - Everyone on a call sees the same answers, running-late notices, voice joins and game launches in the Updates list on their Discord message, including their own and any from before they were invited. Only the others are notified: whoever did it, and anyone who can't make it, just finds the line in the list.
+- Everyone who joins the call's voice channel gets a line, once each. Only the first join notifies people; later ones are added quietly. Launching the game lists only the first person to do it.
 - Lines meant for one person stay in theirs: reminders, go time, what changed on the call, joining the call's server, and the host's "Still on?" question and invite report.
 
 ### Reminders

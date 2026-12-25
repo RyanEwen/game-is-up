@@ -117,6 +117,29 @@ test('a voice join is in the log of the person who joined and of everyone else',
       'nothing was sent to the person who did it',
     )
 
+    // The host joins next, then both leave and come back: one quiet line for the host, no repeats.
+    await prisma.userIdentity.create({
+      data: {
+        userId: host.id,
+        provider: 'DISCORD',
+        providerUserId: `discord-host-${prefix}`,
+      },
+    })
+    for (const name of [`host-${prefix}`, `host-${prefix}`, prefix]) {
+      await maybeSendPlayIntentVoiceChannelJoinNotifications({
+        discordUserId: `discord-${name}`,
+        channelId,
+      })
+    }
+    const hostJoined =
+      'host just joined the voice channel Lobby for this call to play.'
+    assert.deepEqual(await bodies(host.id), [hostJoined, ...shared])
+    assert.deepEqual(await bodies(other.id), [
+      hostJoined,
+      ...shared,
+      'host posted this call.',
+    ])
+
     // Several people at once, as a refresh loads them, read the same.
     const pairs = [host, player, other].map((user) => ({
       playIntentId: callId,
@@ -125,7 +148,7 @@ test('a voice join is in the log of the person who joined and of everyone else',
     const logs = await loadPlayIntentUpdatesLogs(pairs)
     assert.deepEqual(
       pairs.map((pair) => logs.get(updatesLogPairKey(pair))?.length),
-      [2, 3, 3],
+      [3, 4, 4],
     )
   } finally {
     await prisma.user.deleteMany({ where: { handle: { startsWith: prefix } } })

@@ -6,7 +6,9 @@
  * a SYSTEM notification per recipient and re-syncs each recipient's per-intent
  * updates-log DM so the activity lands as a new log entry (with a fresh push
  * notification). Whoever did it, and anyone who can't make it, get the same
- * line as a quiet edit instead. Audience-side nudges go to every invited recipient who has
+ * line as a quiet edit instead. Only a call's first voice join notifies; each
+ * later person to join gets a line that everyone sees as a quiet edit, once
+ * per person. Audience-side nudges go to every invited recipient who has
  * not passed — including invitees who have not responded yet, so live
  * activity doubles as a nudge to answer. Advisory locks prevent duplicate
  * notifications when concurrent presence events race for the same play
@@ -44,6 +46,8 @@ type CreatedSystemNotification = {
   playIntentId: string
   title: string
   body: string
+  /** Listed without notifying anyone, as the call already announced one like it. */
+  isQuiet: boolean
 }
 
 export function resolvePlayIntentActivityRecipientUserIds(options: {
@@ -97,6 +101,13 @@ async function lockLaunchNotification(
   await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`
 }
 
+/**
+ * Store an activity line for each recipient, unless the call already has it.
+ *
+ * @param options.listLaterPeople Whether each further person gets a line of their own, marked quiet.
+ *   Otherwise only the first person to do it is listed.
+ * @returns The new rows; empty when nothing new happened.
+ */
 async function createSystemNotificationsIfMissing(options: {
   recipientUserIds: string[]
   triggeredByUserId: string
@@ -104,6 +115,7 @@ async function createSystemNotificationsIfMissing(options: {
   gameId?: string | null
   title: string
   body: string
+  listLaterPeople: boolean
 }) {
   const recipientUserIds = [
     ...new Set(options.recipientUserIds.filter(Boolean)),
@@ -123,23 +135,25 @@ async function createSystemNotificationsIfMissing(options: {
       }),
     )
 
-    const existingNotification = await transaction.notification.findFirst({
+    const existingNotifications = await transaction.notification.findMany({
       where: {
         playIntentId: options.playIntentId,
         gameId: options.gameId ?? null,
         type: NotificationType.SYSTEM,
         title: options.title,
       },
-      select: {
-        id: true,
-      },
+      select: { triggeredByUserId: true },
     })
+    const isQuiet = existingNotifications.length > 0
+    const isAlreadyListed = existingNotifications.some(
+      (row) => row.triggeredByUserId === options.triggeredByUserId,
+    )
 
-    if (existingNotification) {
+    if (isAlreadyListed || (isQuiet && !options.listLaterPeople)) {
       return [] as CreatedSystemNotification[]
     }
 
-    return Promise.all(
+    const rows = await Promise.all(
       recipientUserIds.map((recipientUserId) =>
         transaction.notification.create({
           data: {
@@ -150,6 +164,8 @@ async function createSystemNotificationsIfMissing(options: {
             type: NotificationType.SYSTEM,
             title: options.title,
             body: options.body,
+            // Nothing is sent for a quiet line; the list is how it reaches them.
+            deliveredAt: isQuiet ? new Date() : null,
           },
           select: {
             id: true,
@@ -161,6 +177,8 @@ async function createSystemNotificationsIfMissing(options: {
         }),
       ),
     )
+
+    return rows.map((row) => ({ ...row, isQuiet }))
   })
 }
 
@@ -257,6 +275,8 @@ async function notifyRestOfGroupAboutActivity<
   playIntents: Intent[]
   triggeredByUserId: string
   gameId?: string | null
+  /** As for `createSystemNotificationsIfMissing`. */
+  listLaterPeople?: boolean
   buildNotificationCopy: (playIntent: Intent) => SystemNotificationCopy
 }) {
   if (options.playIntents.length === 0) {
@@ -306,6 +326,7 @@ async function notifyRestOfGroupAboutActivity<
           gameId: options.gameId,
           title: notificationCopy.title,
           body: notificationCopy.body,
+          listLaterPeople: options.listLaterPeople ?? false,
         })
       }),
     )
@@ -334,7 +355,7 @@ async function notifyRestOfGroupAboutActivity<
   })
 
   await deliverSystemNotifications({
-    notifications: createdNotifications,
+    notifications: createdNotifications.filter((row) => !row.isQuiet),
     recipientDiscordUserIdByUserId: new Map(
       recipientIdentities.map((identity) => [
         identity.userId,
@@ -343,20 +364,32 @@ async function notifyRestOfGroupAboutActivity<
     ),
   })
   await refreshQuietReaders({
-    playIntents: options.playIntents.filter((playIntent) =>
-      createdNotifications.some((row) => row.playIntentId === playIntent.id),
-    ),
+    playIntents: options.playIntents.flatMap((playIntent) => {
+      const row = createdNotifications.find(
+        (created) => created.playIntentId === playIntent.id,
+      )
+
+      return row
+        ? [
+            {
+              id: playIntent.id,
+              userId: playIntent.userId,
+              isQuiet: row.isQuiet,
+            },
+          ]
+        : []
+    }),
     triggeredByUserId: options.triggeredByUserId,
     passedUsersByPlayIntentId,
   })
 }
 
 /**
- * Redraw the call for the people who were not told: whoever did it, and anyone who can't make it.
- * Their update list gains the line, with no notification.
+ * Redraw the call for the people who were not told: whoever did it, and anyone who can't make it,
+ * or everyone when the line is quiet. Their update list gains it, with no notification.
  */
 async function refreshQuietReaders(options: {
-  playIntents: Array<{ id: string; userId: string }>
+  playIntents: Array<{ id: string; userId: string; isQuiet: boolean }>
   triggeredByUserId: string
   passedUsersByPlayIntentId: Awaited<
     ReturnType<typeof getPassedUsersByPlayIntentId>
@@ -367,13 +400,16 @@ async function refreshQuietReaders(options: {
 
     await refreshTrackedPlayIntentNotificationDirectMessages({
       playIntentIds: [playIntent.id],
-      userIds: [
-        options.triggeredByUserId,
-        ...(passedUsers ?? []).map((user) => user.id),
-      ],
+      // Left out, it redraws everyone's.
+      userIds: playIntent.isQuiet
+        ? undefined
+        : [
+            options.triggeredByUserId,
+            ...(passedUsers ?? []).map((user) => user.id),
+          ],
     })
 
-    if (playIntent.userId === options.triggeredByUserId) {
+    if (playIntent.isQuiet || playIntent.userId === options.triggeredByUserId) {
       await syncCreatorPlayIntentSummaryMessages([playIntent.id], {
         notifyOnActiveChange: false,
       })
@@ -485,6 +521,7 @@ export async function maybeSendPlayIntentVoiceChannelJoinNotifications(options: 
   await notifyRestOfGroupAboutActivity({
     playIntents: activePlayIntents,
     triggeredByUserId: actorIdentity.userId,
+    listLaterPeople: true,
     buildNotificationCopy: (playIntent) =>
       formatVoiceChannelJoinedSystemNotification({
         actorDisplayName: actorIdentity.user.displayName,
