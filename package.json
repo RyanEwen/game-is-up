@@ -87,6 +87,12 @@
     },
     "eslint-plugin-jsx-a11y": {
       "eslint": "$eslint"
+    },
+    "htmlparser2": {
+      "domutils": "4.1.2"
+    },
+    "workbox-build": {
+      "glob": "14.0.9"
     }
   }
 }
