@@ -64,7 +64,8 @@ const composerSteps: React.ComponentProps<typeof ComposerStepMock>[] = [
   {
     sample: 'composer-when',
     title: 'Post a call to play: When',
-    guidance: "Times are read in your Game's Up! timezone (America/Toronto).",
+    guidance:
+      "Starts today at 8:30 PM. Times are read in your Game's Up! timezone (America/Toronto).",
     controls: [
       {
         buttons: [

@@ -123,6 +123,7 @@ import {
 import {
   buildDraftScheduleLines,
   buildDraftScheduleSelects,
+  buildDraftStartLine,
   buildRepeatModal,
   customRepeatValue,
   parseDraftSchedulePick,
@@ -1238,7 +1239,12 @@ export async function renderComposerView(
         )
       }
 
-      extraGuidance = `Times are read in your Game's Up! timezone (${user.timezoneId}).`
+      extraGuidance = [
+        buildDraftStartLine(draft, user.timezoneId, new Date()),
+        `Times are read in your Game's Up! timezone (${user.timezoneId}).`,
+      ]
+        .filter(Boolean)
+        .join(' ')
       stepActions.push(
         composerButton(
           'title-note:edit',
@@ -2319,10 +2325,16 @@ export async function handleCtpComposerModalSubmit(
       }
     } else if (action === 'modal:end-time') {
       const now = new Date()
+      const startsAt =
+        draft.startMode === DiscordCtpComposerStartMode.SCHEDULED &&
+        draft.startAt
+          ? draft.startAt
+          : now
       const parsed = parseComposerStartInput(
         interaction.fields.getTextInputValue('end'),
         user.timezoneId,
         now,
+        startsAt,
       )
 
       if (parsed.kind === 'error') {
@@ -2333,11 +2345,6 @@ export async function handleCtpComposerModalSubmit(
           message: 'Choose an end time that is later than the start.',
         }
       } else {
-        const startsAt =
-          draft.startMode === DiscordCtpComposerStartMode.SCHEDULED &&
-          draft.startAt
-            ? draft.startAt
-            : now
         const minutes = Math.round(
           (parsed.startAt.getTime() - startsAt.getTime()) / (60 * 1000),
         )

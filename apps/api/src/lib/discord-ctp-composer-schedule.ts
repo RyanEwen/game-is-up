@@ -16,8 +16,10 @@ import {
   createRepeatPick,
   describeRepeat,
   fitInviteDaysBefore,
+  formatDateTime,
   formatPlayIntentInviteDaysBefore,
   formatPlayIntentReminderLead,
+  formatRelativeDay,
   isSameRepeat,
   maximumRepeatEvery,
   playIntentInviteDaysBeforeChoices,
@@ -74,10 +76,42 @@ const repeatPresets: Record<string, RepeatPick> = {
 }
 
 /** The draft's chosen start, or null when it starts as soon as it is posted. */
-function getScheduledStart(draft: ScheduleDraft) {
+function getScheduledStart(
+  draft: Pick<ScheduleDraft, 'startMode' | 'startAt'>,
+) {
   return draft.startMode === DiscordCtpComposerStartMode.SCHEDULED
     ? draft.startAt
     : null
+}
+
+/**
+ * "Starts tomorrow (Mon, Dec 28) at 7:30 AM.", worded as in the web composer, so a start on another
+ * day than the sender meant shows before posting. Says so when that time has passed. Null for a call
+ * that starts now.
+ */
+export function buildDraftStartLine(
+  draft: Pick<ScheduleDraft, 'startMode' | 'startAt'>,
+  timezoneId: string,
+  now: Date,
+) {
+  const startsAt = getScheduledStart(draft)
+
+  if (!startsAt) {
+    return null
+  }
+
+  const timeZone = normalizeTimezoneId(timezoneId) ?? 'Etc/UTC'
+  const day = formatRelativeDay(startsAt, now, { timeZone, locale: 'en-US' })
+  const time = formatDateTime(
+    startsAt,
+    { timeZone, hour: 'numeric', minute: '2-digit' },
+    'en-US',
+  )
+
+  // A draft can be reopened after its start; Review blocks posting it until a new one is picked.
+  return startsAt.getTime() > now.getTime()
+    ? `Starts ${day} at ${time}.`
+    : 'The start time you chose has already passed.'
 }
 
 /** The reminder the call would get if it were posted now, or null for none. */

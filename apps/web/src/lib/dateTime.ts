@@ -20,27 +20,6 @@ export function nextQuarterHour(now: Date, leadMinutes = 5): Date {
   return new Date(earliest.getTime() + roundedHourMs - elapsedHourMs)
 }
 
-/**
- * The day a start falls on, as people say it: "today", "tomorrow (Wed, Dec
- * 9)", or just "Thu, Dec 10" further out. Local calendar days, so 12:15 AM
- * reads as tomorrow even when it is only an hour away.
- */
-export function formatRelativeDay(value: Date, now: Date = new Date()): string {
-  const startOfDay = (date: Date) =>
-    new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
-  const days = Math.round((startOfDay(value) - startOfDay(now)) / 86_400_000)
-
-  if (days === 0) {
-    return 'today'
-  }
-
-  if (days === 1) {
-    return `tomorrow (${formatWeekdayMonthDay(value)})`
-  }
-
-  return formatWeekdayMonthDay(value)
-}
-
 export function formatMonthDayTime(value: DateTimeInput): string {
   return formatDateTime(value, {
     weekday: 'short',

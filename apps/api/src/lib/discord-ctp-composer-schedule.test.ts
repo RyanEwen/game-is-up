@@ -9,6 +9,7 @@ import {
   buildDraftScheduleLines,
   buildDraftScheduleRequest,
   buildDraftScheduleSelects,
+  buildDraftStartLine,
   getDraftReminderMinutes,
   buildRepeatModal,
   parseDraftSchedulePick,
@@ -73,6 +74,28 @@ test('only reminders that can still go out are offered', () => {
   assert.deepEqual(
     reminder?.toJSON().options?.map((option) => option.value),
     ['0', '15', '30', '60'],
+  )
+})
+
+test("the start line names the day on the sender's calendar", () => {
+  // 7 a.m. in Toronto plus these hours.
+  assert.equal(buildDraftStartLine(draftAt(null), zone, now), null)
+  assert.equal(
+    buildDraftStartLine(draftAt(16), zone, now),
+    'Starts today at 11:00 PM.',
+  )
+  assert.equal(
+    buildDraftStartLine(draftAt(17.25), zone, now),
+    'Starts tomorrow (Sat, Dec 19) at 12:15 AM.',
+  )
+  assert.equal(
+    buildDraftStartLine(draftAt(48), zone, now),
+    'Starts Sun, Dec 20 at 7:00 AM.',
+  )
+  // A draft reopened a quarter hour after its start.
+  assert.equal(
+    buildDraftStartLine(draftAt(-0.25), zone, now),
+    'The start time you chose has already passed.',
   )
 })
 

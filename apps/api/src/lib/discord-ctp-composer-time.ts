@@ -7,9 +7,14 @@
  * Intl. Invariants: parsers are pure (caller supplies `now`), never throw on
  * bad input (they return a descriptive error instead), and a time-only input
  * that already passed today rolls forward to tomorrow rather than failing.
+ *
+ * "7:30" on its own means whichever 7:30 comes next, morning or evening: at 7 PM
+ * it is tonight. Anything that settles the half of the day stays exact: am or
+ * pm, a leading zero ("07:30"), an hour past 12, "tomorrow" or a date.
  */
 
-import { getZonedParts, zonedTimeToUtc } from './zoned-time.js'
+import type { CivilDate } from '@game-is-up/shared'
+import { getZonedDate, zonedTimeToUtc } from './zoned-time.js'
 
 export type ComposerStartParseResult =
   | { kind: 'now' }
@@ -28,9 +33,15 @@ function isValidTimeZone(timeZone: string): boolean {
   }
 }
 
-function parseTimeToken(
-  token: string,
-): { hour: number; minute: number } | null {
+type ClockTime = {
+  hour: number
+  minute: number
+  /** Typed like "7:30", so it could be the morning or the evening one. */
+  eitherHalf: boolean
+}
+
+/** Reads "8pm", "8:30 pm", "20:30" or "7:30"; null for anything else. */
+function parseTimeToken(token: string): ClockTime | null {
   const meridiemMatch = token.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)$/)
 
   if (meridiemMatch) {
@@ -42,7 +53,7 @@ function parseTimeToken(
     }
 
     const hour = (rawHour % 12) + (meridiemMatch[3] === 'pm' ? 12 : 0)
-    return { hour, minute }
+    return { hour, minute, eitherHalf: false }
   }
 
   const clockMatch = token.match(/^(\d{1,2}):(\d{2})$/)
@@ -55,10 +66,34 @@ function parseTimeToken(
       return null
     }
 
-    return { hour, minute }
+    return { hour, minute, eitherHalf: /^([1-9]|1[0-2]):/.test(token) }
   }
 
   return null
+}
+
+/**
+ * The first moment after `after` that a typed time can mean on one calendar
+ * day, or null when that day has none left.
+ *
+ * @param day The day in the user's timezone; a day past the month's end rolls over.
+ */
+function findTimeOnDay(
+  day: CivilDate,
+  time: ClockTime,
+  timeZone: string,
+  after: Date,
+): Date | null {
+  const { hour, minute, eitherHalf } = time
+  const hours = eitherHalf ? [hour % 12, (hour % 12) + 12] : [hour]
+
+  return (
+    hours
+      .map((option) =>
+        zonedTimeToUtc({ ...day, hour: option, minute }, timeZone),
+      )
+      .find((at) => at.getTime() > after.getTime()) ?? null
+  )
 }
 
 function parseRelativeOffsetMinutes(input: string): number | null {
@@ -78,11 +113,15 @@ function parseRelativeOffsetMinutes(input: string): number | null {
  * "now", relative offsets ("in 45m", "in 1h30m", "+2h"), and wall-clock
  * times with an optional day prefix ("8pm", "today 20:30", "tomorrow 19:00",
  * "2026-07-15 20:00").
+ *
+ * @param after The moment a time without a day has to come after; now unless
+ *   given. An end time passes the call's start.
  */
 export function parseComposerStartInput(
   rawInput: string,
   timeZoneId: string,
   now: Date,
+  after: Date = now,
 ): ComposerStartParseResult {
   const input = rawInput.trim().toLowerCase().replace(/\s+/g, ' ')
   const timeZone = isValidTimeZone(timeZoneId) ? timeZoneId : 'Etc/UTC'
@@ -120,8 +159,8 @@ export function parseComposerStartInput(
     }
   }
 
-  const zonedNow = getZonedParts(timeZone, now)
-  let candidate: Date
+  const today = getZonedDate(timeZone, now)
+  let candidate: Date | null
 
   if (dateMatch) {
     const month = Number(dateMatch[2])
@@ -135,29 +174,41 @@ export function parseComposerStartInput(
     }
 
     candidate = zonedTimeToUtc(
-      { year: Number(dateMatch[1]), month, day, ...time },
-      timeZone,
-    )
-  } else {
-    candidate = zonedTimeToUtc(
       {
-        year: zonedNow.year,
-        month: zonedNow.month,
-        day: zonedNow.day,
-        ...time,
+        year: Number(dateMatch[1]),
+        month,
+        day,
+        hour: time.hour,
+        minute: time.minute,
       },
       timeZone,
     )
-
-    if (dayWordMatch?.[1] === 'tomorrow') {
-      candidate = new Date(candidate.getTime() + 24 * 60 * 60 * 1000)
-    } else if (!dayWordMatch && candidate.getTime() <= now.getTime()) {
-      // Bare times that already passed today mean "the next occurrence".
-      candidate = new Date(candidate.getTime() + 24 * 60 * 60 * 1000)
-    }
+  } else if (dayWordMatch?.[1] === 'tomorrow') {
+    candidate = zonedTimeToUtc(
+      {
+        ...today,
+        day: today.day + 1,
+        hour: time.hour,
+        minute: time.minute,
+      },
+      timeZone,
+    )
+  } else if (dayWordMatch) {
+    candidate = findTimeOnDay(today, time, timeZone, now)
+  } else {
+    // Without a day it means the next occurrence, today's or the day after's.
+    const firstDay = getZonedDate(timeZone, after)
+    candidate =
+      findTimeOnDay(firstDay, time, timeZone, after) ??
+      findTimeOnDay(
+        { ...firstDay, day: firstDay.day + 1 },
+        time,
+        timeZone,
+        after,
+      )
   }
 
-  if (candidate.getTime() <= now.getTime()) {
+  if (!candidate || candidate.getTime() <= now.getTime()) {
     return {
       kind: 'error',
       error: 'Choose a future start time, or enter "now" to start right away.',

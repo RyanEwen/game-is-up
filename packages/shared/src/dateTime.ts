@@ -102,3 +102,46 @@ export function formatDateTimeToParts(
     resolveDateTimeInput(value),
   )
 }
+
+/** The calendar day a time falls on, as a day count that can be subtracted from another. */
+function toCalendarDayNumber(value: Date, timeZone: string | undefined) {
+  const parts = formatDateTimeToParts(
+    value,
+    { timeZone, year: 'numeric', month: 'numeric', day: 'numeric' },
+    'en-US',
+  )
+  const read = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((part) => part.type === type)?.value)
+
+  return Date.UTC(read('year'), read('month') - 1, read('day')) / 86_400_000
+}
+
+/**
+ * The day a start falls on, as people say it: "today", "tomorrow (Wed, Dec
+ * 9)", or just "Thu, Dec 10" further out. Calendar days, so 12:15 AM reads as
+ * tomorrow even when it is only an hour away.
+ *
+ * @param options.timeZone Whose calendar decides the day; the machine's own when left out, which
+ *   suits a browser but not the server.
+ */
+export function formatRelativeDay(
+  value: Date,
+  now: Date = new Date(),
+  options: { timeZone?: string; locale?: DateTimeLocale } = {},
+): string {
+  const { timeZone, locale } = options
+  const days =
+    toCalendarDayNumber(value, timeZone) - toCalendarDayNumber(now, timeZone)
+
+  if (days === 0) {
+    return 'today'
+  }
+
+  const date = formatDateTime(
+    value,
+    { timeZone, weekday: 'short', month: 'short', day: 'numeric' },
+    locale,
+  )
+
+  return days === 1 ? `tomorrow (${date})` : date
+}

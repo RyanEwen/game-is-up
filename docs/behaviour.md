@@ -53,6 +53,8 @@ Signed in on a browser that can install the app (and where it is not installed y
 
 In the web composer, choosing "Schedule later" suggests the next quarter hour at least five minutes away (11:30 PM at 11:19 PM), so late in the evening it stays on today instead of rolling past midnight. The line under the field leads with the day ("Starts today at …", or "Starts tomorrow (Wed, Dec 9) at …"), so a start on another day is visible before posting. The default one-hour duration and manually selected times are unchanged.
 
+In the Discord composer, the When step says the same ("Starts tomorrow (Mon, Dec 28) at 7:30 AM"). A time typed under "Custom time..." without AM or PM, like "7:30", means whichever 7:30 comes next, so at 7:09 PM it is tonight. "7:30am", "07:30", "19:30", and a time after "tomorrow" or a date are taken exactly as typed. An end time typed without a day is the next one after the call starts.
+
 The Play view keeps recently ended calls to play visible for a short closed-history window and marks whether each visible call currently applies to the signed-in viewer's library.
 
 Automatic detected-game prompts open the same Discord call-to-play wizard, with the detected game and immediate start preset. Title, audience, duration, note, and voice setup remain available. Automatic drafts are saved separately from manual drafts for 24 hours. While bot message actions are processing, the selected control shows "Working..." and action controls remain disabled until processing finishes.

@@ -28,6 +28,7 @@ import type {
 } from '@game-is-up/shared'
 import {
   discordVoiceChannelsResponseSchema,
+  formatRelativeDay,
   hostRunningLateResultSchema,
   maximumPlayIntentGameSelectionCount,
   playIntentDiscordSpaceDeleteResponseSchema,
@@ -53,7 +54,6 @@ import { dashboardTabPaths } from '../components/dashboard/dashboardUtils'
 import {
   formatClockTime,
   formatMonthDayTime,
-  formatRelativeDay,
   nextQuarterHour,
 } from '../lib/dateTime'
 import { useLocation } from 'react-router-dom'

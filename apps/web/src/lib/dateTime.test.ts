@@ -1,11 +1,8 @@
 /** The scheduled-start default and the day wording beside it. */
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {
-  formatRelativeDay,
-  formatUpcomingDate,
-  nextQuarterHour,
-} from './dateTime'
+import { formatRelativeDay } from '@game-is-up/shared'
+import { formatUpcomingDate, nextQuarterHour } from './dateTime'
 
 // Local-clock dates, so the tests hold in any timezone.
 const at = (day: number, hour: number, minute: number, second = 0) =>
