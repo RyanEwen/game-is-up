@@ -16,31 +16,31 @@
     "prisma:seed": "DATABASE_URL=${DATABASE_URL:-postgresql://postgres:postgres@db:5432/game_is_up?schema=public} tsx prisma/seed.ts"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-sans": "^5.3.1",
-    "@fontsource/noto-sans": "^5.3.1",
-    "@fontsource/noto-sans-symbols-2": "^5.3.1",
-    "@fontsource/space-grotesk": "^5.3.1",
+    "@fontsource/ibm-plex-sans": "^6.0.1",
+    "@fontsource/noto-sans": "^6.0.1",
+    "@fontsource/noto-sans-symbols-2": "^6.0.0",
+    "@fontsource/space-grotesk": "^6.0.1",
     "@game-is-up/shared": "0.1.0",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "@resvg/resvg-js": "^2.6.2",
     "@twemoji/svg": "^15.0.0",
     "cors": "2.8.6",
-    "discord.js": "14.28.1",
+    "discord.js": "14.29.0",
     "dotenv": "18.0.10",
     "express": "5.3.0",
-    "express-rate-limit": "8.7.5",
+    "express-rate-limit": "8.7.6",
     "helmet": "9.0.0",
     "pg": "8.23.1",
-    "prisma": "7.10.1",
-    "satori": "^0.64.3",
+    "prisma": "8.0.1",
+    "satori": "^0.67.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/cors": "2.8.19",
     "@types/express": "5.0.6",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
-    "tsx": "4.23.15"
+    "tsx": "4.23.16"
   }
 }
