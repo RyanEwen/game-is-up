@@ -19,7 +19,7 @@ import { productLinks } from '../lib/productLinks'
 
 /** The contact for privacy questions and deletion requests (the company address, D-017). */
 const contactEmail = 'contact@dynamic-solutions.ca'
-const lastUpdated = '21 December 2026'
+const lastUpdated = '30 December 2026'
 
 /** A paragraph that opens with a bold label, as the "What we collect" items do. */
 function Item({ label, children }: { label: string; children: ReactNode }) {
@@ -216,7 +216,9 @@ export function PrivacyPage() {
               when is deleted after two days. If the call repeats, their Discord
               id is kept so they can be invited to the next one, until they
               join, stop invites or are taken off it, or until the call has
-              stopped repeating for a day and its last one is over.
+              stopped repeating for a day and its last one is over. The
+              invite&apos;s message is deleted 12 hours after the call ends, and
+              its ids are kept until then so we can delete it.
             </Typography>
           </ListItem>
           <ListItem>

@@ -14,6 +14,7 @@ import { assertDisposableDatabase } from '../test-utils/disposable-database.js'
 import { savePlayIntentAndDeliver } from '../test-utils/save-play-intent.js'
 import { upsertCurrentPlayIntent } from './play-intents.js'
 import { respondToPlayIntentFromWeb } from './play-intent-notification-responses.js'
+import { deleteDueEndedCallInviteMessages } from './discord-dm-cleanup.js'
 import { buildPlayIntentDetail } from './play-intent-detail.js'
 import {
   callChangedCallEventTitle,
@@ -386,13 +387,34 @@ test('pending invites: screening, limits, conversion, opt-outs and cleanup', asy
       where: { id: second.activeIntent.id },
       data: { expiresAt: new Date(Date.now() - 1000) },
     })
-    await sweepEndedPendingCallInvites()
+    // Sends are emulated here, so give the invite the DM a real send would have left.
+    const messageId = `message-${prefix}`
+    await prisma.playIntentPendingInvite.updateMany({
+      where: { playIntentId: second.activeIntent.id },
+      data: {
+        discordDmChannelId: `channel-${prefix}`,
+        discordDmMessageId: messageId,
+      },
+    })
+    const endedAt = new Date()
+    await sweepEndedPendingCallInvites(endedAt)
     assert.equal(
       await prisma.playIntentPendingInvite.count({
         where: { playIntentId: second.activeIntent.id },
       }),
       0,
     )
+
+    // Its DM stays for 12 hours, then the hourly sweep deletes it.
+    const isWaiting = async () =>
+      (await prisma.endedCallInviteMessage.count({ where: { messageId } })) > 0
+    const hoursAfterEnd = (hours: number) =>
+      new Date(endedAt.getTime() + hours * 60 * 60 * 1000)
+
+    await deleteDueEndedCallInviteMessages(hoursAfterEnd(11))
+    assert.equal(await isWaiting(), true)
+    await deleteDueEndedCallInviteMessages(hoursAfterEnd(12))
+    assert.equal(await isWaiting(), false)
   } finally {
     setNetworkServerMembersForTests(null)
     await prisma.playIntent.deleteMany({ where: { id: { in: callIds } } })

@@ -23,7 +23,9 @@
  * - its DM is edited, never re-sent, when the call changes (`play-intent-pending-invite-dm.ts`);
  * - removed by the host: DM edited to "no longer invited", row deleted;
  * - the person stops invites: DM edited to "stopped", rows covered by the stop deleted;
- * - the call ends or is deleted: the cleanup sweep edits the DM to "ended" and deletes the row;
+ * - the call ends or is deleted: the cleanup sweep edits the DM to "ended", keeping its Updates
+ *   list, and deletes the row; only the DM's ids are kept (`EndedCallInviteMessage`), for the
+ *   hourly sweep to delete the DM 12 hours later;
  * - the person signs in with that Discord account: `convertPendingCallInvitesForUser` turns each
  *   live row into a participant invite plus an ordinary invite notification that takes over the
  *   same DM (so they never get a second invite), then deletes the row. They also become one of
@@ -45,6 +47,7 @@ import {
   Prisma,
 } from '../generated/prisma/client.js'
 import { publishPlayIntentInvalidation } from './dashboard-events.js'
+import { discordDmRetentionMs } from './discord-dm-cleanup.js'
 import { findDiscordInviteOptedOutIds } from './discord-invite-opt-outs.js'
 import {
   getLivePlayingActivityNames,
@@ -989,7 +992,7 @@ export async function recordPendingInviteCallEvent(options: {
 
 /**
  * Cleanup sweep step: close and delete the pending invites of calls that ended or were deleted,
- * and drop send records older than the limits need.
+ * note their DMs for deletion after the same 12 hours as members' DMs, and drop send records older than the limits need.
  */
 export async function sweepEndedPendingCallInvites(now: Date = new Date()) {
   const ended = await prisma.playIntentPendingInvite.findMany({
@@ -1003,9 +1006,28 @@ export async function sweepEndedPendingCallInvites(now: Date = new Date()) {
 
   if (ended.length > 0) {
     await closePendingInviteDirectMessages(ended, 'ended')
-    await prisma.playIntentPendingInvite.deleteMany({
-      where: { id: { in: ended.map((invite) => invite.id) } },
-    })
+
+    // Together, so a DM is never forgotten between losing its invite and being noted.
+    const deleteAfter = new Date(now.getTime() + discordDmRetentionMs)
+    await prisma.$transaction([
+      prisma.endedCallInviteMessage.createMany({
+        data: ended.flatMap((invite) =>
+          invite.discordDmChannelId && invite.discordDmMessageId
+            ? [
+                {
+                  channelId: invite.discordDmChannelId,
+                  messageId: invite.discordDmMessageId,
+                  deleteAfter,
+                },
+              ]
+            : [],
+        ),
+        skipDuplicates: true,
+      }),
+      prisma.playIntentPendingInvite.deleteMany({
+        where: { id: { in: ended.map((invite) => invite.id) } },
+      }),
+    ])
   }
 
   await prisma.discordCallInviteSend.deleteMany({

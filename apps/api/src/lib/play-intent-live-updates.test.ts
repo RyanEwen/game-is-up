@@ -21,7 +21,11 @@ import {
   buildCreatorPlayIntentSummaryPreview,
   buildPlayIntentNotificationPromptPreview,
 } from './play-intent-notification-responses.js'
-import { buildArchivedCreatorPlayIntentPreview } from './discord-dm-cleanup.js'
+import {
+  buildArchivedAudiencePreview,
+  buildArchivedCreatorPlayIntentPreview,
+} from './discord-dm-cleanup.js'
+import { buildClosedPendingInviteMessage } from './play-intent-pending-invite-dm.js'
 import {
   buildCallChangedCallEventBody,
   buildGoTimeCallEventBody,
@@ -509,12 +513,57 @@ test('an ended summary notes when its host never answered the check-in, and only
   )
   const normal = buildArchivedCreatorPlayIntentPreview('call-1', call, 'UTC')
   const statusOf = (preview: typeof normal) =>
-    preview.linkEmbeds
+    preview.cardEmbeds
       .flatMap((embed) => embed.toJSON().fields ?? [])
       .find((field) => field.name === 'Status')?.value
 
   assert.match(statusOf(unconfirmed) ?? '', /Ended unconfirmed/)
   assert.equal(statusOf(normal), undefined)
+})
+
+test('an ended summary and invite keep their Updates list, with or without a card', () => {
+  const updatesBox = 'Sat 8:05pm · ✅ Alex is interested.'
+  const call = {
+    selectionMode: 'SELECTED_GAMES' as const,
+    windowStartsAt: new Date('2026-04-25T20:00:00.000Z'),
+    windowEndsAt: new Date('2026-04-25T22:00:00.000Z'),
+    user: { displayName: 'Ryan' },
+    games: [{ game: { title: 'Helldivers 2' } }],
+  }
+  const summary = buildArchivedCreatorPlayIntentPreview(
+    'call-1',
+    call,
+    'UTC',
+    [],
+    { updatesBox },
+  )
+  const invite = buildArchivedAudiencePreview(call, 'UTC', updatesBox)
+
+  for (const embeds of [
+    summary.cardEmbeds,
+    summary.embeds,
+    invite.cardEmbeds,
+    invite.embeds,
+  ]) {
+    const lastField = embeds
+      .flatMap((embed) => embed.toJSON().fields ?? [])
+      .at(-1)
+
+    assert.match(lastField?.name ?? '', /Updates/)
+    assert.equal(lastField?.value, updatesBox)
+  }
+})
+
+test("an ended invite to someone not on Game's Up! keeps its Updates list, a withdrawn one does not", () => {
+  const updatesBox = 'Sat 8:05pm · ✅ Alex is interested.'
+  const ended = buildClosedPendingInviteMessage('ended', updatesBox)
+
+  assert.match(ended.content, /has ended/)
+  assert.deepEqual(
+    ended.embeds.flatMap((embed) => embed.toJSON().fields ?? []),
+    [{ name: 'Updates', value: updatesBox, inline: false }],
+  )
+  assert.deepEqual(buildClosedPendingInviteMessage('removed', null).embeds, [])
 })
 
 test('a closed auto-play prompt shows why it closed, in place, with only archive and app buttons', () => {

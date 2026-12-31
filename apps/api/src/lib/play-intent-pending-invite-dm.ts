@@ -39,6 +39,7 @@ import {
   sendDiscordDirectMessages,
   type DiscordDirectMessagePayload,
 } from './discord-bot-runtime.js'
+import { buildArchivedCardEmbeds } from './discord-dm-cleanup.js'
 import { isMissingDiscordMessageError } from './discord-tracked-direct-message.js'
 import { withLiveCallMessageQueue } from './live-call-message.js'
 import { logger } from './logger.js'
@@ -68,7 +69,7 @@ import { runInBackground } from './run-in-background.js'
 /** How long a call's changes are gathered before its pending-invite DMs are edited. */
 const refreshDelayMs = 3000
 
-/** The ways a pending invite's DM can end; each leaves a plain note with no buttons. */
+/** The ways a pending invite's DM can end; each leaves a note with no buttons. */
 export type PendingInviteClosedState = 'removed' | 'ended' | 'stopped'
 
 const closedStateText: Record<PendingInviteClosedState, string> = {
@@ -290,13 +291,43 @@ async function buildPendingInviteDirectMessage(
   }
 }
 
-/** The plain closing note a pending invite's DM is edited to when it stops applying. */
-function buildClosedPendingInviteMessage(state: PendingInviteClosedState) {
+/**
+ * The closing note a pending invite's DM is edited to when it stops applying.
+ *
+ * @param updatesBox The Updates list to keep under the note, or null for none.
+ */
+export function buildClosedPendingInviteMessage(
+  state: PendingInviteClosedState,
+  updatesBox: string | null,
+) {
   return {
     content: closedStateText[state],
-    embeds: [],
+    embeds: buildArchivedCardEmbeds([], updatesBox),
     components: [],
     callCard: null,
+  }
+}
+
+/**
+ * The Updates list an ended call's invite keeps, as members' ended invites do.
+ * Null when it cannot load, because the DM must still say the call ended.
+ */
+async function loadClosingUpdatesBox(playIntentId: string, inviteId: string) {
+  try {
+    const call = await loadCallForPendingInvite(playIntentId)
+
+    return call
+      ? buildPlayIntentUpdatesBoxValue(
+          await loadPendingInviteUpdatesEntries(call, inviteId),
+          { useMentions: false },
+        )
+      : null
+  } catch (error) {
+    logger.warn('Ended pending invite updates unavailable', {
+      playIntentId,
+      error,
+    })
+    return null
   }
 }
 
@@ -421,11 +452,12 @@ export async function refreshPendingInviteDirectMessages(playIntentId: string) {
 }
 
 /**
- * Edit pending-invite DMs into a closing note with no buttons. Call before deleting the rows,
- * since the rows hold the DM ids.
+ * Edit pending-invite DMs into a closing note with no buttons; when the call ended, the note keeps
+ * the Updates list. Call before deleting the rows, since they hold the DM ids and the list's lines.
  */
 export async function closePendingInviteDirectMessages(
   invites: Array<{
+    id: string
     playIntentId: string
     discordUserId: string
     discordDmChannelId: string | null
@@ -440,6 +472,10 @@ export async function closePendingInviteDirectMessages(
 
     const channelId = invite.discordDmChannelId
     const messageId = invite.discordDmMessageId
+    const updatesBox =
+      state === 'ended'
+        ? await loadClosingUpdatesBox(invite.playIntentId, invite.id)
+        : null
 
     await withLiveCallMessageQueue(
       pendingInviteQueueKey(invite.playIntentId, invite.discordUserId),
@@ -447,7 +483,7 @@ export async function closePendingInviteDirectMessages(
         const result = await editDiscordDirectMessage({
           channelId,
           messageId,
-          ...buildClosedPendingInviteMessage(state),
+          ...buildClosedPendingInviteMessage(state, updatesBox),
         })
 
         if (result.status === 'failed') {

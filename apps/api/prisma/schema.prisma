@@ -980,6 +980,18 @@ model PlayIntentPendingInviteEvent {
   @@index([pendingInviteId, createdAt])
 }
 
+/// A closed invite DM to someone not on Game's Up! yet, kept only so the DM can be deleted 12 hours
+/// after its call ended. The pending invite itself is already gone, so nothing treats the person as
+/// still invited; this holds no name or user id, and goes once the DM is deleted.
+model EndedCallInviteMessage {
+  id          String   @id @default(uuid())
+  channelId   String
+  messageId   String   @unique
+  deleteAfter DateTime
+
+  @@index([deleteAfter])
+}
+
 /// A call its host posted into a Discord channel ("Share in a server"). The post shows the call's
 /// card without player names and a Join button to the call's share link; it is edited when the
 /// call changes, shows the call as closed while the link is off, and is closed for good (and the

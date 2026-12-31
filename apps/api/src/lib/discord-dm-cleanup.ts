@@ -49,6 +49,13 @@ import {
 } from './play-intent-urls.js'
 import { callToPlayEndedSystemNotification } from './play-intent-system-notifications.js'
 import { formatPlayIntentWindowLabel } from './play-intent-time-format.js'
+import {
+  buildPlayIntentUpdatesBoxValue,
+  loadPlayIntentUpdatesLogs,
+  updatesLogPairKey,
+  type PlayIntentUpdatesLogEntry,
+} from './play-intent-updates-log.js'
+import { isMissingDiscordMessageError } from './discord-tracked-direct-message.js'
 import { prisma } from './prisma.js'
 import type { CallCardModel } from './call-card-model.js'
 import type { CallCardEmbedSource } from './discord-call-card-attachment.js'
@@ -62,7 +69,8 @@ import {
   playIntentNotificationPrefix,
 } from './play-intent-interaction-ids.js'
 
-const discordDmRetentionMs = 12 * 60 * 60 * 1000
+/** How long an ended call's DMs stay before the hourly sweep deletes them. */
+export const discordDmRetentionMs = 12 * 60 * 60 * 1000
 const discordDmCleanupSweepPageLimit = 100
 const discordDmCleanupSweepMessageCap = 500
 const discordDmDeleteSweepIntentCap = 100
@@ -241,7 +249,17 @@ export function buildArchivedPlayIntentSummary(
   }
 }
 
-export function buildArchivedPlayIntentEmbeds(summaryBody: string) {
+/**
+ * The full text of an ended message, used when its call card cannot be drawn.
+ *
+ * @param summaryBody "Label: value" lines, one field each.
+ * @param updatesBox The reader's Updates list, kept from the live message, or
+ *   null when there is none.
+ */
+export function buildArchivedPlayIntentEmbeds(
+  summaryBody: string,
+  updatesBox: string | null = null,
+) {
   const fields = summaryBody
     .split('\n')
     .map((line) => line.trim())
@@ -263,6 +281,14 @@ export function buildArchivedPlayIntentEmbeds(summaryBody: string) {
       ]
     })
 
+  if (updatesBox) {
+    fields.push({
+      name: decorateFieldLabel('Updates'),
+      value: updatesBox,
+      inline: false,
+    })
+  }
+
   return [new EmbedBuilder().setColor(0xef4444).addFields(fields)]
 }
 
@@ -272,35 +298,41 @@ export function toEndedCallCard(model: CallCardModel): CallCardModel {
 }
 
 /**
- * Beside an ended card, only the channel links stay as text (plain labels,
- * like the live summary); the card already shows everything else.
+ * The box beside an ended card: the channel links and the Updates list, with
+ * plain labels like the live message; the card already shows everything else.
+ *
+ * @param detailLines "Label: value" lines from the ended summary.
+ * @param updatesBox The reader's Updates list, or null when there is none.
+ * @returns No embed at all when there is nothing to put in the box.
  */
-function buildArchivedLinkEmbeds(detailLines: string[]) {
-  const linkLines = detailLines.filter(
-    (line) => !line.startsWith('Interested:'),
-  )
+export function buildArchivedCardEmbeds(
+  detailLines: string[],
+  updatesBox: string | null,
+) {
+  const fields = detailLines
+    .filter((line) => !line.startsWith('Interested:'))
+    .flatMap((line) => {
+      const separator = line.indexOf(': ')
+      return separator > 0
+        ? [
+            {
+              name: line.slice(0, separator),
+              value: line.slice(separator + 2),
+              // One per line, like the live message's links.
+              inline: false,
+            },
+          ]
+        : []
+    })
 
-  if (linkLines.length === 0) {
-    return []
+  if (updatesBox) {
+    // Last, where the live message has it.
+    fields.push({ name: 'Updates', value: updatesBox, inline: false })
   }
 
-  return [
-    new EmbedBuilder().setColor(0xef4444).addFields(
-      linkLines.flatMap((line) => {
-        const separator = line.indexOf(': ')
-        return separator > 0
-          ? [
-              {
-                name: line.slice(0, separator),
-                value: line.slice(separator + 2),
-                // One per line, like the live message's links.
-                inline: false,
-              },
-            ]
-          : []
-      }),
-    ),
-  ]
+  return fields.length > 0
+    ? [new EmbedBuilder().setColor(0xef4444).addFields(fields)]
+    : []
 }
 
 /** A kept temporary channel and its link, for the ended summary's buttons. */
@@ -444,9 +476,12 @@ export function buildArchivedCreatorPlayIntentPreview(
     /** The host never answered the start-time check-in. */
     endedUnconfirmed?: boolean
     forceInteractive?: boolean
+    /** The host's Updates list, kept from the live summary. */
+    updatesBox?: string | null
   } = {},
 ) {
   const summary = buildArchivedPlayIntentSummary(playIntent, timezoneId)
+  const updatesBox = options.updatesBox ?? null
   const detailLines = buildArchivedCreatorDetailLines(
     playIntent.discordSpace,
     interestedLabels,
@@ -476,18 +511,40 @@ export function buildArchivedCreatorPlayIntentPreview(
 
   return {
     content: '',
-    embeds: buildArchivedPlayIntentEmbeds(summaryBody),
-    /** The embeds to keep beside an ended call card: just the links without a button. */
-    linkEmbeds: buildArchivedLinkEmbeds(
+    embeds: buildArchivedPlayIntentEmbeds(summaryBody, updatesBox),
+    /** The box beside an ended call card: the links without a button, and the Updates list. */
+    cardEmbeds: buildArchivedCardEmbeds(
       detailLines.filter(
         (line) => !channelsWithButtons.has(line.slice(0, line.indexOf(': '))),
       ),
+      updatesBox,
     ),
     components: buildArchivedCreatorCleanupComponents(playIntentId, {
       hasDeletableDiscordSpace,
       forceInteractive: options.forceInteractive,
       channelLinks,
     }),
+  }
+}
+
+/**
+ * What an ended invite shows under its heading.
+ *
+ * @param timezoneId The recipient's timezone.
+ * @param updatesBox The recipient's Updates list, or null when there is none.
+ */
+export function buildArchivedAudiencePreview(
+  playIntent: Parameters<typeof buildArchivedPlayIntentSummary>[0],
+  timezoneId: string,
+  updatesBox: string | null,
+) {
+  return {
+    embeds: buildArchivedPlayIntentEmbeds(
+      buildArchivedPlayIntentSummary(playIntent, timezoneId).body,
+      updatesBox,
+    ),
+    // The card shows everything but the Updates list.
+    cardEmbeds: buildArchivedCardEmbeds([], updatesBox),
   }
 }
 
@@ -1730,10 +1787,28 @@ export async function archivePlayIntentDirectMessages(options: {
     logger.warn('Ended call cards unavailable', { error })
     return new Map<string, CallCardModel>()
   })
+  // Each kept message also keeps its reader's Updates list.
+  const updatesLogs = await loadPlayIntentUpdatesLogs(
+    playIntents.flatMap((playIntent) => [
+      { playIntentId: playIntent.id, userId: playIntent.user.id },
+      ...playIntent.notifications.map((notification) => ({
+        playIntentId: playIntent.id,
+        userId: notification.userId,
+      })),
+    ]),
+  ).catch((error: unknown) => {
+    // As with the cards: a list that cannot load must not stop archiving.
+    logger.warn('Ended call updates unavailable', { error })
+    return new Map<string, PlayIntentUpdatesLogEntry[]>()
+  })
+  const updatesBoxFor = (playIntentId: string, userId: string) =>
+    buildPlayIntentUpdatesBoxValue(
+      updatesLogs.get(updatesLogPairKey({ playIntentId, userId })) ?? [],
+    )
   const endedCallCardFor = (
     playIntentId: string,
     viewerUserId: string,
-    compactEmbeds: ReturnType<typeof buildArchivedLinkEmbeds>,
+    compactEmbeds: ReturnType<typeof buildArchivedCardEmbeds>,
   ): CallCardEmbedSource | undefined => {
     const model = endedCallCards.get(
       playIntentCallCardKey(playIntentId, viewerUserId),
@@ -1753,7 +1828,10 @@ export async function archivePlayIntentDirectMessages(options: {
       playIntent,
       playIntent.user.timezoneId,
       interestedLabels,
-      { endedUnconfirmed: endedUnconfirmedPlayIntentIds.has(playIntent.id) },
+      {
+        endedUnconfirmed: endedUnconfirmedPlayIntentIds.has(playIntent.id),
+        updatesBox: updatesBoxFor(playIntent.id, playIntent.user.id),
+      },
     )
     const creatorCandidates: ArchivedCreatorCandidate[] = []
 
@@ -1815,7 +1893,7 @@ export async function archivePlayIntentDirectMessages(options: {
             endedCallCardFor(
               playIntent.id,
               playIntent.user.id,
-              creatorArchivePreview.linkEmbeds,
+              creatorArchivePreview.cardEmbeds,
             ),
           )
         : null
@@ -1871,11 +1949,10 @@ export async function archivePlayIntentDirectMessages(options: {
         continue
       }
 
-      const archiveEmbeds = buildArchivedPlayIntentEmbeds(
-        buildArchivedPlayIntentSummary(
-          playIntent,
-          notifications[0]?.user.timezoneId ?? playIntent.user.timezoneId,
-        ).body,
+      const archivePreview = buildArchivedAudiencePreview(
+        playIntent,
+        notifications[0]?.user.timezoneId ?? playIntent.user.timezoneId,
+        updatesBoxFor(playIntent.id, userId),
       )
       const candidates = notifications
         .flatMap<ArchivedNotificationCandidate>((notification) => {
@@ -1910,7 +1987,7 @@ export async function archivePlayIntentDirectMessages(options: {
       const keptMessageId = await tryArchiveDirectMessage(
         candidates,
         buildArchivedAudienceHeading(),
-        archiveEmbeds,
+        archivePreview.embeds,
         (candidate) =>
           buildArchivedAudienceCleanupComponents(
             candidateNotificationIds.get(candidate.messageId) ?? '',
@@ -1918,8 +1995,7 @@ export async function archivePlayIntentDirectMessages(options: {
               playIntentId: playIntent.id,
             },
           ),
-        // The card shows everything the recipient's summary embed did.
-        endedCallCardFor(playIntent.id, userId, []),
+        endedCallCardFor(playIntent.id, userId, archivePreview.cardEmbeds),
       )
 
       if (!keptMessageId) {
@@ -2090,9 +2166,39 @@ async function deleteExpiredPlayIntentDirectMessages(cutoff: Date) {
   }
 }
 
+/**
+ * Deletes the closed invite DMs of people not on Game's Up! whose time is up
+ * (`EndedCallInviteMessage`). A row goes once its DM is gone; any other failure
+ * leaves it for the next hourly sweep.
+ */
+export async function deleteDueEndedCallInviteMessages(now = new Date()) {
+  const messages = await prisma.endedCallInviteMessage.findMany({
+    where: { deleteAfter: { lte: now } },
+    orderBy: { deleteAfter: 'asc' },
+    take: discordDmDeleteSweepIntentCap,
+  })
+
+  for (const message of messages) {
+    const result = await deleteDiscordDirectMessage({
+      channelId: message.channelId,
+      messageId: message.messageId,
+    })
+
+    if (
+      result.status === 'deleted' ||
+      isMissingDiscordMessageError(result.error)
+    ) {
+      await prisma.endedCallInviteMessage.deleteMany({
+        where: { id: message.id },
+      })
+    }
+  }
+}
+
 export async function sweepOldDiscordDirectMessages() {
   const cutoff = new Date(Date.now() - discordDmRetentionMs)
 
   await deleteExpiredPlayIntentDirectMessages(cutoff)
   await deleteExpiredPromptDirectMessages(cutoff)
+  await deleteDueEndedCallInviteMessages()
 }
